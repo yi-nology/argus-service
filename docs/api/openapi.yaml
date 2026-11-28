@@ -1585,6 +1585,36 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /telemetry/client:
+    post:
+      summary: "service.RegisterTelemetryRoutes"
+      operationId: "post__telemetry_client"
+      description: "D8 客户端错误遥测（免鉴权）：{kind: error|unhandledrejection|boundary|resource, message, stack?, url?}；只结构化留痕 + argus_client_errors_total 计数，载荷 16KB 上限、字段脱敏截断"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientTelemetryRequest"
+      responses:
+        '200':
+          description: "已收（信封 data=null；样本只进日志与计数，不回显）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        nullable: true
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
 components:
   securitySchemes:
     bearerAuth:
@@ -2374,3 +2404,20 @@ components:
         note:
           type: string
           maxLength: 255
+    ClientTelemetryRequest:
+      type: object
+      description: "D8 客户端错误样本（window.error/unhandledrejection/ErrorBoundary）"
+      required: [kind, message]
+      properties:
+        kind:
+          type: string
+          enum: [error, unhandledrejection, boundary, resource, other]
+        message:
+          type: string
+          description: "错误消息（服务端剥控制字符并截断 ≤2048 rune）"
+        stack:
+          type: string
+          description: "可选调用栈（截断 ≤8192 rune）"
+        url:
+          type: string
+          description: "出错页面 URL（截断 ≤512 rune）"

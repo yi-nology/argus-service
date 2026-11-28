@@ -303,6 +303,7 @@ func Init() {
 		verdicts, fenceNeutralized, pluginSkipped, commentRoutes, taskDeduped, sseConnections,
 		webhookSkipped, webhookRejected, webhookEnsure, llmFailovers, qaFailures, testGenVerify,
 		fixVerify, fixPush,
+		clientErrors,
 		pollerFailures, commentBusy, commentPostFailures, bestOfN, printUpsertFailures,
 		replyThrottled, findingsSilenced,
 		agentLoopRuns, agentLoopAttempts, agentLoopRounds, agentLoopToolCalls, agentLoopUncertain,

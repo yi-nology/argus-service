@@ -77,6 +77,8 @@ func RenderDoc(spec *Spec) string {
 	// G5 learnings 手挂路由的 schema（与 internal/service/service_learns.go
 	// JSON 标签逐字段对齐——生成面手写副本，字段变更需同步两侧）。
 	renderLearningsSchemas(e)
+	// D8 客户端遥测手挂路由 schema（与 service_telemetry_routes.go 对齐）。
+	renderTelemetrySchema(e)
 	e.pop()
 	return e.String()
 }

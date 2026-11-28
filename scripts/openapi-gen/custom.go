@@ -27,6 +27,7 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 		{"get", "/learnings", "service.RegisterLearningsRoutes", "G5 学习环透明面清单：pattern_key/text/插件/计数/置信度/审阅字段；按仓库与 review_state 过滤（read_repository 档，行过滤）", false, "learnings-list"},
 		{"get", "/learnings/{key}", "service.RegisterLearningsRoutes", "G5 单条明细 + 溯源样本（finding_prints 反查，best-effort）；query 必填 platform/owner/repo（pattern_key 不含仓库分量），plugin 可选", false, "learnings-detail"},
 		{"post", "/learnings/{key}/review", "service.RegisterLearningsRoutes", "G5 审批写回：{state: approved|rejected, note?}（admin 裁定面 canDecide）；rejected 模式不再参与降噪，回滚=再裁一次", false, "learnings-review"},
+		{"post", "/telemetry/client", "service.RegisterTelemetryRoutes", "D8 客户端错误遥测（免鉴权）：{kind: error|unhandledrejection|boundary|resource, message, stack?, url?}；只结构化留痕 + argus_client_errors_total 计数，载荷 16KB 上限、字段脱敏截断", true, "telemetry"},
 	}
 	for _, op := range ops {
 		if !emitted[op.path] {
@@ -175,6 +176,39 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 			e.push()
 			renderError(e)
 			e.pop()
+		case "telemetry":
+			e.line("requestBody:")
+			e.push()
+			e.line("required: true")
+			e.line("content:")
+			e.push()
+			e.line("application/json:")
+			e.push()
+			e.line("schema:")
+			e.push()
+			e.line("$ref: %s", q("#/components/schemas/ClientTelemetryRequest"))
+			e.pop()
+			e.pop()
+			e.pop()
+			e.pop()
+			e.line("responses:")
+			e.push()
+			e.line("'200':")
+			e.push()
+			e.line("description: %s", q("已收（信封 data=null；样本只进日志与计数，不回显）"))
+			e.line("content:")
+			e.push()
+			e.line("application/json:")
+			e.push()
+			renderEnvelopeData(e, "")
+			e.pop()
+			e.pop()
+			e.pop()
+			e.pop()
+			e.line("default:")
+			e.push()
+			renderError(e)
+			e.pop()
 		}
 		e.pop()
 		if !customFollows(ops, op) {
@@ -215,6 +249,42 @@ func keyParamItem(e *emitter) {
 	e.push()
 	e.line("type: string")
 	e.line("description: %s", q("pattern_key（sha256(plugin\\x00normalize(comment)) 前 16 hex）"))
+	e.pop()
+	e.pop()
+}
+
+// renderTelemetrySchema D8 客户端遥测 body schema（与
+// internal/service/service_telemetry_routes.go 的 JSON 标签逐字段对齐——
+// 生成面手写副本，字段变更需同步两侧）。
+
+func renderTelemetrySchema(e *emitter) {
+	e.line("ClientTelemetryRequest:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("D8 客户端错误样本（window.error/unhandledrejection/ErrorBoundary）"))
+	e.line("required: [kind, message]")
+	e.line("properties:")
+	e.push()
+	e.line("kind:")
+	e.push()
+	e.line("type: string")
+	e.line("enum: [error, unhandledrejection, boundary, resource, other]")
+	e.pop()
+	e.line("message:")
+	e.push()
+	e.line("type: string")
+	e.line("description: %s", q("错误消息（服务端剥控制字符并截断 ≤2048 rune）"))
+	e.pop()
+	e.line("stack:")
+	e.push()
+	e.line("type: string")
+	e.line("description: %s", q("可选调用栈（截断 ≤8192 rune）"))
+	e.pop()
+	e.line("url:")
+	e.push()
+	e.line("type: string")
+	e.line("description: %s", q("出错页面 URL（截断 ≤512 rune）"))
+	e.pop()
 	e.pop()
 	e.pop()
 }

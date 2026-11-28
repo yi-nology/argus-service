@@ -5,7 +5,6 @@ package obs
 import (
 	"context"
 
-	"fmt"
 	"github.com/oekit/logx"
 	"net"
 	"net/http"
@@ -109,7 +108,7 @@ func TestStartPprofNoAuth(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal(fmt.Sprintf("pprof 未就绪"))
+	t.Fatal("pprof 未就绪")
 }
 
 // testLogger 给 pprof 测试一个真 logger（nil 会被 GoSafe 吞掉导致监听不启）。

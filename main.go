@@ -425,6 +425,7 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 	webhookout.RegisterRoutes(h, svc)
 	service.RegisterLearningsRoutes(h, svc)
 	service.RegisterWebhookInboundRoutes(h, svc)
+	service.RegisterTelemetryRoutes(h, svc)
 	// register(h)（IDL 生成路由）与 customizedRegister（/events）勿在此重复注册
 	//（http_ready 日志在 runApp 的 RunServer 之后统一打）
 }
