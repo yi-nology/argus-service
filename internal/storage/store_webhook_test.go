@@ -99,7 +99,9 @@ func TestWebhookDeliveryLedger(t *testing.T) {
 		t.Fatalf("退避回写失败: %v", err)
 	}
 	got, _ := s.GetWebhookDelivery(ctx, claimed[0].ID)
-	if got.Status != StatusPending || !got.NextAt.Equal(nextAt) || got.LastError != "502 bad gateway" {
+	// 时间比较用容差：PG 存微秒、Go 带纳秒，往返截断后 .Equal() 必假
+	//（SQLite 不截断，所以这类断言只有多方言测试能抓到）。
+	if got.Status != StatusPending || !almostEqual(got.NextAt, nextAt) || got.LastError != "502 bad gateway" {
 		t.Fatalf("退避后应 pending@nextAt 且留痕，got %+v", got)
 	}
 	// 未到期不认领
@@ -198,4 +200,13 @@ func TestWebhookModelJSONShape(t *testing.T) {
 			t.Fatalf("入站行缺 snake_case 键 %s：%s", want, got2)
 		}
 	}
+}
+
+// almostEqual 时间近似比较（微秒容差）：跨方言存储精度不同，纳秒级 .Equal() 会假红。
+func almostEqual(a, b time.Time) bool {
+	d := a.Sub(b)
+	if d < 0 {
+		d = -d
+	}
+	return d < time.Millisecond
 }

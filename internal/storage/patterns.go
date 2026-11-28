@@ -34,11 +34,13 @@ type PatternSignal struct {
 	//   ReviewState: pending（默认，自动学到）| approved（管理员确认采纳）
 	//                | rejected（管理员否决，学习环不再据此降噪）
 	// 自动学习仍在跑，但「它学到了什么、谁批的」现在可查可回滚。
-	ReviewState string    `gorm:"column:review_state;size:16;not null;default:'pending'"`
-	ReviewNote  string    `gorm:"column:review_note;size:255"`
-	ReviewedBy  string    `gorm:"column:reviewed_by;size:64"`
-	ReviewedAt  time.Time `gorm:"column:reviewed_at"`
-	Restore     int       `gorm:"column:restore"` // 人工 restore
+	ReviewState string `gorm:"column:review_state;size:16;not null;default:'pending'"`
+	ReviewNote  string `gorm:"column:review_note;size:255"`
+	ReviewedBy  string `gorm:"column:reviewed_by;size:64"`
+	// ReviewedAt 未裁定 = NULL。必须用指针：time.Time 零值会被写成 '0000-00-00'，
+	// MySQL 严格模式直接拒（Error 1292）——SQLite 放行所以只有多方言测试能抓到。
+	ReviewedAt *time.Time `gorm:"column:reviewed_at"`
+	Restore    int        `gorm:"column:restore"` // 人工 restore
 
 	FirstSeenAt time.Time `gorm:"column:first_seen_at"`
 	LastSeenAt  time.Time `gorm:"column:last_seen_at"`

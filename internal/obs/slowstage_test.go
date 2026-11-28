@@ -93,3 +93,14 @@ func TestInitSlowStageFromEnv(t *testing.T) {
 	}
 	InitSlowStage(log, -1) // 复位
 }
+
+// TestIncrClientError 客户端错误遥测计数（D8）：三个 kind 都能计数且不 panic。
+func TestIncrClientError(t *testing.T) {
+	// 不调 Init()：指标是包级变量，计数不需要注册；重复 Init 会撞注册表。
+	ctx := context.Background()
+	for _, kind := range []string{"error", "unhandledrejection", "boundary", "other"} {
+		IncrClientError(ctx, kind)
+	}
+	IncrBreakerStateChange(ctx, "acme/app", "closed", "open")
+	IncrBreakerReject(ctx, "acme/app", "open")
+}

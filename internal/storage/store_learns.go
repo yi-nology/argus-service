@@ -101,7 +101,7 @@ func learningEntryOf(p *PatternSignal) LearningEntry {
 			ReviewState:  state,
 			ReviewNote:   p.ReviewNote,
 			ReviewedBy:   p.ReviewedBy,
-			ReviewedAt:   p.ReviewedAt,
+			ReviewedAt:   derefTime(p.ReviewedAt), // 未裁定 = NULL → 零值，投影面统一用 time.Time
 		},
 		Platform:    p.Platform,
 		Owner:       p.Owner,
@@ -110,4 +110,13 @@ func learningEntryOf(p *PatternSignal) LearningEntry {
 		FirstSeenAt: p.FirstSeenAt,
 		LastSeenAt:  p.LastSeenAt,
 	}
+}
+
+// derefTime 可空时间 → 值类型（未裁定 = 零值）。投影面统一 time.Time，
+// 存储面才用指针（MySQL 不能收 0000-00-00）。
+func derefTime(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }
