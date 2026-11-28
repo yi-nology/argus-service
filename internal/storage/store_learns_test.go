@@ -11,10 +11,13 @@ import (
 // mkPattern 造一条模式信号行。
 func mkPattern(t *testing.T, s *Store, platform, owner, repo, plugin, key, text string) {
 	t.Helper()
+	// 时间戳必填：零值会被写成 '0000-00-00'，MySQL 严格模式拒收（SQLite 放行）。
+	now := time.Now()
 	if err := s.db.WithContext(context.Background()).Create(&PatternSignal{
 		TenantID: "default", Platform: platform, Owner: owner, Repo: repo,
 		Plugin: plugin, Pattern: key, PatternText: text,
 		Posted: 3, Regret: 1, Suppress: 0,
+		FirstSeenAt: now, LastSeenAt: now,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
