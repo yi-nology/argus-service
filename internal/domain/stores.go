@@ -34,6 +34,12 @@ type PrintStore interface {
 	// 逐条语义与 UpsertPrint 相同（含近重复并入/别名/抑制状态延续）；返回与 items 等长。
 	UpsertPrints(ctx context.Context, platform, owner, repo, number, taskID string,
 		at time.Time, items []PrintUpsert) []PrintUpsertResult
+	// MarkPrintsStale 增量重审（G1）：一轮审查收尾时对齐意见新鲜度。
+	// seen 为本轮复现的指纹集合；本轮复现的置 staleness=open 并刷新 anchor_sha=headSHA，
+	// 其余 status=open 的历史行置 staleness=stale（「本轮未复现，待人工确认」）。
+	// 只作用于 status=open 的行——suppressed 行已被剔除、不再进 seen，跟它会恒为噪音。
+	// 语义是确定性的「复现/未复现」，不判定「已修复」。
+	MarkPrintsStale(ctx context.Context, platform, owner, repo, number, headSHA string, seen []string) error
 }
 
 // PatternStore 模式级学习环读写接口（由 storage.Store 实现）。

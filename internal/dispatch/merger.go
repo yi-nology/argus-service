@@ -50,6 +50,7 @@ func (m *Merger) Merge(ctx context.Context, pr plugin.PRContext, taskID string, 
 	order := m.mergeInRound(ctx, outcomes, out)
 	pendings := m.persistPrints(ctx, pr, taskID, at, order)
 	m.applyLearning(ctx, pr, at, out, pendings)
+	m.alignStaleness(ctx, pr, order)
 
 	slices.SortStableFunc(out.Findings, func(a, b domain.Finding) int {
 		if c := cmp.Compare(plugin.SeverityRank(a.Severity), plugin.SeverityRank(b.Severity)); c != 0 {
