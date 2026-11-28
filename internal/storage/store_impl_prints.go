@@ -112,17 +112,19 @@ func printRepoSummary(s *Store, ctx context.Context, platform, owner, repo strin
 		Total      int64 `gorm:"column:total"`
 		OpenCount  int64 `gorm:"column:open_count"`
 		Suppressed int64 `gorm:"column:suppressed_count"`
+		StaleCount int64 `gorm:"column:stale_count"`
 	}
 	err := s.quietDB().WithContext(ctx).Model(&FindingPrint{}).
 		Select("COUNT(*) AS total, "+
 			"COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END),0) AS open_count, "+
-			"COALESCE(SUM(CASE WHEN status = 'suppressed' THEN 1 ELSE 0 END),0) AS suppressed_count").
+			"COALESCE(SUM(CASE WHEN status = 'suppressed' THEN 1 ELSE 0 END),0) AS suppressed_count, "+
+			"COALESCE(SUM(CASE WHEN status = 'open' AND staleness = 'stale' THEN 1 ELSE 0 END),0) AS stale_count").
 		Where("platform = ? AND owner = ? AND repo = ?", platform, owner, repo).
 		Find(&row).Error
 	if err != nil {
 		return PrintRepoSummary{}, err
 	}
-	out := PrintRepoSummary{Total: row.Total, Open: row.OpenCount, Suppressed: row.Suppressed}
+	out := PrintRepoSummary{Total: row.Total, Open: row.OpenCount, Suppressed: row.Suppressed, Stale: row.StaleCount}
 
 	// 严重度分布（Model+Find：Scan 绕过租户回调，见本文件 printRepoSummary 注释）。
 	var sevs []struct {

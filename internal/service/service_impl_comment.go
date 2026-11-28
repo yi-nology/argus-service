@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oagentkit/rag"
+	"github.com/oagentkit/rag/milvus"
 	datacache "github.com/oekit/data/cache"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/commentcmd"
@@ -243,7 +243,7 @@ func handleSuppressComment(s *Service, ctx context.Context, ev *model.Normalized
 
 // knowledgeSuffix 的包级实现（转发壳见原文件）。
 func knowledgeSuffix(s *Service) string {
-	if _, ok := s.Knowledge.(*rag.MilvusStore); ok {
+	if _, ok := s.Knowledge.(*milvus.Store); ok {
 		return "，误报结论已回流知识库（同型问题检索时将带历史语境）"
 	}
 	return ""

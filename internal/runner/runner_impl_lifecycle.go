@@ -205,6 +205,26 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 	// 写后旁路（base 顺序：debug → sink → marker → 公告）：fenced 时 base 早退，
 	// 因此走 AfterWriteLive（仅未 fenced 时在公告前执行）。
 	liveSideEffects := func() {
+		// 评测模式（G6）：零外部副作用——不更新 PR 标记、不上报 sink、不发 check。
+		// findings/结果/指标照常落库，只是「对外世界」什么都不做。
+		if task.DryRun {
+			return
+		}
+		// 平台检查面（G2）：把审查结论以 check run + annotations 发出去
+		//（降级链：Checks → commit status → 只回帖）。失败只留痕不阻断——
+		// 检查面是协作 UX，安全面仍是资格门本身。
+		if r.Checks != nil {
+			merged := []domain.Finding{}
+			if out.Merged != nil {
+				merged = out.Merged.Findings
+			}
+			reportURL := fmt.Sprintf("%s/tasks/%s", r.Cfg.PublicURL, task.ID)
+			if d, cerr := r.Checks.PostReviewCheck(ctx, *pr, out.Verdict, merged, reportURL); cerr != nil {
+				r.Log.Warn("argus.runner.check_post_failed", "task", task.ID, "error", cerr.Error())
+			} else {
+				r.Log.Info("argus.runner.check_posted", "task", task.ID, "delivery", string(d))
+			}
+		}
 		// 调试产物留存（ARGUS_DEBUG=1）：R1/R2/R3 原始输出随任务可查（GET /tasks/:id 的 debug 字段）
 		if r.Cfg.Debug && len(out.Debug) > 0 {
 			if b, e := json.Marshal(out.Debug); e == nil {

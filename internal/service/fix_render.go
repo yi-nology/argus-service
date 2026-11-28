@@ -86,14 +86,14 @@ func gitDiffCapped(ctx context.Context, dir string) (stat, diff string, truncate
 		Argv: []string{"git", "-C", dir, "diff", "--stat"}, Timeout: 30 * time.Second, MaxStdout: 1 << 20,
 	})
 	if err != nil || code != 0 {
-		return "", "", false, fmt.Errorf("git diff --stat 失败（exit=%d）: %v", code, err)
+		return "", "", false, fmt.Errorf("git diff --stat 失败（exit=%d）: %w", code, err)
 	}
 	stat = strings.TrimSpace(stdout)
 	stdout, _, code, err = execx.ProcessRun(ctx, execx.ProcessRequest{
 		Argv: []string{"git", "-C", dir, "diff"}, Timeout: 30 * time.Second, MaxStdout: 8 << 20,
 	})
 	if err != nil || code != 0 {
-		return "", "", false, fmt.Errorf("git diff 失败（exit=%d）: %v", code, err)
+		return "", "", false, fmt.Errorf("git diff 失败（exit=%d）: %w", code, err)
 	}
 	diff, truncated = textutil.TruncRunes(strings.TrimSpace(stdout), fixDiffMaxRunes)
 	return stat, diff, truncated, nil

@@ -163,6 +163,10 @@ type Config struct {
 	// 开启后 prometheus 抓取需带 token（与 APIToken 相同）；内网直抓部署保持关闭。
 	MetricsAuth bool
 
+	// PprofAddr/PprofToken 按需性能剖析（D1）：独立监听地址（空=关闭）与可选 Bearer。
+	PprofAddr  string
+	PprofToken string
+
 	// EvalResultsPath golden 评测结果文件（ARGUS_EVAL_RESULTS_PATH，默认
 	// eval/results/latest.json）：eval-real 离线落盘，服务侧周期加载暴露
 	// argus_eval_* gauge；文件不存在属常态（该部署未跑过评测），静默跳过。
