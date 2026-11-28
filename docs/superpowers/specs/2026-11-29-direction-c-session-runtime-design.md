@@ -36,6 +36,7 @@ R3/R4 的 ReAct loop 走 runtime agentloop，多轮 Turn×ToolCall 自动进 tra
 - R5 发帖 gatecheck 化：裁决→报告发布设为 Session Approve 门禁（fail-closed）。
 - 会话级配置分层接走：ARGUS_MODEL_* 阶段覆盖与 repo_settings 收编为 SessionOptions 覆盖（nil=继承，非 nil=本会话）；R1/R2/R3/R35/R4 五条阶段模型链成为分层标准消费点。
 - StageRouter 保留：阶段内模型路由继续在 Run 定义内部工作，SessionOptions 只管会话级覆盖，不重排阶段内路由。
+- 替换即删除（delete-replace 纪律，用户 2026-11-29 明确要求「深度优化+删除废弃代码」）：被 Session 编排取代的旧路径（runner 自管状态机、effect/reconcile 旧裁决路径、loopadapt 旧桥接面）在同一变更内删除，不留双轨残留；删除以调用图核实为准，防重探清单里的刻意保留项（go.mod replace、PRECISE 缺省关等）不在删除面。
 
 ## 4. 三套被推翻体系的重推导（不是删除，是换血）
 
@@ -55,7 +56,8 @@ R3/R4 的 ReAct loop 走 runtime agentloop，多轮 Turn×ToolCall 自动进 tra
 ## 6. 分解与节奏（大爆炸+门禁切换）
 
 - 43 冻结在役 v8.8.6；重定向在独立分支开发。
-- 顺序：S1 依赖升级+接缝理顺（保持全绿）→ S2 编排重写 → S4 三体系重推导 → S3 产品面（API→控制台）→ S5 门禁+一次切换（e2e 实弹 + trace 八问可答）。
+- 顺序：S1 依赖升级+接缝理顺+废弃代码预扫清偿（保持全绿，缩小迁移面）→ S2 编排重写 → S4 三体系重推导 → S3 产品面（API→控制台）→ S5 门禁+一次切换（e2e 实弹 + trace 八问可答）。
+- 删除纪律贯穿 S1-S5：每阶段收尾核对净删除面（被替换路径必须同变更删除），防重探清单里的刻意保留项不删。
 - S4 先于 S3 是刻意的：产品面投影的是重推导后的读模型；若 API 面暴露旧状态机投影必返工。
 
 ## 6.1 测试与门禁
