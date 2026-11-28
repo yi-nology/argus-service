@@ -45,6 +45,7 @@
 | [`design/review-closed-loop-design.md`](design/review-closed-loop-design.md) | 现行 | 审查闭环设计 |
 | [`design/roadmap.md`](design/roadmap.md) | 现行 | v7.4–v8.0 演进路线 |
 | [`design/tech-debt.md`](design/tech-debt.md) | 现行 | 工程债账本 |
+| [`design/engineering-gap-analysis.md`](design/engineering-gap-analysis.md) | 现行 | 业界对标差距分析与演进路线（2026-11） |
 
 ## Archive（过程与历史）
 
