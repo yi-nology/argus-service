@@ -25,9 +25,8 @@ func startPollLeader(ctx context.Context, app *oekitbootstrap.App, store *storag
 	pollElector := oagentworker.NewLeaderElector(store, "github.com/yi-nology/argus/poller", instanceID,
 		30*time.Second, 10*time.Second, oagentworker.WithLeaderLogger(log))
 	pollElector.Start(ctx)
-	app.AddResource("poll-leader", func(context.Context) error {
-		pollElector.Stop() // 优雅停机主动让位，缩短换主窗口
-		return nil
+	app.AddResourceTimeout("poll-leader", 5*time.Second, func(ctx context.Context) error {
+		return pollElector.Close(ctx) // 优雅停机主动让位，缩短换主窗口
 	})
 	return pollElector
 }
@@ -41,10 +40,12 @@ func startWorkerPool(ctx context.Context, app *oekitbootstrap.App, store *storag
 		N: cfg.MaxConcurrentTasks, Log: log, Run: sys.Runner.Execute}
 	wp.Start(ctx)
 	// 排水宽限可配（v3.8.0 ARGUS_WORKER_GRACE，默认 60s）：grace < 典型任务时长时
-	// 每次发布必打断重跑；与 ShutdownTimeout 的余量关系见 runbook。
-	app.AddResource("worker", func(context.Context) error {
-		wp.Stop(cfg.WorkerGrace)
-		return nil
+	// 每次发布必打断重跑。排水时限经资源独立预算编码（queue v0.13.0 Close(ctx)
+	// 契约 + bootstrap AddResourceTimeout）：不与 close 阶段共享预算、不被全局
+	// ShutdownTimeout 封顶；硬取消后 worker 未退出时 Close 返回 ErrWorkersStuck
+	// 上抛（「停机不干净」从日志升级为返回值）。
+	app.AddResourceTimeout("worker", cfg.WorkerGrace, func(ctx context.Context) error {
+		return wp.Close(ctx)
 	})
 }
 

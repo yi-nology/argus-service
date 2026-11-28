@@ -12,6 +12,7 @@ import (
 	amsqlite "github.com/yi-nology/agent-memory/storage/sqlite"
 
 	"github.com/oagentkit/rag"
+	"github.com/oagentkit/rag/milvus"
 	"github.com/oekit/logx"
 	"github.com/yi-nology/agent-memory/ports"
 	"github.com/yi-nology/argus/internal/config"
@@ -90,17 +91,17 @@ func buildSemSearchAndMemKernel(cfg *config.Config, log logx.Logger, sys *System
 //   - 仅 Milvus → Milvus（构建失败降级本地）；仅本地 → Local；全无 → Noop。
 func buildKnowledge(ctx context.Context, cfg *config.Config, log logx.Logger) rag.KnowledgeService {
 	local, localOK := buildLocalRAG(cfg.KnowledgeDir, log)
-	var milvus rag.KnowledgeService
+	var mstore rag.KnowledgeService
 	if cfg.MilvusAddr != "" && cfg.EmbeddingBaseURL != "" {
 		embedder := rag.NewOpenAIEmbedder(cfg.EmbeddingBaseURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel, cfg.EmbeddingDim,
 			embeddingRetry())
-		milvusCfg := rag.MilvusConfig{
+		milvusCfg := milvus.Config{
 			Address:    cfg.MilvusAddr,
 			Collection: cfg.MilvusCollection,
 			Dimension:  cfg.EmbeddingDim,
 		}
-		if k, e := rag.NewMilvusStore(ctx, milvusCfg, embedder); e == nil {
-			milvus = k
+		if k, e := milvus.NewStore(ctx, milvusCfg, embedder); e == nil {
+			mstore = k
 			log.Info("argus.boot.milvus_ready", "addr", cfg.MilvusAddr, "collection", cfg.MilvusCollection,
 				"embedding", cfg.EmbeddingModel, "dim", cfg.EmbeddingDim)
 			// 启动时索引 knowledge 目录到 Milvus（语义路语料）
@@ -115,11 +116,16 @@ func buildKnowledge(ctx context.Context, cfg *config.Config, log logx.Logger) ra
 	// 租户过滤装饰器（#84/#92）：出口单点包层——search_knowledge/R3 工具/R4
 	// 预检索全部消费过滤后检索（超取+宿主侧按租户裁剪），写侧 Index 直通。
 	switch {
-	case milvus != nil && localOK:
+	case mstore != nil && localOK:
 		log.Info("argus.boot.knowledge_hybrid", "semantic", "milvus", "keyword", cfg.KnowledgeDir)
-		return knowledgefilter.Wrap(rag.NewHybrid(milvus, local))
-	case milvus != nil:
-		return knowledgefilter.Wrap(milvus)
+		if hybrid, err := rag.NewHybrid(mstore, local); err == nil {
+			return knowledgefilter.Wrap(hybrid)
+		}
+		// 双路构造失败（rag#136 构造期 fail-fast，仅防御性回退）：退回语义单路。
+		log.Warn("argus.boot.knowledge_hybrid_failed", "fallback", "milvus 单路")
+		return knowledgefilter.Wrap(mstore)
+	case mstore != nil:
+		return knowledgefilter.Wrap(mstore)
 	case localOK:
 		return knowledgefilter.Wrap(local)
 	default:
@@ -145,7 +151,7 @@ func buildLocalRAG(dir string, log logx.Logger) (*rag.Local, bool) {
 }
 
 // indexKnowledgeDir 将知识库目录中的 markdown 文件索引到 Milvus。
-func indexKnowledgeDir(ctx context.Context, store *rag.MilvusStore, dir string, log logx.Logger) {
+func indexKnowledgeDir(ctx context.Context, store *milvus.Store, dir string, log logx.Logger) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		log.Warn("argus.boot.index_dir_failed", "dir", dir, "error", err.Error())

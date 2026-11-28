@@ -73,7 +73,7 @@ func (p effectPushProbe) BranchTipSHA(ctx context.Context, platform, owner, repo
 		Timeout: probeGitTimeout,
 	})
 	if err != nil || code != 0 {
-		return "", false, fmt.Errorf("git ls-remote 失败: code=%d stderr=%s err=%v",
+		return "", false, fmt.Errorf("git ls-remote 失败: code=%d stderr=%s err=%w",
 			code, strings.TrimSpace(stderr), err)
 	}
 	// 输出行形 "<sha>\t<ref>"；目标 ref 无输出 = 分支不存在。

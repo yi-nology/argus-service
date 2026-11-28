@@ -258,15 +258,12 @@ func pkgDirOf(p string) string {
 }
 
 // indexOfNode keep 序列里的下标（线性，节点 ≤24）。
-
-// indexOfNode keep 序列里的下标（线性，节点 ≤24）。
 func indexOfNode(nodes []Node, id string) (int, bool) {
-	for i, n := range nodes {
-		if n.ID == id {
-			return i, true
-		}
+	i := slices.IndexFunc(nodes, func(n Node) bool { return n.ID == id })
+	if i < 0 {
+		return 0, false
 	}
-	return 0, false
+	return i, true
 }
 
 // mermaidEscape mermaid 双引号标签内的转义（" 与 \；其他字符引号内安全）。
