@@ -11,6 +11,10 @@ package loopadapt
 // 红线：只读验证 runtime 公开面，不改 runtime 源码、不 fork。失败即说明
 // v0.9.0 行为与规划期事实不符——就地修探针认知，不改 runtime。
 //
+// 断言用 waitCond 轮询而非一次性判断：trace 投影不是瞬时可见的（runtime
+// 自己的 trace_test.go:113 同样用 waitCond 等 RunCount），一次性断言在
+// CI 的调度差异下会假红（本地过、CI 挂的典型竞态）。
+//
 // 模型替身用本地 probeModel 直接实现 chat.Model（runtime 的唯一模型面），
 // 而不是 NewEinoChat(eino fakeModel)：eino 适配层会走 Stream，而共享的
 // fakeModel 刻意「Stream 恒拒」——探针卡在适配层而非 runtime 契约上就没意义了。
@@ -19,6 +23,7 @@ package loopadapt
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/yi-nology/goagent-kernel/contract"
 	"github.com/yi-nology/goagent-runtime/chat"
@@ -26,6 +31,20 @@ import (
 	"github.com/yi-nology/goagent-runtime/runtime"
 	"github.com/yi-nology/goagent-runtime/trace"
 )
+
+// waitCond 轮询等待条件成立（抄 runtime/trace_test.go 同名做法）：
+// trace 投影非瞬时，硬等一小段比一次性断言稳健。
+func waitCond(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("等待超时: %s", what)
+}
 
 // probeModel 直接实现 chat.Model（runtime 唯一需要的模型面，见 chat.Model 注释）。
 // 按次弹出回复；耗尽粘住最后一项。无工具请求 ⇒ Content 即终答。
@@ -75,19 +94,14 @@ func TestProbeRuntime09SessionTrace(t *testing.T) {
 	}
 
 	// 八问里的三问（其余问法同族，这里钉代表性通路）：
-	tr, ok := collector.Session("probe-s1")
-	if !ok {
-		t.Fatal("trace: session 未登记")
-	}
-	if len(tr.Runs) != 1 {
-		t.Fatalf("runs = %d, want 1", len(tr.Runs))
-	}
-	if got := collector.RunCount("probe-s1"); got != 1 {
-		t.Fatalf("RunCount = %d, want 1", got)
-	}
-	if got := collector.TurnCount("probe-s1", res.RunID); got != 1 {
-		t.Fatalf("TurnCount = %d, want 1", got)
-	}
+	waitCond(t, "trace session 登记", func() bool {
+		_, ok := collector.Session("probe-s1")
+		return ok
+	})
+	waitCond(t, "RunCount=1", func() bool { return collector.RunCount("probe-s1") == 1 })
+	waitCond(t, "TurnCount=1", func() bool {
+		return collector.TurnCount("probe-s1", res.RunID) == 1
+	})
 	// TerminalFailure：成功 Run 不应登记终态失败
 	if _, ok := collector.TerminalFailure("probe-s1"); ok {
 		t.Fatal("成功 Run 不该有 TerminalFailure")
