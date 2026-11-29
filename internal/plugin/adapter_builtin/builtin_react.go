@@ -12,6 +12,7 @@ import (
 
 	"github.com/yi-nology/goagent-runtime/agentloop"
 	"github.com/yi-nology/goagent-runtime/pipeline"
+	"github.com/yi-nology/goagent-runtime/trace"
 
 	"github.com/yi-nology/argus/internal/agentstream"
 	"github.com/yi-nology/argus/internal/loopadapt"
@@ -109,7 +110,7 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 		defer streamer.Close() // 收口冲刷残尾 + 终稿快照后仅剩 reasoning 尾
 	}
 	logTrace := plugin.ToolTraceLogger(r.log, "argus.builtin", "plugin", r.manifest.Name)
-	trace := func(name string, bytes int, d time.Duration, err error) {
+	toolTrace := func(name string, bytes int, d time.Duration, err error) {
 		if logTrace != nil {
 			logTrace(name, bytes)
 		}
@@ -120,6 +121,10 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 	// 归任务存储）；失败回喂重试一次（整程重来，工具表按 attempt 重建——
 	// WithCallLimit 限流计数按尝试重置的原语义），仍败交 invokeSingle 降级。
 	// 装配/重试/未知态处置单源在 loopadapt.RunReAct（三条 ReAct 线共用）。
+	//
+	// trace 八问（S2）：collector 同步喂入（FanoutEmitter），运行身份经
+	// ReActStats 带回；最慢工具留痕供诊断（与 D2 任务 trace 根可关联）。
+	collector := trace.NewCollector()
 	final, err := loopadapt.RunReAct(ctx, loopadapt.ReActSpec{
 		SessionPrefix: "builtin",
 		Model:         func() loopadapt.ChatModel { return loopadapt.NewEinoChat(r.reviewerReactModel()) },
@@ -127,12 +132,13 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 			t, _, terr := r.toolsHook(ctx, task, task.Budget)
 			return t, terr
 		},
-		System:    sys,
-		MaxRounds: maxIter,
-		Emitter:   emitter,
-		Trace:     func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, trace) },
-		RetryHint: plugin.ReactRetryHint,
-		Label:     "ReAct",
+		System:     sys,
+		MaxRounds:  maxIter,
+		Emitter:    emitter,
+		Trace:      collector,
+		ToolTrace:  func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
+		RetryHint:  plugin.ReactRetryHint,
+		Label:      "ReAct",
 		OnReset: func() {
 			if streamer != nil {
 				streamer.OnReset()
@@ -146,6 +152,10 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 		},
 		OnStats: func(s loopadapt.ReActStats) {
 			plugin.ReportAgentLoop(ctx, "builtin", s.Status, s.Attempts, s.Rounds, s.ToolCalls, s.Uncertain)
+			if tc, ok := collector.SlowestToolCall(s.SessionID); ok {
+				r.log.Debug("argus.builtin.react_slowest_tool", "session", s.SessionID,
+					"run", s.RunID, "tool", tc.Tool, "ms", tc.EndedAt.Sub(tc.StartedAt).Milliseconds())
+			}
 		},
 	}, user)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/oekit/pkg/jsonrepair"
 
 	"github.com/yi-nology/goagent-runtime/pipeline"
+	"github.com/yi-nology/goagent-runtime/trace"
 
 	"github.com/yi-nology/argus/internal/loopadapt"
 	"github.com/yi-nology/argus/internal/plugin"
@@ -180,7 +181,7 @@ func runAgent(w *Workflow, ctx context.Context, instruction, query string, tools
 		return "", fmt.Errorf("R3 模型未装配")
 	}
 	logTrace := plugin.ToolTraceLogger(w.Log, "argus.r3")
-	trace := func(name string, bytes int, d time.Duration, err error) {
+	toolTrace := func(name string, bytes int, d time.Duration, err error) {
 		if logTrace != nil {
 			logTrace(name, bytes)
 		}
@@ -191,19 +192,29 @@ func runAgent(w *Workflow, ctx context.Context, instruction, query string, tools
 	// 会话级（迭代耗尽/末次模型失败）的最后一道回收。仍败上抛——调用方
 	// 按运行中断降级（r3FailCause 归类死因措辞）。装配/重试/未知态处置单源
 	// 在 loopadapt.RunReAct（三条 ReAct 线共用）。
+	//
+	// trace 八问（S2）：R3 无流式消费面（Emitter 恒 nil）——collector 只开
+	// 观测面不开流式，RunReAct 内 generateOnly 钉回 Generate 分支（旧
+	// DisableStreaming 语义逐字保留）。
+	collector := trace.NewCollector()
 	return loopadapt.RunReAct(ctx, loopadapt.ReActSpec{
 		SessionPrefix: "r3",
 		Model:         func() loopadapt.ChatModel { return loopadapt.NewEinoChat(reactModel) },
 		Tools: func(context.Context) ([]tool.BaseTool, error) {
 			return toolsFactory(), nil
 		},
-		System:    instruction,
-		MaxRounds: maxIterations,
-		Trace:     func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, trace) },
-		RetryHint: plugin.ReactRetryHint,
-		Label:     "R3",
+		System:     instruction,
+		MaxRounds:  maxIterations,
+		Trace:      collector,
+		ToolTrace:  func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
+		RetryHint:  plugin.ReactRetryHint,
+		Label:      "R3",
 		OnStats: func(s loopadapt.ReActStats) {
 			plugin.ReportAgentLoop(ctx, "r3", s.Status, s.Attempts, s.Rounds, s.ToolCalls, s.Uncertain)
+			if tc, ok := collector.SlowestToolCall(s.SessionID); ok {
+				w.Log.Debug("argus.r3.react_slowest_tool", "session", s.SessionID,
+					"run", s.RunID, "tool", tc.Tool, "ms", tc.EndedAt.Sub(tc.StartedAt).Milliseconds())
+			}
 		},
 	}, query)
 }

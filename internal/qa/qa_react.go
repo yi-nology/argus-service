@@ -12,6 +12,7 @@ import (
 
 	"github.com/yi-nology/goagent-runtime/agentloop"
 	"github.com/yi-nology/goagent-runtime/pipeline"
+	"github.com/yi-nology/goagent-runtime/trace"
 
 	"github.com/yi-nology/argus/internal/agentstream"
 	"github.com/yi-nology/argus/internal/loopadapt"
@@ -68,9 +69,11 @@ func (e *Engine) react(ctx context.Context, platform, owner, repo, number, quest
 	// 重启的会话历史归 qa_sessions（historyText 注入），checkpoint 不承担
 	// 跨进程恢复；重试 = 整程重来，不复用上一 attempt 的快照。装配/重试/
 	// 未知态处置单源在 loopadapt.RunReAct（三条 ReAct 线共用）。
-	trace := func(name string, _ int, d time.Duration, err error) {
+	toolTrace := func(name string, _ int, d time.Duration, err error) {
 		plugin.ReportToolCall(ctx, "qa", name, d, err)
 	}
+	// trace 八问（S2）：collector 同步喂入（FanoutEmitter），不改变流式开关语义。
+	collector := trace.NewCollector()
 	answer, err := loopadapt.RunReAct(ctx, loopadapt.ReActSpec{
 		SessionPrefix: "qa",
 		Model:         func() loopadapt.ChatModel { return loopadapt.NewEinoChat(e.chatModel()) },
@@ -78,12 +81,13 @@ func (e *Engine) react(ctx context.Context, platform, owner, repo, number, quest
 			t, _, terr := e.tools(ctx, platform, owner, repo, number)
 			return t, terr
 		},
-		Trace:     func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, trace) },
-		System:    instruction,
-		MaxRounds: 8,
-		Emitter:   emitter,
-		RetryHint: qaRetryHint,
-		Label:     "react",
+		ToolTrace:  func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
+		Trace:      collector,
+		System:     instruction,
+		MaxRounds:  8,
+		Emitter:    emitter,
+		RetryHint:  qaRetryHint,
+		Label:      "react",
 		OnReset: func() {
 			if streamer != nil {
 				streamer.OnReset()
@@ -99,6 +103,10 @@ func (e *Engine) react(ctx context.Context, platform, owner, repo, number, quest
 		},
 		OnStats: func(s loopadapt.ReActStats) {
 			plugin.ReportAgentLoop(ctx, "qa", s.Status, s.Attempts, s.Rounds, s.ToolCalls, s.Uncertain)
+			if tc, ok := collector.SlowestToolCall(s.SessionID); ok {
+				e.log().Info("argus.qa.react_slowest_tool", "session", s.SessionID,
+					"run", s.RunID, "tool", tc.Tool, "ms", tc.EndedAt.Sub(tc.StartedAt).Milliseconds())
+			}
 		},
 	}, question)
 	if err != nil {
