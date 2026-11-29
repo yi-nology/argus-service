@@ -176,7 +176,9 @@ func attributedFiles(dc *plugin.DiffContext) []string {
 	}
 	out := make([]string, 0, len(dc.Files))
 	for _, f := range dc.Files {
-		if !f.AlreadyReviewed {
+		// RepoExcluded 同 AlreadyReviewed 一并排除（误归因红线同则）：仓规排除的
+		// 文件本轮没进重审，算成改动会把「没被重审」误归成「已修复」。
+		if !f.AlreadyReviewed && !f.RepoExcluded {
 			out = append(out, f.Path)
 		}
 	}
