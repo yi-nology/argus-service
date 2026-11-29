@@ -44,13 +44,16 @@ func (m *Merger) WithLearning(ps domain.PatternStore, cfg learning.Config) *Merg
 }
 
 // Merge 执行合并。pluginNameOf 提供 finding 归属（ Outcome 遍历时注入）。
-func (m *Merger) Merge(ctx context.Context, pr plugin.PRContext, taskID string, outcomes []Outcome, at time.Time) (*plugin.MergedFindings, error) {
+// changedFiles 为 G3 归因改动集（本轮真改的文件；nil = 保守退化，语义见
+// storage.ReconcileAfterRound）。
+func (m *Merger) Merge(ctx context.Context, pr plugin.PRContext, taskID string, outcomes []Outcome, at time.Time,
+	changedFiles []string) (*plugin.MergedFindings, error) {
 	defer ReportLayerExec(ctx, plugin.LayerMerger)
 	out := &plugin.MergedFindings{}
 	order := m.mergeInRound(ctx, outcomes, out)
 	pendings := m.persistPrints(ctx, pr, taskID, at, order)
 	m.applyLearning(ctx, pr, at, out, pendings)
-	m.alignStaleness(ctx, pr, order)
+	m.alignStaleness(ctx, pr, order, changedFiles)
 
 	slices.SortStableFunc(out.Findings, func(a, b domain.Finding) int {
 		if c := cmp.Compare(plugin.SeverityRank(a.Severity), plugin.SeverityRank(b.Severity)); c != 0 {

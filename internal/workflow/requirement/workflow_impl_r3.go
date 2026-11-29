@@ -203,12 +203,12 @@ func runAgent(w *Workflow, ctx context.Context, instruction, query string, tools
 		Tools: func(context.Context) ([]tool.BaseTool, error) {
 			return toolsFactory(), nil
 		},
-		System:     instruction,
-		MaxRounds:  maxIterations,
-		Trace:      collector,
-		ToolTrace:  func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
-		RetryHint:  plugin.ReactRetryHint,
-		Label:      "R3",
+		System:    instruction,
+		MaxRounds: maxIterations,
+		Trace:     collector,
+		ToolTrace: func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
+		RetryHint: plugin.ReactRetryHint,
+		Label:     "R3",
 		OnStats: func(s loopadapt.ReActStats) {
 			plugin.ReportAgentLoop(ctx, "r3", s.Status, s.Attempts, s.Rounds, s.ToolCalls, s.Uncertain)
 			if tc, ok := collector.SlowestToolCall(s.SessionID); ok {

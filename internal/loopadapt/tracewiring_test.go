@@ -151,7 +151,7 @@ func TestRunReActTraceWithEmitter(t *testing.T) {
 	got, err := RunReAct(context.Background(), ReActSpec{
 		SessionPrefix: "tr2",
 		Model:         func() ChatModel { return m },
-		Tools:         func(context.Context) ([]tool.BaseTool, error) {
+		Tools: func(context.Context) ([]tool.BaseTool, error) {
 			return []tool.BaseTool{invokableStub{}}, nil
 		},
 		MaxRounds: 3,

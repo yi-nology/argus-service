@@ -81,13 +81,13 @@ func (e *Engine) react(ctx context.Context, platform, owner, repo, number, quest
 			t, _, terr := e.tools(ctx, platform, owner, repo, number)
 			return t, terr
 		},
-		ToolTrace:  func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
-		Trace:      collector,
-		System:     instruction,
-		MaxRounds:  8,
-		Emitter:    emitter,
-		RetryHint:  qaRetryHint,
-		Label:      "react",
+		ToolTrace: func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
+		Trace:     collector,
+		System:    instruction,
+		MaxRounds: 8,
+		Emitter:   emitter,
+		RetryHint: qaRetryHint,
+		Label:     "react",
 		OnReset: func() {
 			if streamer != nil {
 				streamer.OnReset()

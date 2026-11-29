@@ -63,7 +63,7 @@ func TestMergeLearningHardFloorDropsLowOnly(t *testing.T) {
 			{Name: "security", Result: &plugin.Result{Findings: []domain.Finding{
 				{File: "b.go", Line: 2, Severity: plugin.SeverityMedium, Comment: commentMid},
 			}}},
-		}, time.Now())
+		}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestMergeLearningDisabledIsNoop(t *testing.T) {
 	mf, err := m.Merge(context.Background(), regretTestPR(), "t2",
 		[]Outcome{{Name: "style", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "a.go", Line: 1, Severity: plugin.SeverityLow, Comment: comment, By: "style"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestMergeLearningMinSamplesGuards(t *testing.T) {
 	mf, err := m.Merge(context.Background(), regretTestPR(), "t3",
 		[]Outcome{{Name: "style", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "a.go", Line: 1, Severity: plugin.SeverityLow, Comment: comment, By: "style"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestMergeLearningRecordsPosted(t *testing.T) {
 	_, err := m.Merge(context.Background(), regretTestPR(), "t4",
 		[]Outcome{{Name: "security", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "a.go", Line: 1, Severity: plugin.SeverityHigh, Comment: "存在空指针解引用风险", By: "security"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestMergeSoftFloorPostsPreAnnotationKey(t *testing.T) {
 	mf, err := m.Merge(context.Background(), regretTestPR(), "t-softfloor",
 		[]Outcome{{Name: "security", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "a.go", Line: 1, Severity: plugin.SeverityMedium, Comment: comment},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestMergeMergedEntryPostsAuthoritativeComment(t *testing.T) {
 			{Name: "aux", Result: &plugin.Result{Findings: []domain.Finding{
 				{File: "a.go", Line: 1, Severity: plugin.SeverityMedium, Comment: "判空缺失另一种措辞"},
 			}}},
-		}, time.Now())
+		}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,5 +215,77 @@ func TestMergeMergedEntryPostsAuthoritativeComment(t *testing.T) {
 	}
 	if len(ps.postedBy) != 1 || ps.postedBy[0] != "sec" {
 		t.Fatalf("posted 归属必须取首段: %q", ps.postedBy)
+	}
+}
+
+// reviewedFakePatternStore G5 接线面假件：在 fakePatternStore 之上实现
+// learning.ReviewedPatternStore（审阅增强读侧）——消费过滤在 Merger 内做。
+type reviewedFakePatternStore struct {
+	fakePatternStore
+	reviewed []learning.ReviewedPatternState
+}
+
+func (f *reviewedFakePatternStore) ListLowConfidenceReviews(_ context.Context, _, _, _ string,
+	_ int, _ float64, _ int) ([]learning.ReviewedPatternState, error) {
+	return f.reviewed, nil
+}
+
+// TestMergeLearningFiltersRejected G5 消费过滤接线：rejected 模式不参与降噪
+// （不 HardFloor 丢、不 SoftFloor 标注）——审阅否决即「不再降噪」。
+func TestMergeLearningFiltersRejected(t *testing.T) {
+	comment := "建议提取魔法数字为常量"
+	rejected := learning.PatternState{
+		Plugin: "style", Pattern: learning.PatternKey("style", comment),
+		PatternText: learning.PatternSample(comment),
+		Posted:      0, Regret: 2, Suppress: 1,
+		Confidence: learning.Confidence(0, 2, 1, 0), Samples: learning.PatternSamples(0, 2, 1),
+	}
+	ps := &reviewedFakePatternStore{reviewed: []learning.ReviewedPatternState{
+		{PatternState: rejected, ReviewState: learning.ReviewRejected},
+	}}
+	m := NewMerger(nil, logx.Nop()).WithLearning(ps, learning.Config{
+		Enabled: true, MinSamples: 3, SoftFloor: 0.35, HardFloor: 0.20,
+		InjectFloor: 0.35, InjectTopN: 10,
+	})
+	mf, err := m.Merge(context.Background(), regretTestPR(), "t-rejected",
+		[]Outcome{{Name: "style", Result: &plugin.Result{Findings: []domain.Finding{
+			{File: "a.go", Line: 1, Severity: plugin.SeverityLow, Comment: comment, By: "style"},
+		}}}}, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mf.Findings) != 1 {
+		t.Fatalf("rejected 不应触发 HardFloor 丢弃: findings=%d degraded=%v", len(mf.Findings), mf.Degraded)
+	}
+	if strings.Contains(mf.Findings[0].Comment, "历史置信度低") {
+		t.Fatalf("rejected 不应触发低置信标注: %q", mf.Findings[0].Comment)
+	}
+}
+
+// TestMergeLearningConsumesApproved 对照组：approved 照常参与降噪（过滤不误伤）。
+func TestMergeLearningConsumesApproved(t *testing.T) {
+	comment := "建议提取魔法数字为常量"
+	approved := learning.PatternState{
+		Plugin: "style", Pattern: learning.PatternKey("style", comment),
+		PatternText: learning.PatternSample(comment),
+		Posted:      0, Regret: 2, Suppress: 1,
+		Confidence: learning.Confidence(0, 2, 1, 0), Samples: learning.PatternSamples(0, 2, 1),
+	}
+	ps := &reviewedFakePatternStore{reviewed: []learning.ReviewedPatternState{
+		{PatternState: approved, ReviewState: learning.ReviewApproved},
+	}}
+	m := NewMerger(nil, logx.Nop()).WithLearning(ps, learning.Config{
+		Enabled: true, MinSamples: 3, SoftFloor: 0.35, HardFloor: 0.20,
+		InjectFloor: 0.35, InjectTopN: 10,
+	})
+	mf, err := m.Merge(context.Background(), regretTestPR(), "t-approved",
+		[]Outcome{{Name: "style", Result: &plugin.Result{Findings: []domain.Finding{
+			{File: "a.go", Line: 1, Severity: plugin.SeverityLow, Comment: comment, By: "style"},
+		}}}}, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mf.Findings) != 0 {
+		t.Fatalf("approved 应参与 HardFloor 丢弃: findings=%d", len(mf.Findings))
 	}
 }

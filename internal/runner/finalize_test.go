@@ -15,6 +15,7 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/webhookout"
 	"github.com/yi-nology/argus/internal/worker"
 )
 
@@ -279,5 +280,66 @@ func TestFinishTaskFencedRunsAfterWrite(t *testing.T) {
 	case ev := <-ch:
 		t.Fatalf("fenced 不应公告终态事件: %+v", ev)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// TestFinishTaskWebhookNotify G4 出站 webhook 终态语义矩阵：done→task.done、
+// failed→task.failed、stale 不发（词表无 task.stale）、DryRun 不发（G6 零外部
+// 副作用）。经真实发布口入账（订阅 "*" 捕获投递账本）。
+func TestFinishTaskWebhookNotify(t *testing.T) {
+	cases := []struct {
+		name   string
+		cause  terminalCause
+		dryRun bool
+		want   int
+	}{
+		{"done 发 task.done", causeDone, false, 1},
+		{"failed 发 task.failed", causeFailed, false, 1},
+		{"stale 不发（词表无 task.stale）", causeStale, false, 0},
+		{"dryRun 不发（G6 零外部副作用）", causeDone, true, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := storage.Open(filepath.Join(t.TempDir(), "wh.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			store.RunnerID = "runner-a"
+
+			b := webhookout.NewBus(store, logx.Nop())
+			webhookout.SetDefault(b)
+			t.Cleanup(func() { webhookout.SetDefault(nil) })
+			ctx := context.Background()
+			if err := store.CreateWebhookSubscription(ctx, &storage.WebhookSubscription{
+				ID: "s1", URL: "https://example.invalid/a", EventTypes: "*", Status: "active",
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			r := &Runner{Store: store, Bus: oagentprogress.NewBus[progress.Event](), Log: logx.Nop()}
+			task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "o", "r", "7")
+			task.DryRun = tc.dryRun
+			if err := store.CreateTask(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			q := &worker.StoreQueue{Store: store}
+			if _, ok, err := q.ClaimNextPending(ctx); err != nil || !ok {
+				t.Fatalf("claim: ok=%v err=%v", ok, err)
+			}
+
+			if _, ferr := finishTask(r, ctx, terminalWrite{
+				Task: task, Cause: tc.cause, Verdict: "approve", Announce: true,
+			}); ferr != nil {
+				t.Fatalf("finishTask: %v", ferr)
+			}
+			delivs, err := store.ListWebhookDeliveries(ctx, "", "", 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(delivs) != tc.want {
+				t.Fatalf("投递账本 = %d 条, want %d: %+v", len(delivs), tc.want, delivs)
+			}
+		})
 	}
 }

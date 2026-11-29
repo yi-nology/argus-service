@@ -132,13 +132,13 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 			t, _, terr := r.toolsHook(ctx, task, task.Budget)
 			return t, terr
 		},
-		System:     sys,
-		MaxRounds:  maxIter,
-		Emitter:    emitter,
-		Trace:      collector,
-		ToolTrace:  func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
-		RetryHint:  plugin.ReactRetryHint,
-		Label:      "ReAct",
+		System:    sys,
+		MaxRounds: maxIter,
+		Emitter:   emitter,
+		Trace:     collector,
+		ToolTrace: func(pt pipeline.Tool) pipeline.Tool { return loopadapt.TraceTool(pt, toolTrace) },
+		RetryHint: plugin.ReactRetryHint,
+		Label:     "ReAct",
 		OnReset: func() {
 			if streamer != nil {
 				streamer.OnReset()

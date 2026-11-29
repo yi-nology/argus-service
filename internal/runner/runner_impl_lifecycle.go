@@ -18,6 +18,7 @@ import (
 	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/argus/internal/sink"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/webhookout"
 	"github.com/yi-nology/argus/internal/workflow/requirement"
 )
 
@@ -223,6 +224,14 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 				r.Log.Warn("argus.runner.check_post_failed", "task", task.ID, "error", cerr.Error())
 			} else {
 				r.Log.Info("argus.runner.check_posted", "task", task.ID, "delivery", string(d))
+			}
+		}
+		// G4 出站 webhook：单条意见产出（finding.created，去重键=任务+指纹，
+		// 重审回放幂等）。终态收口按报告集发射（学习环抑制的不发——意见没上
+		// 报告面）；ctx 与终态写同款 WithoutCancel（通知不因取消丢失）。
+		if out.Merged != nil {
+			for _, f := range out.Merged.Findings {
+				webhookout.NotifyFindingCreated(context.WithoutCancel(ctx), task, f)
 			}
 		}
 		// 调试产物留存（ARGUS_DEBUG=1）：R1/R2/R3 原始输出随任务可查（GET /tasks/:id 的 debug 字段）

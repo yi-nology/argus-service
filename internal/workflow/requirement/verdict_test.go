@@ -268,3 +268,53 @@ func TestJudgeAndGateVisualCommentOnly(t *testing.T) {
 		t.Fatalf("code_review 不应被 R5.G 钳制, got %s", verdict2)
 	}
 }
+
+// TestAttributedFiles G3 归因改动集口径：增量证明（有 AlreadyReviewed 标记）
+// 才传真集（!AlreadyReviewed）；全量模式（无标记）保守退化 nil——区分不了
+// 「本轮改的」与「一直没改的」，宁漏勿错。
+func TestAttributedFiles(t *testing.T) {
+	cases := []struct {
+		name string
+		dc   *plugin.DiffContext
+		want []string
+	}{
+		{"nil diff", nil, nil},
+		{
+			"全量模式无增量证明 → nil",
+			&plugin.DiffContext{Files: []plugin.DiffFile{
+				{Path: "a.go"}, {Path: "b.go"},
+			}},
+			nil,
+		},
+		{
+			"全改的增量（无未改文件作证）→ 保守 nil",
+			&plugin.DiffContext{Files: []plugin.DiffFile{
+				{Path: "a.go"}, {Path: "b.go"},
+			}},
+			nil,
+		},
+		{
+			"增量模式：只传真改（AlreadyReviewed 的不算）",
+			&plugin.DiffContext{Files: []plugin.DiffFile{
+				{Path: "a.go", AlreadyReviewed: true},
+				{Path: "b.go"},
+				{Path: "c.go", AlreadyReviewed: true},
+				{Path: "d.go", RepoExcluded: true},
+			}},
+			[]string{"b.go", "d.go"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := attributedFiles(tc.dc)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("got %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}

@@ -140,7 +140,7 @@ func TestRunConsensus_ConvergeAndDedup(t *testing.T) {
 
 	// Merger 集成：共识 outcomes 进既有合并管线，By 归属成员名
 	merger := NewMerger(nil, logx.Nop())
-	merged, err := merger.Merge(context.Background(), task.PR, "t1", outcomes, time.Now())
+	merged, err := merger.Merge(context.Background(), task.PR, "t1", outcomes, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

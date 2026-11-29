@@ -70,7 +70,7 @@ func TestMerge_SameFingerprintFarLinesKeptSeparate(t *testing.T) {
 			{File: "a.go", Line: 10, Severity: plugin.SeverityMedium, Comment: "error 未检查"},
 			{File: "a.go", Line: 200, Severity: plugin.SeverityMedium, Comment: "error 未检查"},
 		}}},
-	}, time.Now())
+	}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
