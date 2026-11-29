@@ -207,20 +207,41 @@ func TestTouchHeartbeatsForEmptySetNoop(t *testing.T) {
 	}
 }
 
+// mkRunningPair 建一对本实例 running 行并把心跳回拨 staleAge（模拟续期缺席的
+// 时光流逝——直接写心跳，不真等）。真实等待的旧姿势（sleep 200ms + 100ms 阈值）
+// 会被调度抖动放大成假红：touch→reset 之间被抢占超过阈值时，刚续期的行也被判
+// 过期（v8.9.0 发版 tag 实锤 n=2；时间列实为纳秒级，「SQLite 秒级精度」的旧注释
+// 是误导，真根因是阈值比挂起抖动还小）。numBase 让多对行各占一号（在飞唯一
+// 约束 P1-03：同 kind/p/o/r/n 只允许一行 pending|running）。
+func mkRunningPair(t *testing.T, q *StoreQueue, numBase string, staleAge time.Duration) (alive, gone string) {
+	t.Helper()
+	ctx := context.Background()
+	old := time.Now().Add(-staleAge)
+	ids := [2]string{storage.NewTaskID(), storage.NewTaskID()}
+	for i, id := range ids {
+		if err := q.Store.CreateTask(ctx, &storage.Task{ID: id, Kind: "code_review",
+			Platform: "gitea", Owner: "acme", Repo: "app", Number: fmt.Sprintf("%s-%d", numBase, i),
+			Status: "running", RunnerID: q.Store.RunnerID, HeartbeatAt: &old}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ids[0], ids[1]
+}
+
 // 语义核对（盲续→scoped 的因果链钉死）：
 //  1. 盲续 TouchRunningHeartbeats 把已退出任务（gone，模拟 runTask 返回后不再
 //     被任何续期集包含）也续活 → ResetRunningToPending 永不命中（#42 缺陷本体）；
 //  2. scoped 续期只点名在飞的 alive → gone 心跳冻结，staleAfter 后被复位重跑
 //     （崩溃恢复契约生效），同时仍在飞的 alive 不被误复位。
+//
+// 两组行各自构造、心跳死 2h、阈值 1h——两侧各留 1h 余量，调度抖动免疫；
+// SQL 语义的镜像钉在存储层同名测试（heartbeat_scope_test.go，backdate 同思路）。
 func TestScopedHeartbeatUnblocksStaleRecovery(t *testing.T) {
 	ctx := context.Background()
 	q := &StoreQueue{Store: openTestStore(t)}
-	alive, gone := claimTwo(t, q)
 
 	// ---- ① 盲续对照：gone 已「退出」，盲续仍把它续活，复位命中 0 ----
-	// staleAfter 取 1h：SQLite 时间列是秒级精度，100ms 阈值会把「刚续期」
-	// 与「cutoff」压进同一秒，导致是否命中取决于执行时点（假红）。
-	time.Sleep(200 * time.Millisecond)
+	mkRunningPair(t, q, "blind", 2*time.Hour) // 两行心跳都已死 2h
 	if err := q.TouchRunningHeartbeats(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -229,11 +250,11 @@ func TestScopedHeartbeatUnblocksStaleRecovery(t *testing.T) {
 	}
 
 	// ---- ② scoped：只续在飞的 alive，gone 心跳冻结 → 复位命中 gone ----
-	time.Sleep(200 * time.Millisecond)
+	alive, gone := mkRunningPair(t, q, "scoped", 2*time.Hour)
 	if err := q.TouchHeartbeatsFor(ctx, []string{alive}); err != nil {
 		t.Fatal(err)
 	}
-	n, err := q.ResetRunningToPending(ctx, 100*time.Millisecond)
+	n, err := q.ResetRunningToPending(ctx, time.Hour)
 	if err != nil || n != 1 {
 		t.Fatalf("冻结心跳的任务应被复位: n=%d err=%v", n, err)
 	}
