@@ -32,7 +32,7 @@ func repoMapShareVerifier(s *Service) func(*app.RequestContext) bool {
 		if !impactview.ImpactShareValid(secret, tid, repoMapShareID(platform, owner, repo), c.Query("share")) {
 			return false
 		}
-		s.Audit.Log("repomap.share_access", "repo", platform+":"+owner+"/"+repo, "tenant", tid)
+		s.audit(context.Background(), "repomap.share_access", "repo", platform+":"+owner+"/"+repo, "tenant", tid)
 
 		return true
 	}
@@ -232,7 +232,13 @@ func cloneForMap(s *Service, ctx context.Context, platform, owner, repo string) 
 	}
 	s.pruneRepomapClones(dst) // 未命中路径顺手 GC（热仓走 .git 命中路径不触发，无清理churn）
 	_ = os.RemoveAll(dst)     // 半截目录清理（无 .git 的残留）
-	url := repomapCloneURLFn(pc.BaseURL, owner, repo)
+	// 主机层经 GitHostBase 单源（github 公网缺省/ api.github.com 归一）；
+	// 无公网缺省的平台 BaseURL 未配 → fail-closed，不拼 https:/// 空主机。
+	base := GitHostBase(platform, pc.BaseURL)
+	if base == "" {
+		return "", fmt.Errorf("平台 %s 未配置 BaseURL，克隆主机不可派生", platform)
+	}
+	url := repomapCloneURLFn(base, owner, repo)
 	args := append(repomapGitAuthArgs(pc.Token), "clone", "--depth", "1", "--single-branch", url, dst)
 	// 子进程环境走白名单（procx.ChildEnv 基底），不再把 os.Environ() 全量
 	// 交给 git——宿主的模型 key/令牌不进外部 CLI 环境（#37 egress 同一纪律）。

@@ -115,15 +115,20 @@ func (p effectPushProbe) TaskCommitOnBranch(ctx context.Context, platform, owner
 }
 
 // probeCloneURL 平台配置 → git URL（service.CloneURL 派生单源；平台未配置 =
-// 探测不可用）。BaseURL 未显式配置的平台派生不出可信 URL → 判据不足（fail-closed，
+// 探测不可用）。主机经 GitHostBase 派生（github 公网缺省/ api.github.com 归一）；
+// 无公网缺省的平台 BaseURL 未配 → 派生不出可信 URL → 判据不足（fail-closed，
 // 不猜缺省托管域名）。
 func probeCloneURL(cfg *config.Config, platform, owner, repo string) (string, bool) {
 	if cfg == nil {
 		return "", false
 	}
 	pc, ok := cfg.Platforms[platform]
-	if !ok || strings.TrimSpace(pc.BaseURL) == "" {
+	if !ok {
 		return "", false
 	}
-	return service.CloneURL(pc.BaseURL, owner, repo), true
+	u := service.CloneURL(platform, pc.BaseURL, owner, repo)
+	if u == "" {
+		return "", false
+	}
+	return u, true
 }

@@ -304,3 +304,39 @@ func TestRepoMapConcurrentRefreshNoRacingDelete(t *testing.T) {
 		t.Fatalf("并发刷新后工作目录被误删（互删竞窗未修复）: %v", err)
 	}
 }
+
+// TestGitHostBase 平台感知克隆主机派生（单源钉）：github 公网缺省与
+// api.github.com 归一——此前空 BaseURL 拼出 https:///owner/repo.git（workcopy
+// 克隆必挂）、api.github.com 形态拼到 API 主机上；无公网缺省的平台未配 → ""。
+func TestGitHostBase(t *testing.T) {
+	cases := []struct {
+		platform, baseURL, want string
+	}{
+		{"github", "", "https://github.com"},
+		{"github", "https://api.github.com", "https://github.com"},
+		{"github", "https://github.example.com/api/v3", "https://github.example.com/api/v3"},
+		{"gitlab", "https://gitlab.com/api/v4", "https://gitlab.com/api/v4"},
+		{"gitea", "", ""},
+		{"gitea", "https://gitea.example.com", "https://gitea.example.com"},
+		{"github", "file:///tmp/bare.git", "file:///tmp/bare.git"},
+	}
+	for _, c := range cases {
+		if got := GitHostBase(c.platform, c.baseURL); got != c.want {
+			t.Errorf("GitHostBase(%s, %q) = %q, want %q", c.platform, c.baseURL, got, c.want)
+		}
+	}
+}
+
+// TestCloneURLPlatformAware 主机层接线：github 空 BaseURL 得到可克隆的净 URL；
+// 无缺省平台未配 → ""（调用方 fail-closed，不拼空主机）。
+func TestCloneURLPlatformAware(t *testing.T) {
+	if got := CloneURL("github", "", "yi-nology", "argus-service"); got != "https://github.com/yi-nology/argus-service.git" {
+		t.Errorf("github 空 BaseURL 应得公网缺省: %q", got)
+	}
+	if got := CloneURL("gitea", "", "o", "r"); got != "" {
+		t.Errorf("无缺省平台未配应得空串: %q", got)
+	}
+	if got := CloneURL("gitlab", "https://gitlab.com/api/v4", "g", "r"); got != "https://gitlab.com/g/r.git" {
+		t.Errorf("gitlab 路径式 API 应剥后缀: %q", got)
+	}
+}
