@@ -81,10 +81,11 @@ func NotifyFindingCreated(ctx context.Context, t *storage.Task, f domain.Finding
 	})
 }
 
-// NotifyApprovalPending 修复审批票待裁决（approval.pending）。去重键 = 任务：
-// 一任务一轮审批只提醒一次（票数进载荷，增量由订阅方对账）。
+// NotifyApprovalPending 修复审批票待裁决（approval.pending）。去重键 = 任务+head：
+// 一轮审批（一个 head）只提醒一次（票数进载荷，增量由订阅方对账）；新 head 新轮次
+// 照发——此前键只到任务 ID，第二轮的待裁决提醒被幂等账本当重投吞掉（实测缺陷）。
 func NotifyApprovalPending(ctx context.Context, t *storage.Task, pending int) {
-	notify(ctx, EventApprovalPending, t.ID, ApprovalEventPayload{
+	notify(ctx, EventApprovalPending, t.ID+":"+t.HeadSHA, ApprovalEventPayload{
 		TaskID: t.ID, Platform: t.Platform, Owner: t.Owner, Repo: t.Repo, Number: t.Number,
 		Pending: pending,
 	})

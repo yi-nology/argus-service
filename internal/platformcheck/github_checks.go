@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oekit/logx"
 )
 
@@ -185,7 +186,8 @@ func (g *GitHubChecks) call(ctx context.Context, method, url string, body, out a
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("platformcheck: check run http %d: %s", resp.StatusCode, clampRunes(string(data), 400))
+		// 错误体可能回显请求细节——logredact 脱敏后再进 error（日志/告警面可见）。
+		return fmt.Errorf("platformcheck: check run http %d: %s", resp.StatusCode, clampRunes(logredact.Redact(string(data)), 400))
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
