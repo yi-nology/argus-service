@@ -238,3 +238,25 @@ func TestGitHubChecks_NoToken(t *testing.T) {
 		t.Fatal("空 token 应失败")
 	}
 }
+
+// TestPostReviewCheck_PlatformGuard 平台判据（实测缺陷回归钉）：Checks 面是
+// GitHub 裸 HTTP——gitea/gitlab 不得打 GitHub Checks（此前无判据，越面打一轮
+// 再降级），直接落 Status 面/评论面。
+func TestPostReviewCheck_PlatformGuard(t *testing.T) {
+	ctx := context.Background()
+	ck, st := &fakeChecks{id: 7}, &fakeStatus{}
+	p := &Poster{Checks: ck, Status: st}
+	pr := testPR()
+	pr.Platform = "gitea"
+	d, err := p.PostReviewCheck(ctx, pr, VerdictComment,
+		[]domain.Finding{{File: "a.go", Line: 1, Severity: domain.SeverityLow, Comment: "x"}}, "https://x/t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ck.got) != 0 {
+		t.Fatalf("gitea 平台不得打 GitHub Checks 面: %+v", ck.got)
+	}
+	if d != DeliveryCommitStatus || len(st.got) != 1 {
+		t.Fatalf("应直接落 commit status: d=%v st=%+v", d, st.got)
+	}
+}

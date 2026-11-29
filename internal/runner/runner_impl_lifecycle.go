@@ -257,8 +257,10 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 		}
 		// G4 出站 webhook：单条意见产出（finding.created，去重键=任务+指纹，
 		// 重审回放幂等）。终态收口按报告集发射（学习环抑制的不发——意见没上
-		// 报告面）；ctx 与终态写同款 WithoutCancel（通知不因取消丢失）。
-		if out.Merged != nil {
+		// 报告面）；stale 轮不发（与终态层同则：过期审查不回帖，订阅方按需
+		// 轮询 findings——否则 stale 轮会推一堆从未落地的意见）；ctx 与终态
+		// 写同款 WithoutCancel（通知不因取消丢失）。
+		if out.Merged != nil && cause != causeStale {
 			for _, f := range out.Merged.Findings {
 				webhookout.NotifyFindingCreated(context.WithoutCancel(ctx), task, f)
 			}
