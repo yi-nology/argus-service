@@ -201,11 +201,17 @@ func initSDKAndWorkcopy(cfg *config.Config, log logx.Logger, instanceID string) 
 		// GitHub App 认证时，优先用 installation token（TokenSource 临期懒续期，
 		// v5.3.2；取值失败回落 PAT 与未启用路径同形）
 		if platform == "github" && sdk.HasGitHubApp() {
-			return pc.BaseURL, sdk.GitHubAppToken(context.Background()), ok
+			return service.GitHostBase(platform, pc.BaseURL), sdk.GitHubAppToken(context.Background()), ok
 		}
 		// 写凭证分离（Phase 3）：clone/fetch 走写 token（缺省回落读 Token）——
 		// 与修复链 push 同源，最小权限下只读 token 不被迫承担写。
-		return pc.BaseURL, pc.WriteTokenOf(), ok
+		// 主机层经 GitHostBase 单源（github 公网缺省/ api.github.com 归一）——
+		// 此前直传空 BaseURL，workcopy 拼出 https:///owner/repo.git 必挂。
+		base := service.GitHostBase(platform, pc.BaseURL)
+		if base == "" {
+			return "", "", false // 主机不可派生 → fail-closed，workcopy 干净跳过
+		}
+		return base, pc.WriteTokenOf(), ok
 	}
 	wc.InsecureTLSOf = func(platform string) bool {
 		return cfg.Platforms[platform].SkipTLS
@@ -234,11 +240,19 @@ func initSDKAndWorkcopy(cfg *config.Config, log logx.Logger, instanceID string) 
 		tp := workcopy.NewPool(tRoot, log)
 		tp.CredentialOf = func(platform string) (string, string, bool) {
 			if pc, ok := prof.Platforms[platform]; ok && pc.Token != "" {
-				return pc.BaseURL, pc.WriteTokenOf(), true
+				base := service.GitHostBase(platform, pc.BaseURL)
+				if base == "" {
+					return "", "", false
+				}
+				return base, pc.WriteTokenOf(), true
 			}
 			// 未覆盖平台回落全局凭证（租户池里审查他平台仓的兼容形态）。
 			pc, ok := cfg.Platforms[platform]
-			return pc.BaseURL, pc.WriteTokenOf(), ok
+			base := service.GitHostBase(platform, pc.BaseURL)
+			if base == "" {
+				return "", "", false
+			}
+			return base, pc.WriteTokenOf(), ok
 		}
 		tp.InsecureTLSOf = func(platform string) bool {
 			if pc, ok := prof.Platforms[platform]; ok {

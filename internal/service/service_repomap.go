@@ -46,11 +46,40 @@ var repoMapNameChars = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 // 生产恒 repoMapCloneURL）。
 var repomapCloneURLFn = repoMapCloneURL
 
+// GitHostBase 平台 API BaseURL → git 克隆主机基址（克隆主机层单源）：
+//   - github：公网缺省 https://github.com（只配 token 的最常见形态）；
+//     api.github.com 归一到 github.com——API 子域 ≠ git 主机，路径后缀
+//     剥离推不出主机（此前空 BaseURL 拼出 https:///owner/repo.git，workcopy
+//     克隆必挂；api.github.com 形态则拼到 API 主机上）；
+//   - 其余平台：BaseURL 原样透传（GitLab/Gitea 路径式 API 同主机，后缀剥离
+//     在 repoMapCloneURL）；
+//   - 无公网缺省的平台且 BaseURL 未配 → ""（调用方 fail-closed，不猜托管
+//     域名——probeCloneURL 原判据保留）。
+func GitHostBase(platform, baseURL string) string {
+	u := strings.TrimSpace(baseURL)
+	if u == "" {
+		if platform == "github" {
+			return "https://github.com"
+		}
+		return ""
+	}
+	u = strings.TrimSuffix(u, "/")
+	if i := strings.Index(u, "://"); i >= 0 && strings.EqualFold(u[i+3:], "api.github.com") {
+		return "https://github.com"
+	}
+	return u
+}
+
 // CloneURL 平台 API BaseURL → git clone URL 的派生单源导出（#64：副作用对账的
-// ls-remote 探针复用同一派生纪律——剥 API 后缀/保留 scheme/file:// 直通，生产
-// repomap 与对账探针不各自拼 URL）。无凭据净 URL，鉴权由调用方走 env/参数注入。
-func CloneURL(baseURL, owner, repo string) string {
-	return repoMapCloneURL(baseURL, owner, repo)
+// ls-remote 探针复用同一派生纪律——主机层经 GitHostBase，后缀剥离在
+// repoMapCloneURL，生产 repomap 与对账探针不各自拼 URL）。无凭据净 URL，
+// 鉴权由调用方走 env/参数注入。主机不可派生（空）返回 ""（调用方 fail-closed）。
+func CloneURL(platform, baseURL, owner, repo string) string {
+	base := GitHostBase(platform, baseURL)
+	if base == "" {
+		return ""
+	}
+	return repoMapCloneURL(base, owner, repo)
 }
 
 type repoMapEntry struct {
