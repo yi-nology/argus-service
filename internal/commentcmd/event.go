@@ -172,4 +172,34 @@ func NormalizeCommentEvent(ev *model.NormalizedEvent) {
 			}
 		}
 	}
+	// Comment/CR 兜底（同上纪律，以负载为准）：SDK 的 GitHub 后端
+	// IssueCommentEvent 分支填了 Actor/Repo/Issue/CR 但**不填 Comment**
+	//（只有 PullRequestReviewCommentEvent 分支填）——ParseCommentMeta 走
+	// normalized 路径时 ev.Comment==nil 静默早退，GitHub 评论指令链
+	//（@bot ask/review/suppress/describe…）全死（webhook 实测三连静默吞）。
+	// CR 兜底：pull_request 非空才算 PR 评论（普通 issue 评论照旧忽略）。
+	if ev.Comment == nil {
+		var probe struct {
+			Comment struct {
+				Body string `json:"body"`
+				ID   int64  `json:"id"`
+			} `json:"comment"`
+		}
+		if err := json.Unmarshal(ev.RawPayload, &probe); err == nil && probe.Comment.Body != "" {
+			ev.Comment = &model.IssueComment{ID: probe.Comment.ID, Body: probe.Comment.Body}
+		}
+	}
+	if ev.CR == nil {
+		var probe struct {
+			Issue struct {
+				Number      int              `json:"number"`
+				PullRequest json.RawMessage `json:"pull_request"`
+			} `json:"issue"`
+		}
+		if err := json.Unmarshal(ev.RawPayload, &probe); err == nil &&
+			probe.Issue.Number > 0 && len(probe.Issue.PullRequest) > 0 &&
+			string(probe.Issue.PullRequest) != "null" {
+			ev.CR = &model.ChangeRequest{Number: strconv.Itoa(probe.Issue.Number)}
+		}
+	}
 }
