@@ -3,6 +3,251 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v8.9.0] — 2026-11-29
+
+### refactor: 方向C S1——runtime v0.9.0 升级 + 接缝探针 + 废弃代码清偿 (#122)
+
+- * chore(deps): runtime v0.8.0→v0.9.0——方向C S1 首步（Session/trace/配置分层三大件待 S2 接线）
+- **零适配**：adjudicate 消费面逐字未变、pipeline.New/agentloop.New 签名未变，
+- 7 个消费文件（loopadapt×3 / builtin_react / qa_react / workflow_impl_r3 /
+- effect/reconcile）编译一次通过，不需要改任何调用点。
+- v0.9.0 是纯加法（见 runtime CHANGELOG）：trace 统一可观测 + run_id 贯通 +
+- Session/Run/Turn/ToolCall 读模型 + 运营八问。没有破坏性变更。
+- goagent-kernel 保持 v0.80.0 不动（版本锚点纪律）。
+- 门禁：make verify exit=0（vet lint test -race arch cover eval crossbuild modcheck
+- docs-check 全绿；coverage global=0.712 与基线持平；golden eval 69 例全过）。
+- * test(loopadapt): runtime v0.9.0 接缝探针三用例——NewEmbedded/NewSession/trace 八问/Tools 覆盖/ApprovalGate fail-closed
+- 只读实证 v0.9.0 新面在 argus 接缝上的行为，让 S2 的编排重写可以放心依赖：
+- 1. **Session/trace 通路**：NewEmbedded 零外部依赖装配 → NewSession/Run → Result
+- 带 RunID → trace Collector 按 session 取回 Session/RunCount/TurnCount，
+- 成功 Run 无 TerminalFailure。S2 的 run_id 对账与八问排障有实证依据。
+- 2. **会话级 Tools 覆盖语义**：空切片=本会话无工具、nil=继承 Runtime 全量，
+- 两者都装配可跑。S2 的会话级工具面覆盖设计依据。
+- 3. **ApprovalGate fail-closed**：NeedsApproval 工具无闸 ⇒ NewSession 直接报错
+- ——S2 的 R5 Approve 门禁「fail-closed」不是约定，是 runtime 层的硬保证。
+- **探针认知修正一处**（相对规划期草案）：模型替身改用本地 probeModel 直接实现
+- chat.Model，而不是 NewEinoChat(eino fakeModel)。共享 fakeModel 刻意「Stream
+- 恒拒」，而 eino 适配层走 Stream——照草案写探针会卡在适配层而非 runtime 契约上。
+- runtime 自己的测试也是这个姿势（runtime_test.go scriptedModel）。
+- 红线遵守：只读验证公开面，未改 runtime 源码、未 fork。
+- * refactor(deadcode): S1 废弃代码预扫清偿——gakloop 循环运行面/四个遗留壳/rule-5 长尾
+- deadcode@v0.53.0 实测 89 项（干净基线），分类执行后清偿 18 项、核证 KEEP 71 项。
+- **删除清单（18 项，每项删除前均做调用图核实）**
+- D1 `ensureWebhooks` 壳（bootstrap）：生产只走 `ensureWebhooksTenant`；6 处测试
+- 调用迁移 `..., nil` 形态后删壳
+- D2 `Poster.postSummary` 壳（poster_summary.go）：生产走 `postSummaryFor`；
+- 10 处测试调用迁移后删壳
+- D3 `(r *Runner).buildWorkflow` 方法壳（runner_workflow.go）：包级
+- `buildWorkflow(r, ctx, budget)` 在役（4 处调用）；**整文件删除时踩了坑——
+- 文件里还有 loadSkillText/skillText/WorkflowFor/WorkflowFactory 四个活方法，
+- 按「编译红即回滚」纪律回滚后改为只删该方法**
+- D4 `adapter_acpx.New` 遗留构造：在役构造是 `NewWithOptions`；2 处包内测试
+- 迁移（它们测的正是 NewWithOptions 的错误语义，是资产不是噪音）
+- D5 gakloop 循环运行面 **14 项**：`runtime.go` 整文件（Runtime/Config/
+- withDefaults/New/Board/Registry/AddTask/Run/Task/WaitDone）、`checkpoint.go`
+- 整文件（NewStageGate + Commit/Last/Seed）、`steer.go` 的 BuildSummary/Decide。
+- 包外零引用；5 个测死面的用例随删，`TestSteerClassify`/`TestCauseString` 保留
+- **KEEP 清单（71 项，rule 1-5 裁决）**
+- chaos 22 + evalq 21 + qualityops 7 = 50：go test 驱动面（make chaos/eval*/quality*）
+- `TenantColumn.BeforeCreate`：GORM 反射钩子，RTA 不可见=误报
+- `Reconciler.Run`：S4 替换面（cluster CloseGraceful 接管），KEEP 到 S4 删
+- `StatusOfEvidencePhase`：文档自认「给 trace 的 Phase2 透传」→ S2 替换面（规则 4）
+- `NewSDKCtxStubbed`(30 测试引用)/`resetEnvStripLog`/`ConsoleMetricEnabled`/
+- `AuthzMatrix`「导出供门禁测试消费」：**导出的测试基础设施**，与「死代码被测试」
+- 是两回事——删了会掏空测试套，不是清债是自残
+- `IsKnownTaskStatus`「跨包判状态词形一律走」/`InFlightTaskStatuses`「在飞唯一
+- 防线/心跳复位」/`SeverityFloorVocab`「前端选项与校验同源」/`VisualBriefOf`：
+- 文档化契约面，删了等于拆掉防漂移护栏
+- `tokenVerifier.Verify`/`scopeAuthorizer.Authorize`/`claimsFrom`：oekit
+- middleware 接口实现，经断言消费（注册面，规则 1）
+- **规则补强（相对规划期草案）**：草案的规则 2「单包测试引用 → 删函数+删用例」
+- 过于笼统，会把 `NewSDKCtxStubbed`（30 处测试引用）这类**测试基础设施**当死代码
+- 掏空。正确分野：*死代码被测试*（用例是死代码的遮羞布）→ 删；*导出供测试用*
+- （测试套的支撑面）→ KEEP。
+- 门禁：make verify exit=0（vet lint test -race arch cover eval crossbuild modcheck
+- docs-check 全绿；coverage global=0.711 过门；golden eval 全过）。
+- * fix(test): 探针 trace 断言改轮询——一次性断言在 CI 调度差异下假红
+- CI 的三方言测试挂 `probe_runtime09_test.go:80 trace: session 未登记`，本地
+- `-race` 全包却稳定过。根因：**trace 投影不是瞬时可见的**，一次性断言在 CI 的
+- 调度差异下会丢掉竞态窗口。
+- 修法照 runtime 自己的权威姿势（trace/trace_test.go:113 的 waitCond）：
+- `collector.Session/RunCount/TurnCount` 三处断言改为 waitCond 轮询（2s 上限、
+- 5ms 间隔），`TerminalFailure` 保持一次性断言（它断的是「不该有」，无竞态面）。
+- 本地 `-race -count=3` 三次全过 + make verify exit=0。
+- 教训：**探针/观测面测试别做一次性断言**——投影、聚合、事件派发都不是同步可见，
+- 正确姿势是轮询 + 超时。这一点连 runtime 自己的测试都示范了，我第一版没照抄。
+- * fix(test): 投递账本重投认领的时点边界——MySQL DATETIME(3) 毫秒截断
+- CI MySQL 挂 `TestWebhookDeliveryLedger:128 重投后应可再认领，got 0`（SQLite 过）。
+- requeue 把 next_at 置为 now，随后**同一时刻**的 `next_at <= now` 比较在方言上
+- 不稳：MySQL `DATETIME(3)` 存毫秒、比较用完整精度，边界值行为不一致。
+- 修法：认领时点推后 1 秒（语义等价——「重投后稍候即可再发」），消掉精度边界。
+- 不改生产代码：生产里的重投是人工触发、认领是分钟级 ticker，本来就跨秒。
+- 同类记法（与上一轮 ReviewedAt/FirstSeenAt 的零值时间一起）：**多方言库的时间
+- 字段，写入精度与比较时点都要留余量**——SQLite 全放行，本地永远抓不到。
+
+### feat(osbsandbox): OpenSandbox 远端沙箱执行面——验证 + acpx agent 双面进沙箱（宿主抄它） (#121)
+
+- * feat(osbsandbox): OpenSandbox 远端沙箱执行面——确定性验证走沙箱档（宿主抄它）
+- issue #37 C2 的结论是「本仓没有容器运行时」；OpenSandbox 是**远端**沙箱服务
+- （lifecycle + execd + 逐沙箱出站策略），不给本仓添容器运行时就把隔离档从
+- 子进程提到容器/虚机——正好补那一格。
+- internal/osbsandbox：自 goagent-runtime containerbackend 照抄的任务式后端
+- （stdlib net/http，不引官方 SDK；kernel v0.80.0 Job 含 ExecutionID ⇒ 对账
+- 幂等路径完整保留）。真服务三课记在注释里：执行流是 NDJSON 帧、端点可无
+- scheme/headers、挂载两道闸（客户端白名单 + 服务端 allowed_host_paths
+- 空表=全拒）
+- 配置面 ARGUS_OSB_*（端点/鉴权/隔离档/禁网/验证镜像/挂载白名单），装配期
+- 非法值不回落缺省、显式停用（与 acpxsandbox.ConfigureFromEnv 同一纪律）
+- runVerifyCmd 路由：声明 ARGUS_OSB_VERIFY_IMAGE ⇒ 验证命令直接进沙箱
+- （同路径挂载 ⇒ {dir} 插值零改写），fail-closed 不回退本地；未配置保持原样
+- （部署方包装命令档不变）
+- 用例：照抄套件全绿 + 路由/fail-closed + 真服务 volumes 实测
+- （GAK_OSB_E2E_* 门控，缺省显式 skip）；go test ./... 全绿
+- * feat(osbsandbox): acpx agent 整链进沙箱——pkgprocx.Executor 沙箱实现 + 自报随执行面走
+- procx 的 Executor 可换缝（oekit/pkg#623）+ acpx 透传（oagentkit/tools#213）
+- 落地后的消费侧：agent CLI 的 argv/env/工作目录原样送进 OpenSandbox 远端沙箱
+- （同路径挂载，目录语义零改写）——issue #37 C2「本仓没有容器运行时」的 agent
+- 面由此补上，隔离档从子进程提到容器/虚机。
+- osbsandbox.Executor：实现契约四条（ErrTimeout/ErrCanceled 同源、非零退出
+- error+ExitCode+尾巴、截断布尔化、OnLine 逐行补发且 panic 熔断——lineWriter
+- 同款语义）；镜像按 argv[0] 基名映射 + 缺省镜像（ARGUS_OSB_AGENT_IMAGE[_MAP]）
+- acpxsandbox 双执行面：声明 agent 镜像 ⇒ 走沙箱执行器；Isolation/Egress
+- 自报随「实际跑在哪」走（同一配置源，档位表不说谎也不自贬）
+- 依赖钉 oekit/pkg@f160c9b + oagentkit/tools@bedd700（缝提交 pseudo-version，
+- 上游发版后随依赖地板对齐改回正式号）
+- 判据：执行器五面（金线/镜像回退/哨兵/截断/panic 熔断）+ 自报委托 + 整仓全绿
+- * fix(arch): osbsandbox 过架构门禁——modules/thresholds 双段登记 + 400 行阈值拆分
+- make arch 两处红：①新包未登记 modules 段（对依赖方向门禁隐形）且未入
+- thresholds.scan_roots（对超长文件/god object 阈值隐形）——双段补齐，
+- acpxsandbox/bootstrap/service 三个 importer 的 requires 同步登记；
+- ②opensandbox.go 404 / opensandbox_test.go 422 超 400 行阈值——按家规拆分
+- 不豁免：ErrMountDenied 归 mountpolicy.go、errWallClock 归 opensandboxexec.go
+- （哨兵随语义面走），幂等用例独立 opensandbox_idem_test.go。
+- CI 侧 Tests (MySQL) 的 TestWebhookDeliveryLedger「重投后应可再认领 got 0」
+- 是既有 flake（Test 工作流在 #120 线 e88349/230b38/2d2beb 三个无关提交上
+- 连红后才绿），与本 PR 改动面无关。
+
+### feat: 追平业界主流 code review 工程（G1-G8 / D2-D7） (#120)
+
+- * chore(deps): kitx→authx 改名 + 依赖对齐——停机排水契约升级
+- 依赖面（连贯的现代化，非散点升级）：
+- oekit/kitx v0.13.0 → oekit/authx v0.14.0（上游改名，kitx 路径已退役）
+- oagentkit/queue v0.12→v0.13、rag v0.11→v0.13、tools v0.16→v0.17
+- go-sql-driver/mysql、goagent-runtime、oekit 各包小版本对齐
+- **行为变更（本提交唯一一处，需知悉）**：internal/bootstrap/subsys_tickers.go
+- 的停机排水从 `wp.Stop(grace)` / `pollElector.Stop()` 改为
+- `AddResourceTimeout(... , wp.Close(ctx))`——queue v0.13 的 Close(ctx) 契约把
+- 排水时限编码成资源独立预算，不再被全局 ShutdownTimeout 封顶；worker 未按时
+- 退出时 Close 返回 ErrWorkersStuck 上抛（「停机不干净」从日志升级为返回值）。
+- 对齐 oekit 侧 AddResourceTimeout 红利：单资源挂死不吞兄弟资源的关停窗口。
+- 连带适配（无行为变化）：
+- rag.MilvusStore → milvus.Store（rag v0.13 挪包）
+- 手写循环 → slices.ContainsFunc / slices.IndexFunc（Go 1.22+）
+- 删 Go 1.22 后多余的 `ip := ip` 循环变量拷贝
+- execpolicy 错误包装 `%v` → `%w`（保住 errors.Is 链，顺手的正确性修复）
+- * feat(gap): G1-G8 追平业界——增量重审/受控写/集成闭环/学习透明面
+- 按差距报告（docs/argus-engineering-gap-analysis.md §3.3）补齐产品面：
+- G1 增量重审 finding 生命周期
+- finding_prints 加 anchor_sha + staleness（open=本轮复现 / stale=本轮未复现），
+- 与治理用 status（open|suppressed）正交；Merger 收尾确定性对齐（不走 LLM）
+- 语义刻意保守：只判「复现/未复现」不判「已修复」——未复现也可能不在本轮
+- diff 范围，标「待人工确认」。只跟踪 status=open 行（suppressed 不进 seen）
+- G2 Checks API 注解化 + G3 建议采纳回流
+- platformcheck：verdict→conclusion / severity→annotation，三级降级链
+- （check run → commit status → 只回帖），effect 至多一次
+- FindingPrint.Resolution（addressed|ignored）+ 保守归因（旧意见文件被改过
+- 且本轮未复现 → addressed）；人工归因走短码解析，不覆盖自动结论
+- G4 出站 webhook + G5 Learnings 透明面
+- webhookout：订阅 CRUD / HMAC-SHA256 签名 / 1m-5m-30m-2h-6h 退避 / 死信 /
+- 人工重投 / 管理路由；SSRF 走 outbound 半可信档
+- Learnings 读侧 + 审批（approved/rejected）+ 溯源 + 降噪消费过滤投影
+- （rejected 不再参与降噪）——「学到了什么、谁批的」可查可回滚
+- D4 入站载荷留痕 + 读侧 + 重放血缘 + 幂等判定（完整重放待下一步）
+- G7 effort 分档 + G8 批准贴标
+- low/standard/strict/adaptive + 词表校验 + 预算倍率（0.5/1/2）+ 采样数
+- platformlabel.argus/approved 跟提交走，head 变更即摘
+- webhook 三张表的 JSON 契约用 TestWebhookModelJSONShape 钉住（snake_case +
+- Secret 只进不出）；创建态一次性回显 Secret 是「复制到接收端」语义，列表/查询
+- 走 toSubView 永不含 Secret。
+- * feat(debug): D2-D7 调试与可观测面——trace 根/错误码/慢阶段/pprof/OpenAPI
+- 按差距报告 §4 补齐排障面（此前「变慢了」能从指标看见，「慢在哪」只能翻日志）：
+- D1 pprof：ARGUS_PPROF_ADDR 独立监听（默认关）+ 可选 Bearer。**不挂主路由**
+- ——业务卡死时主 HTTP 面往往已不响应，诊断面必须独活。
+- D2 任务级 trace 根：Task.TraceID 铸一次跨重试复用 → ctx → 日志/阶段/慢日志；
+- HTTP 的 X-Trace-Id 是请求级，串不起跨 worker 重试的整次审查。
+- D3 错误码表：internal/errcode 名字↔整数双轨（1e4 任务/2e4 受控写/3e4 审批/
+- 4e4 权限/5e4 预算/6e4 意见/7e4 集成）+ HTTP 映射。注意 auth.not_configured
+- （503，服务端没配鉴权）与 auth.unauthorized（401，你没给凭证）语义不同。
+- D5 慢阶段采样：ARGUS_SLOW_STAGE_THRESHOLD（缺省 60s，负数=关）超阈值结构化
+- 留痕，指标仍走 argus_stage_duration_seconds，两者不重复记账。
+- D7 OpenAPI：scripts/openapi-gen（纯标准库 thrift 子集解析）→ docs/api/openapi.yaml
+- （53 路径/58 操作/99 schema）+ make openapi-gen + 漂移门禁脚本。
+- D6 行为套件随各面补齐：错误码契约/贴标生命周期/慢阶段阈值/effort 映射/
+- 学习环读写与审批/trace ctx/dryRun 状态机；覆盖率 ratchet 通过（global 0.713）。
+- 几处门禁抓出的真问题一并修：InitSlowStage(-1) 早退不清理导致采样关不掉；
+- StartPprof 对 nil logger 会在 GoSafe 里静默不起监听（以为开了其实没开）。
+- * docs(design): 归档业界对标差距分析与演进路线
+- engineering-gap-analysis.md（2026-11-28）——11 款主流工具一手文档核验 + 双仓
+- 逐文件源码审计得出的差距报告：
+- 成熟度评分卡：后端架构治理/可靠性/eval/多平台领先业界；短板在协作 UX、
+- 增量重审、集成闭环、调试面、企业化
+- 功能存在性矩阵（G1-G14 差距清单，P0/P1/P2 分级）
+- 调试面缺口 D1-D8
+- 前端「AI 味」诊断与目标设计语言（明亮企业风六原则）
+- §8 施工回写：G1-G8 / D2-D7 的落地状态与验收证据
+- 配套：docs/README.md 索引登记（docs-check 强制）+ ARCHITECTURE.md/llms.txt
+- 随 architecture-policy 新增包（errcode/platformlabel/platformcheck/webhookout/
+- openapigen）重新生成。
+- * feat(debug): D8 客户端错误遥测——白屏与异步失败从无上报变可告警
+- gap §4 D8 的落地面：浏览器端 window.error / unhandledrejection / ErrorBoundary
+- → POST /telemetry/client，结构化留痕 argus.client_error + 计数
+- argus_client_errors_total{kind,tenant}。
+- 设计取舍（写在文件头）：
+- **免鉴权**：白屏与登录前故障最有价值，挂 Bearer 会把恰恰最需要的样本挡在 401
+- 外；本面无仓库数据，滥用面=日志噪声——载荷上限 + 字段脱敏 + 全局限流兜底
+- **不落库**：只留痕 + 计数。先让白屏可 grep、可告警；等有真实量与查询需求
+- 再考虑存储面
+- **不拒收控制字符**：在日志侧剥（保留 \n\t），客户端错误原文经常含控制字符，
+- 拒收等于把最有诊断价值的样本丢掉
+- 顺带修两处：\x00 应写 JSON 的 \u0000（JSON 无 \x 转义，裸 NUL 是非法 JSON）；
+- clientErrors 指标声明挪进 obs_incr.go（obs.go 已贴 400 行阈值）。
+- * fix(storage): 多方言测试抓出的两处——MySQL 零值时间 / PG 时间精度
+- CI 的 MySQL/PG 测试（SQLite 本地跑不出来）抓出两个真问题：
+- 1. **`PatternSignal.ReviewedAt` 零值被写成 '0000-00-00'**，MySQL 严格模式直接
+- 拒（Error 1292）——G5 加审阅字段时用了 `time.Time`，新建行的零值过不了
+- MySQL。改 `*time.Time`（未裁定 = NULL）；投影面统一用值类型 + derefTime。
+- 2. **`TestWebhookDeliveryLedger` 的 `.Equal(nextAt)` 假红**——PG 存微秒、Go 带
+- 纳秒，往返截断后纳秒级比较必假。改毫秒容差比较（almostEqual）。
+- 顺带把 `IncrClientError`/`IncrBreakerStateChange`/`IncrBreakerReject` 补上测试
+- （覆盖率 ratchet 要求 per-package 不下降，obs 0.974 基线被 D8 新代码拉低）。
+- 不调 Init()——指标是包级变量，重复注册会撞 registry。
+- 覆盖率回归红是这个 PR 唯一没在我本地暴露的面：SQLite 放行零值时间、不截断
+- 精度、且我只跑过 SQLite。多方言测试矩阵的价值就在这。
+- * fix(storage): 测试夹具的时间戳必填——MySQL 零值 '0000-00-00' 拒收
+- mkPattern 造 PatternSignal 时没填 FirstSeenAt/LastSeenAt，零值被写成
+- '0000-00-00'，MySQL 严格模式拒（Error 1292）——与上一轮 ReviewedAt 同一类
+- 问题，只是这次在我自己的测试夹具里。SQLite 放行所以本地没暴露。
+- 这类坑的通用记法：**给 MySQL/PG 写时间字段，零值一定要显式填或用指针**。
+
+### test(service): mergeConfirm 门禁前状态机回归钉——最高危写路径 0 覆盖清零
+
+- mergeConfirm（合并不可逆，自注「最高危写」）此前零测试，binding/终态幂等/
+- 裁定权防线仅靠 43 实弹验过一次。16 子测试覆盖 evaluateMergeGate 之前全状态机：
+- 400 空入参三态；403 四态（read scope/admin 会话刻意无裁定权/仓库 token 约束）
+- maintainer 放行实证（进状态机非 403）；404 op 不存在
+- binding 拒绝不落终态（可重试）；终态幂等五态 store 状态不被改写
+- pending+SDK 未装配→门 cr_open 失败落 rejected 且透出机器码
+- 覆盖 0%→38.5%；余下为门后 effect/TOCTOU 段（依赖具体类型 SDKCtx，
+- 待接口化后另批）。全包测试/vet/gofmt 绿。
+
+### ci: actions 全线升 Node24 major——消 GitHub 弃用告警
+
+- checkout v4→v7 / setup-go v5→v7 / setup-node v4→v7 / upload-artifact v4→v7 /
+- upload-pages-artifact v3→v5 / deploy-pages v4→v5 / gh-release v2→v3 /
+- docker 五件套 qemu·buildx·login v3→v4、metadata v5→v6、build-push v6→v7。
+- 纯版本替换，YAML 校验过；breaking 面逐一核对本仓零消费（pull_request_target/
+- 废弃 env/dotfile 均未用）。
+
 ## [v8.8.6] — 2026-11-27
 
 ### fix(fixpush): 推送 refspec 全限定 + confirm 键入对账裁决器（v8.8.5 实弹两缺陷）

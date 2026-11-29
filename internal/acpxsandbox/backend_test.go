@@ -10,6 +10,8 @@ import (
 
 	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
 	"github.com/yi-nology/goagent-kernel/egress"
+
+	"github.com/yi-nology/argus/internal/osbsandbox"
 )
 
 func TestBackendContract(t *testing.T) {
@@ -179,5 +181,29 @@ func TestConfigureFromEnv(t *testing.T) {
 	ConfigureFromEnv(nil)
 	if loadSettings().err == nil {
 		t.Fatal("非法档位应保留配置错误")
+	}
+}
+
+// TestBackendDeclarationFollowsSandbox 沙箱面声明随「实际跑在哪」走：
+// 声明 ARGUS_OSB_AGENT_IMAGE ⇒ 自报沙箱档（容器/虚机随部署）；未声明 = 进程档。
+// 自报与 Exec 的执行面同一配置源——档位表是宿主风险判断的依据，不许说谎。
+func TestBackendDeclarationFollowsSandbox(t *testing.T) {
+	sa := &stubAgent{name: "stub", text: "ok"}
+	b := NewBackend(sa, ProfileReadonly)
+
+	// 未装配：进程档 / 无出站强制面（既有声明不变）。
+	if b.Isolation() != kernelbackend.IsolationProcess || b.Egress() != sandbox.EgressUnrestricted {
+		t.Fatalf("进程面自报不符：iso=%s egress=%s", b.Isolation(), b.Egress())
+	}
+
+	// 装配 agent 镜像 + vm 档：自报随沙箱面走。
+	osbsandbox.Configure(osbsandbox.Settings{
+		Endpoint:   "http://127.0.0.1:1",
+		Isolation:  kernelbackend.IsolationVM,
+		AgentImage: "agent:1",
+	}, nil)
+	t.Cleanup(func() { osbsandbox.Configure(osbsandbox.Settings{}, nil) })
+	if b.Isolation() != kernelbackend.IsolationVM {
+		t.Fatalf("沙箱面隔离自报应随部署形态：%s", b.Isolation())
 	}
 }

@@ -52,7 +52,7 @@ func generateInstallationToken(appID int64, privateKeyPEM string, installationID
 		// 尝试 PKCS8 格式
 		key, err2 := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err2 != nil {
-			return "", time.Time{}, fmt.Errorf("解析私钥失败 (PKCS1: %v, PKCS8: %v)", err, err2)
+			return "", time.Time{}, fmt.Errorf("解析私钥失败 (PKCS1: %w, PKCS8: %w)", err, err2)
 		}
 		rsaKey, ok := key.(*rsa.PrivateKey)
 		if !ok {

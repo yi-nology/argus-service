@@ -23,7 +23,7 @@ func TestPostSummary_UpdateByCachedID(t *testing.T) {
 	if err := store.UpsertReviewTarget(context.Background(), "gitea", "acme", "app", "7", 42, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	id, err := p.postSummary(context.Background(), mkPR(), "## 报告")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 报告")
 	if err != nil || id != 42 {
 		t.Fatalf("应回缓存 ID: id=%d err=%v", id, err)
 	}
@@ -43,7 +43,7 @@ func TestPostSummary_CachedGoneClearsAndCreates(t *testing.T) {
 	if err := store.UpsertReviewTarget(context.Background(), "gitea", "acme", "app", "7", 42, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	id, err := p.postSummary(context.Background(), mkPR(), "## 新报告")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 新报告")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestPostSummary_ScanStrictHeader(t *testing.T) {
 		{ID: 13, Body: "<!-- argus:report task_id=t2 head=s ver=v1 -->\n更新", Author: &model.CRUser{Username: "bot"}},
 	}
 	p, _ := newTestPoster(t, fp)
-	id, err := p.postSummary(context.Background(), mkPR(), "## 扫描更新")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 扫描更新")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestPostSummary_ScanBotAuthorFilter(t *testing.T) {
 	}
 	p, _ := newTestPoster(t, fp)
 	p.BotUsername = "argus-bot"
-	id, err := p.postSummary(context.Background(), mkPR(), "## 作者过滤")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 作者过滤")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestPostSummary_ScanFindsLateComment(t *testing.T) {
 		Author: &model.CRUser{Username: "argus-bot"},
 	})
 	p, _ := newTestPoster(t, fp)
-	id, err := p.postSummary(context.Background(), mkPR(), "## 全量扫描更新")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 全量扫描更新")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestPostSummary_KnownCommentsFallback(t *testing.T) {
 	}
 	// 缓存新→旧：先试 32（失败→v3.91.2 换新成功）——换新直接命中，31/30 不再触达
 	fp.updateErrs[32] = fmt.Errorf("500")
-	id, err := p.postSummary(context.Background(), mkPR(), "## 缓存兜底")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 缓存兜底")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestPostSummary_ScanErrorCreates(t *testing.T) {
 	fp := newFakePlatform()
 	fp.listErr = fmt.Errorf("list boom")
 	p, _ := newTestPoster(t, fp)
-	id, err := p.postSummary(context.Background(), mkPR(), "## 新建")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 新建")
 	if err != nil || id == 0 {
 		t.Fatalf("扫描失败应新建: id=%d err=%v", id, err)
 	}
@@ -195,7 +195,7 @@ func TestPostSummary_RotatesOnNewHead(t *testing.T) {
 	}
 	pr := mkPR()
 	pr.HeadSHA = "sha-2"
-	id, err := p.postSummary(context.Background(), pr, "## 新一轮报告")
+	id, err := p.postSummaryFor(context.Background(), "", pr, "## 新一轮报告")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestPostSummary_SameHeadUpdatesInPlace(t *testing.T) {
 	if err := store.UpsertReviewTarget(context.Background(), "gitea", "acme", "app", "7", 42, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	id, err := p.postSummary(context.Background(), mkPR(), "## 刷新")
+	id, err := p.postSummaryFor(context.Background(), "", mkPR(), "## 刷新")
 	if err != nil || id != 42 {
 		t.Fatalf("同 head 应原地更新: id=%d err=%v", id, err)
 	}
@@ -240,7 +240,7 @@ func TestPostSummary_RotateDeleteFailsFallsBack(t *testing.T) {
 	}
 	pr := mkPR()
 	pr.HeadSHA = "sha-2"
-	id, err := p.postSummary(context.Background(), pr, "## 降级更新")
+	id, err := p.postSummaryFor(context.Background(), "", pr, "## 降级更新")
 	if err != nil || id != 42 {
 		t.Fatalf("删除失败应降级原地更新: id=%d err=%v", id, err)
 	}

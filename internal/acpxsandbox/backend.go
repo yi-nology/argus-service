@@ -5,9 +5,11 @@
 // （与 kernel Inline 把 Image 读作处理函数名同一条纪律：后端自己解释 Job 的
 // 执行语义），Args 是 prompt，WorkDir/Env/Budget 逐字段落到 acpx.RunRequest。
 //
-// 隔离档位自报 IsolationProcess：作业跑在宿主拉起的子进程里，没有 namespace/
-// cgroup/seccomp 边界。把它标成 Container 就是让档位表说谎——档位是宿主做
-// 风险判断的依据，说谎的成本落在宿主身上。
+// 双执行面（声明即生效，自报随之走）：部署声明 ARGUS_OSB_AGENT_IMAGE 后，
+// agent CLI 经 OpenSandbox **远端沙箱**执行（osbsandbox.Executor——换的是
+// 「在哪跑」，argv/env/工作目录语义不变）；未声明保持宿主子进程。自报的
+// 隔离/出站档随之按「实际跑在哪」声明——档位表是宿主做风险判断的依据，
+// 不许说谎也不必自贬。
 package acpxsandbox
 
 import (
@@ -19,6 +21,8 @@ import (
 	"github.com/oagentkit/tools/acpx"
 
 	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
+
+	"github.com/yi-nology/argus/internal/osbsandbox"
 )
 
 // Backend 实现 kernel backend.Backend：一个档位一个后端（ID 带档位后缀）。
@@ -44,16 +48,31 @@ func BackendID(profile Profile) string { return "acpx-" + string(profile) }
 // ID 后端标识。
 func (b *Backend) ID() string { return b.id }
 
-// Isolation 显式声明最弱一档：子进程边界，不是容器/VM。
-func (b *Backend) Isolation() kernelbackend.Isolation { return kernelbackend.IsolationProcess }
+// Isolation 按「实际跑在哪」声明：agent 进沙箱面（ARGUS_OSB_AGENT_IMAGE
+// 声明）报沙箱档（容器/虚机随部署形态），否则子进程档。声明面与 Exec 的
+// 执行面同一配置源（osbsandbox.Current），不各说各话。
+func (b *Backend) Isolation() kernelbackend.Isolation {
+	if _, ok := osbsandbox.CurrentExecutor(); ok {
+		if s, ok := osbsandbox.Current(); ok {
+			return s.Isolation
+		}
+	}
+	return kernelbackend.IsolationProcess
+}
 
-// Egress 显式声明「没有出站强制面」。
+// Egress 按「实际跑在哪」声明：沙箱面委托 osbsandbox 后端的声明面门禁
+// （禁网装配 + 探测齐备才报 denied，fail-closed）；进程面如实说「我最弱」。
 //
-// 不是漏实现：实现它并把档位写成 Unrestricted 是一次**签字**——判据里
+// 进程面不是漏实现：实现它并把档位写成 Unrestricted 是一次**签字**——判据里
 // proxy/denied 的要求会因「声明了但不够强」被拒（ErrNotSatisfied），而不是
 // 因「沉默」被拒（ErrSilent）。两种归因的修法不同：前者要换后端，后者要补
-// 声明；本后端两样都做不到，所以如实说「我最弱」。
-func (b *Backend) Egress() sandbox.EgressMode { return sandbox.EgressUnrestricted }
+// 声明。
+func (b *Backend) Egress() sandbox.EgressMode {
+	if ex, ok := osbsandbox.CurrentExecutor(); ok {
+		return ex.Egress()
+	}
+	return sandbox.EgressUnrestricted
+}
 
 // Capable 预算能力：只兑现墙钟（context/RunRequest.Timeout）。
 //
@@ -71,7 +90,7 @@ func (b *Backend) Capable(budget sandbox.Budget) bool {
 // 调用方才能区分「该改作业」与「该换后端」。
 func (b *Backend) Exec(ctx context.Context, j kernelbackend.Job) (kernelbackend.Result, error) {
 	if err := j.Validate(); err != nil {
-		return kernelbackend.Result{}, fmt.Errorf("%w: %v", kernelbackend.ErrBadSpec, err)
+		return kernelbackend.Result{}, fmt.Errorf("%w: %w", kernelbackend.ErrBadSpec, err)
 	}
 	if b.agent == nil {
 		return kernelbackend.Result{}, fmt.Errorf("%w: 后端未装配 agent", kernelbackend.ErrBadBackend)
@@ -89,13 +108,19 @@ func (b *Backend) Exec(ctx context.Context, j kernelbackend.Job) (kernelbackend.
 		return kernelbackend.Result{}, fmt.Errorf("%w: 进程后端不解释挂载声明（%d 条）",
 			kernelbackend.ErrBadSpec, len(j.Mounts))
 	}
-	res, err := b.agent.Run(ctx, acpx.RunRequest{
+	agentReq := acpx.RunRequest{
 		Prompt:  j.Args[0],
 		WorkDir: j.WorkDir,
 		Sandbox: b.profile.Sandbox(),
 		Env:     j.Env,
 		Timeout: j.Budget.WallClock,
-	})
+	}
+	// OpenSandbox agent 执行面：声明了 agent 镜像 ⇒ CLI 整链进远端沙箱
+	// （换的是「在哪跑」，argv/env/工作目录语义不变——见 osbsandbox.Executor）。
+	if ex, ok := osbsandbox.CurrentExecutor(); ok {
+		agentReq.Executor = ex
+	}
+	res, err := b.agent.Run(ctx, agentReq)
 	if err != nil {
 		// 作业失败，不是后端故障：acpx 把超时/取消/非零退出都从这一条通道返回。
 		// 原 error 放 Detail，调用方仍可 errors.Is（超时/取消哨兵）。

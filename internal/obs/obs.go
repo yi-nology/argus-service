@@ -303,6 +303,7 @@ func Init() {
 		verdicts, fenceNeutralized, pluginSkipped, commentRoutes, taskDeduped, sseConnections,
 		webhookSkipped, webhookRejected, webhookEnsure, llmFailovers, qaFailures, testGenVerify,
 		fixVerify, fixPush,
+		clientErrors,
 		pollerFailures, commentBusy, commentPostFailures, bestOfN, printUpsertFailures,
 		replyThrottled, findingsSilenced,
 		agentLoopRuns, agentLoopAttempts, agentLoopRounds, agentLoopToolCalls, agentLoopUncertain,
@@ -318,6 +319,8 @@ func Init() {
 	plugin.HookStageDuration = func(tenant, stage string, d time.Duration) {
 		stageDuration.WithLabelValues(stage, tenant).Observe(d.Seconds())
 	}
+	// 慢阶段采样（D5）：指标恒记、日志只记慢的，见 slowstage.go。
+	plugin.HookSlowStage = NotifySlowStage
 	plugin.HookPluginDuration = func(tenant, name string, d time.Duration) {
 		pluginDuration.WithLabelValues(name, tenant).Observe(d.Seconds())
 	}

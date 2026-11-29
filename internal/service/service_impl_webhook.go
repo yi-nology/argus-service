@@ -28,8 +28,16 @@ import (
 )
 
 // webhook 的包级实现（转发壳见原文件）。
+// 分层：webhookInboundFromRequest（Hertz）→ processWebhook（admission + 派发，
+// 框架无关——D4 重放走同一条入口）。
 func webhook(s *Service, ctx context.Context, c *app.RequestContext, platform string) (*argus.WebhookResponse, int) {
-	ctx, ev, delivery, resp, status, ok := s.webhookAdmission(ctx, c, platform)
+	return s.processWebhook(ctx, webhookInboundFromRequest(c), platform)
+}
+
+// processWebhook 入站处理主链（admission → 事件分发）：live 与 D4 重放共用
+// 同一条入口——重放的价值是「重跑解析与派发」，不是绕开任何闸。
+func (s *Service) processWebhook(ctx context.Context, in *webhookInbound, platform string) (*argus.WebhookResponse, int) {
+	ctx, ev, delivery, resp, status, ok := s.webhookAdmission(ctx, in, platform)
 	if !ok {
 		return resp, status
 	}
@@ -87,9 +95,11 @@ func webhook(s *Service, ctx context.Context, c *app.RequestContext, platform st
 }
 
 // webhookAdmission 的包级实现（转发壳见原文件）。
-// 返回首参为租户归属 ctx（#82：入站事件按 tenant_repos 映射归租户——下游
-// 建任务/评论/抑制/幂等预查全走该租户谓词；无映射 = default 租户）。
-func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, platform string) (
+// 入参是框架无关的 webhookInbound（live 从 Hertz 构造、重放从留痕行重建）——
+// 签名/解析/幂等/限速闸对两条路径一视同仁。返回首参为租户归属 ctx（#82：
+// 入站事件按 tenant_repos 映射归租户——下游建任务/评论/抑制/幂等预查全走该
+// 租户谓词；无映射 = default 租户）。
+func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platform string) (
 	ctxOut context.Context, ev *model.NormalizedEvent, delivery string, resp *argus.WebhookResponse, status int, ok bool) {
 	ctxOut = ctx
 	platform, pcfg, ok := s.requirePlatform(platform)
@@ -103,13 +113,16 @@ func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, pl
 		obs.IncrWebhookRejected(ctx, "no_secret")
 		s.log().Warn("argus.webhook.rejected_no_secret", "platform", platform,
 			"hint", "ARGUS_"+strings.ToUpper(platform)+"_SECRET 未配置，webhook 拒绝服务（fail-closed）")
+		// 入站留痕（D4）：拒绝路径同样留痕——「为什么没建任务」要能查。
+		s.recordInbound(ctx, platform, "", "", string(in.Body), encodeInboundHeaders(in.Headers), false,
+			"", "rejected", "no_secret", "")
 		return ctxOut, nil, "", whResp(whError, "平台 webhook secret 未配置，拒绝服务（配置 "+"ARGUS_"+strings.ToUpper(platform)+"_SECRET 后恢复）"), http.StatusServiceUnavailable, false
 	}
 
 	// Content-Length 预检：body 读取前拒绝超限请求，节省内存分配。
 	// Hertz WithMaxRequestBodySize 作为第二道防线（框架层拦截）。
 	if s.Cfg.WebhookMaxBody > 0 {
-		if cl := string(c.GetHeader("Content-Length")); cl != "" {
+		if cl := in.Headers.Get("Content-Length"); cl != "" {
 			if n, err := strconv.Atoi(cl); err == nil && n > s.Cfg.WebhookMaxBody {
 				obs.IncrWebhookRejected(ctx, "body_too_large")
 				return ctxOut, nil, "", whResp(whError, fmt.Sprintf("请求体过大: %d > %d bytes", n, s.Cfg.WebhookMaxBody)), http.StatusRequestEntityTooLarge, false
@@ -118,22 +131,23 @@ func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, pl
 	}
 
 	// 幂等键：在 ParseWebhookEvent 之前从原始请求头取 delivery（§5.2 四轮评审修正）
-	delivery = s.SDK.ExtractDeliveryID(func(key string) string {
-		return string(c.GetHeader(key))
-	})
+	delivery = s.SDK.ExtractDeliveryID(in.Headers.Get)
 
 	// 重建 *http.Request（SDK ParseWebhookEvent 需要 net/http 语义做签名校验+解析）
-	rawBody := c.Request.Body()
+	rawBody := in.Body
 	if len(rawBody) == 0 {
 		return ctxOut, nil, delivery, whResp(whError, "读取 body 失败"), http.StatusBadRequest, false
 	}
-	httpReq, err := http.NewRequest(string(c.Method()), string(c.URI().Path()), bytes.NewReader(rawBody))
-	if err != nil {
-		return ctxOut, nil, delivery, whResp(whError, "内部请求构造失败"), http.StatusInternalServerError, false
+	newReq := func() *http.Request {
+		r, _ := http.NewRequest(in.Method, in.Path, bytes.NewReader(rawBody))
+		for k, vs := range in.Headers {
+			for _, v := range vs {
+				r.Header.Add(k, v)
+			}
+		}
+		return r
 	}
-	c.Request.Header.VisitAll(func(k, v []byte) {
-		httpReq.Header.Add(string(k), string(v))
-	})
+	httpReq := newReq()
 
 	// #82 租户签名密钥候选集：平台全局 secret + 各租户 profile 的该平台
 	// secret——签名先于载荷可信，无法先解析再反查租户，只能候选集轮试
@@ -146,11 +160,9 @@ func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, pl
 			break
 		}
 		// 签名不匹配：重建 body reader 供下一候选重验（ParseWebhook 消费 body）。
-		httpReq, _ = http.NewRequest(string(c.Method()), string(c.URI().Path()), bytes.NewReader(rawBody))
-		c.Request.Header.VisitAll(func(k, v []byte) {
-			httpReq.Header.Add(string(k), string(v))
-		})
+		httpReq = newReq()
 	}
+	var err error
 	ev, err = evParse, parseErr
 	if err != nil {
 		if errors.Is(err, provider.ErrWebhookValidation) {
@@ -159,12 +171,18 @@ func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, pl
 			// 拒绝面上下文（调查向）：delivery 幂等键 + 来源地址——此前只有
 			// platform，无法区分「某仓 secret 漂移」与「扫描器打端点」。
 			s.log().Warn("argus.webhook.signature_rejected", "platform", platform,
-				"delivery", delivery, "remote", c.RemoteAddr().String())
+				"delivery", delivery, "remote", in.Remote)
+			// 入站留痕（D4）：签名被拒的载荷正是最需要排查的场景，照记。
+			s.recordInbound(ctx, platform, delivery, in.Headers.Get("X-Gitea-Event"),
+				string(rawBody), encodeInboundHeaders(in.Headers), false, "", "rejected", "signature", "")
 			return ctxOut, nil, delivery, whResp(whError, "签名校验失败"), http.StatusUnauthorized, false
 		}
 		obs.IncrWebhookRejected(ctx, "parse")
 		return ctxOut, nil, delivery, whResp(whError, "事件解析失败: "+err.Error()), http.StatusBadRequest, false
 	}
+
+	// 入站留痕（D4）：签名通过、事件解析成功，载荷落库供后续重放/排查。
+	s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody), encodeInboundHeaders(in.Headers), true, "", "accepted", "", "")
 
 	// 仓库坐标闸（#82，顺序在幂等预查之前——未登记坐标连去重回执都不给）：
 	// ① 全局白名单：ARGUS_REPO_ALLOWLIST 非空时，清单外坐标一律 skipped

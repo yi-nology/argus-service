@@ -93,11 +93,6 @@ const (
 	ensureOutcomeFailed = "failed"
 )
 
-// ensureWebhooks 的租户解析参数（nil = 单租户形态，行为同旧版）。
-func ensureWebhooks(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, targets []poller.Target) ensureSummary {
-	return ensureWebhooksTenant(ctx, sdk, cfg, log, targets, nil)
-}
-
 func ensureWebhooksTenant(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, targets []poller.Target, resolve tenantProfileResolve) ensureSummary {
 	ctx, cancel := context.WithTimeout(ctx, ensureOverallTimeout)
 	defer cancel()

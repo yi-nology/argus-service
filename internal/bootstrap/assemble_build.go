@@ -17,6 +17,7 @@ import (
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/notify"
+	"github.com/yi-nology/argus/internal/platformcheck"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/poster"
 	"github.com/yi-nology/argus/internal/progress"
@@ -242,6 +243,24 @@ func buildRunner(cfg *config.Config, log logx.Logger, store *storage.Store, sdk 
 				LLMLimiter:    modelsT.Limiter,
 			}
 			log.Info("argus.boot.tenant_models_ready", "tenant", tid, "model", cfgT.LLM.Model)
+		}
+	}
+	// 平台检查面（G2）：审查结论 → check run + annotations（三级降级链：
+	// Checks → commit status → 只回帖；调用点在 runner finalizeAndAnnounce）。
+	// Checks 面只对 GitHub 装配（platformcheck 包 doc：GitHub 用裸 HTTP）；
+	// Status 面是 provider.CommitStatusManager（接口天然满足，直接断言赋值，
+	// 非 GitHub 平台断言不中 = 降级到 comments-only）。Effects 留 nil 走惰性闸
+	//（checkposter 同姿势）；token 取 rawTokenFor（App 优先回落 PAT，单源）。
+	r.Checks = &platformcheck.Poster{
+		Checks: platformcheck.NewGitHubChecks(
+			func(ctx context.Context) string { return sdk.RawToken("github") }, log),
+		Log: log,
+	}
+	if sdk != nil {
+		if p, perr := sdk.Provider("github"); perr == nil && p != nil {
+			if cs, ok := p.(platformcheck.CommitStatusPoster); ok {
+				r.Checks.Status = cs
+			}
 		}
 	}
 	return r

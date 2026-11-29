@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yi-nology/argus/internal/errcode"
 	"net/http"
 	"time"
 
@@ -44,14 +45,15 @@ func bearerMiddleware(s *Service) app.HandlerFunc {
 			s.log().Warn("argus.auth.rejected_no_token",
 				"path", string(c.URI().Path()),
 				"hint", "ARGUS_APITOKEN/ARGUS_API_TOKENS 与会话均未授予，🔒 路由拒绝服务")
-			mw.ErrorResp(c, http.StatusServiceUnavailable,
-				"鉴权未配置：无静态 token 且会话无效，🔒 路由拒绝服务（webhook 与健康检查不受影响）")
+			// 错误码表（D3）：程序化判因用 BizCode，人看 message。
+			mw.Fail(ctx, c, errcode.New(errcode.NotConfigured,
+				"鉴权未配置：无静态 token 且会话无效，🔒 路由拒绝服务（webhook 与健康检查不受影响）"))
 			return
 		}
 		// 限速（被盗 token 刷接口先挡；429 不落审计）。
 		if raw != "" && !s.tokenRateOK(ctx, raw) {
-			mw.ErrorResp(c, http.StatusTooManyRequests,
-				fmt.Sprintf("调用频率超限（每 token %d 次/分钟，ARGUS_API_RATE_RPM）", s.Cfg.APIRateRPM))
+			mw.Fail(ctx, c, errcode.New(errcode.RateLimited,
+				fmt.Sprintf("调用频率超限（每 token %d 次/分钟，ARGUS_API_RATE_RPM）", s.Cfg.APIRateRPM)))
 			return
 		}
 		// TokenVerifier 语义校验（静态 + 会话双源）。
@@ -59,7 +61,7 @@ func bearerMiddleware(s *Service) app.HandlerFunc {
 		if err != nil {
 			if errors.Is(err, mw.ErrInvalidToken) {
 				s.log().Warn("argus.auth.invalid_token", "path", string(c.URI().Path()))
-				mw.ErrorResp(c, http.StatusUnauthorized, "缺少或错误的 Authorization: Bearer token")
+				mw.Fail(ctx, c, errcode.New(errcode.Unauthorized, "缺少或错误的 Authorization: Bearer token"))
 				return
 			}
 			// 后端故障不伪装 401（middleware#293 分类）。
@@ -72,8 +74,8 @@ func bearerMiddleware(s *Service) app.HandlerFunc {
 		if scopeRank[res.scope] < scopeRank[need] {
 			s.log().Warn("argus.auth.scope_denied", "path", string(c.URI().Path()),
 				"granted", res.scope, "required", need, "user", res.username, "role", res.role)
-			mw.ErrorResp(c, http.StatusForbidden,
-				fmt.Sprintf("token 权限档不足（%s < %s）", res.scope, need))
+			mw.Fail(ctx, c, errcode.New(errcode.Forbidden,
+				fmt.Sprintf("token 权限档不足（%s < %s）", res.scope, need)))
 			return
 		}
 		// ctx 注入五件套 + 会话身份（消费侧零改动）。

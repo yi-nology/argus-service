@@ -282,3 +282,18 @@ func TestComplianceInvoke_MapsWorkflowOutput(t *testing.T) {
 		t.Fatal("workflow 失败应上抛")
 	}
 }
+
+// Manifest 与 reviewerReactModel 的 nil 回落（两者此前零覆盖）。
+func TestManifestAndReactModelNilFallbacks(t *testing.T) {
+	r, err := NewReviewer(plugin.AgentManifest{Name: "req-review"}, "sec", &fakeGen{}, nil, nil)
+	if err != nil {
+		t.Fatalf("NewReviewer: %v", err)
+	}
+	if got := r.Manifest().Name; got != "req-review" {
+		t.Fatalf("Manifest().Name = %q, want req-review", got)
+	}
+	bare := &Reviewer{}
+	if got := bare.reviewerReactModel(); got != nil {
+		t.Fatalf("reactModel 与 llm 双 nil 应回落 nil, got %T", got)
+	}
+}

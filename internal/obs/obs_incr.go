@@ -2,6 +2,7 @@ package obs
 
 import (
 	"context"
+	"github.com/prometheus/client_golang/prometheus"
 	"sync"
 	"sync/atomic"
 
@@ -156,6 +157,18 @@ func IncrFixVerify(ctx context.Context, passed bool) {
 // IncrFixPush 修复推送环结果。
 func IncrFixPush(ctx context.Context, mode, result string) {
 	fixPush.WithLabelValues(mode, result, tenant.FromContext(ctx)).Inc()
+}
+
+// clientErrors（D8）：浏览器端错误遥测计数（error/unhandledrejection/boundary），
+// 白屏与异步失败从「无上报」变可告警；明细进结构化日志 argus.client_error。
+// 声明与消费点同文件（obs.go 已贴 400 行阈值，指标注册仍在那边）。
+var clientErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
+	Name: "argus_client_errors_total", Help: "客户端错误遥测计数（kind: error/unhandledrejection/boundary）",
+}, []string{"kind", "tenant"})
+
+// IncrClientError 客户端错误遥测计数（D8；kind: error/unhandledrejection/boundary）。
+func IncrClientError(ctx context.Context, kind string) {
+	clientErrors.WithLabelValues(kind, tenant.FromContext(ctx)).Inc()
 }
 
 // IncrSideEffectUnavailable 副作用闸 fail-soft 直通计数。

@@ -20,6 +20,13 @@ type fakePrintStore struct {
 	prior      map[string]*domain.PrintState
 	suppressed map[string]bool
 	getErr     error
+	// stalenessCalls 记录增量重审对齐调用（G1），供测试断言。
+	stalenessCalls [][]string
+}
+
+func (f *fakePrintStore) MarkPrintsStale(_ context.Context, _, _, _, _, _ string, seen []string) error {
+	f.stalenessCalls = append(f.stalenessCalls, seen)
+	return nil
 }
 
 func (f *fakePrintStore) GetPrintState(_ context.Context, _, _, _, _, fp string) (*domain.PrintState, error) {
@@ -63,7 +70,7 @@ func TestMergeAnnotatesRecurrenceAndRegret(t *testing.T) {
 		[]Outcome{{Name: "s1", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "a.go", Line: 1, Severity: "high", Comment: "空指针风险"},
 			{File: "b.go", Line: 2, Severity: "low", Comment: "命名不佳"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +105,7 @@ func TestMergeSuppressedPriorStillDropped(t *testing.T) {
 	mf, err := m.Merge(context.Background(), regretTestPR(), "t2",
 		[]Outcome{{Name: "s1", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "c.go", Line: 9, Severity: "medium", Comment: "误报历史"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +121,7 @@ func TestMergeGetStateErrorKeepsMerge(t *testing.T) {
 	mf, err := m.Merge(context.Background(), regretTestPR(), "t3",
 		[]Outcome{{Name: "s1", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "d.go", Line: 3, Severity: "high", Comment: "越界访问"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +141,7 @@ func TestMergeFindingCarriesStoredFingerprint(t *testing.T) {
 	mf, err := m.Merge(context.Background(), regretTestPR(), "t-fp",
 		[]Outcome{{Name: "s1", Result: &plugin.Result{Findings: []domain.Finding{
 			{File: "a.go", Line: 1, Severity: "high", Comment: "空指针风险"},
-		}}}}, time.Now())
+		}}}}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

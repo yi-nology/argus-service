@@ -48,6 +48,61 @@ type Settings struct {
 	// OCRDelegateEnabled OCR 按仓开关（AND 部署 ARGUS_OCR_BIN——endpoint
 	// 红线不动，本开关只做「用不用」）。false=该仓跳过 OCR delegate。
 	OCRDelegateEnabled *bool `json:"ocr_delegate_enabled,omitempty"`
+
+	// Effort 审查深度分档（G7，对标 Copilot Lite/Adaptive、Greptile Auto、
+	// BugBot smart）。面向用户的旋钮，映射到预算倍率与采样数——不改裁决规则：
+	//   low      = 快速粗筛（预算 ×0.5，不采样）；适合小改动/文档 PR
+	//   standard = 默认（预算 ×1.0）
+	//   strict   = 高危路径深度（预算 ×2.0 + best-of-N 采样 2 次）
+	//   adaptive = 按 PR 体量/风险自选（改动行数 + 路径命中高危即升 strict）
+	// 未设置=standard。词表 EffortVocab 单源，形状校验在 Parse。
+	Effort *string `json:"effort,omitempty"`
+}
+
+// EffortVocab 分档词表单源。消费端用 EffortOf 取生效值。
+var EffortVocab = []string{"low", "standard", "strict", "adaptive"}
+
+// EffortDefault 未设置时的默认档。
+const EffortDefault = "standard"
+
+// IsValidEffort 词表校验。
+func IsValidEffort(v string) bool {
+	for _, k := range EffortVocab {
+		if k == v {
+			return true
+		}
+	}
+	return false
+}
+
+// EffortOf 取生效分档（未设置/非法回落 standard）。
+func (s *Settings) EffortOf() string {
+	if s == nil || s.Effort == nil || !IsValidEffort(*s.Effort) {
+		return EffortDefault
+	}
+	return *s.Effort
+}
+
+// EffortBudgetScale 分档 → token 预算倍率。裁决规则不随档变，只是「愿不愿意
+// 多花钱看仔细点」；1.0 为基准。
+func EffortBudgetScale(effort string) float64 {
+	switch effort {
+	case "low":
+		return 0.5
+	case "strict":
+		return 2.0
+	default: // standard / adaptive（adaptive 的倍率由调用方按风险定，这里给基准）
+		return 1.0
+	}
+}
+
+// EffortReviewN 分档 → best-of-N 同质采样次数（G7 与 v3.10.0 的 reviewN 对齐）。
+// 1 = 不采样。采样只影响「复现即升严重度」的置信度，不新增意见。
+func EffortReviewN(effort string) int {
+	if effort == "strict" {
+		return 2
+	}
+	return 1
 }
 
 // Parse 解析并校验按仓配置 JSON。DisallowUnknownFields：拼写错误（如
@@ -97,6 +152,10 @@ func Parse(data []byte) (*Settings, error) {
 		if !ok {
 			return nil, fmt.Errorf("severity_floor 非法（词表 %v）: %q", severityFloorVocab, *s.SeverityFloor)
 		}
+	}
+	// effort 分档词表校验（G7）：档位写错等于配置静默无效，形状层先挡。
+	if s.Effort != nil && !IsValidEffort(*s.Effort) {
+		return nil, fmt.Errorf("effort 非法（词表 %v）: %q", EffortVocab, *s.Effort)
 	}
 	// report_template 形状校验（词表归消费端 reporttmpl.IsValid）：非空、
 	// ≤32 字符、不含空白/控制字符——配置写错比不生效更危险，形状层先挡。

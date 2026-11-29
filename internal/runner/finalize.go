@@ -13,6 +13,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/webhookout"
 )
 
 // terminalCause 调用方声明的终态原因；finishTask 据此选任务 status。
@@ -99,6 +100,19 @@ func finishTask(r *Runner, ctx context.Context, w terminalWrite) (fenced bool, e
 		}
 		r.announceTerminal(context.WithoutCancel(ctx), w.Task, status, w.Verdict, w.Out, reason)
 		plugin.ReportTaskTotal(ctx, w.Task.Platform, w.Task.Kind, status)
+	}
+	// G4 出站 webhook：任务终态（7 路终态唯一漏斗，事件随终态落库后发）。
+	// DryRun 零外部副作用（G6）不发；stale 不发——G4 词表无 task.stale（过期
+	// 审查不回帖，订阅方按需轮询 findings；词表可扩，本次不扩 wire 契约）。
+	// 失败/取消路径 ctx 可能已死：与终态写同款 WithoutCancel。
+	if !w.Task.DryRun {
+		w.Task.Status = status // 终态回填内存视图（FinishTaskFenced 只写库不动结构）
+		switch status {
+		case storage.StatusDone:
+			webhookout.NotifyTaskDone(context.WithoutCancel(ctx), w.Task)
+		case storage.StatusFailed:
+			webhookout.NotifyTaskFailed(context.WithoutCancel(ctx), w.Task)
+		}
 	}
 	return false, nil
 }

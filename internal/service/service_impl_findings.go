@@ -6,6 +6,7 @@ package service
 
 import (
 	"context"
+	"github.com/yi-nology/argus/internal/domain"
 	"net/http"
 	"time"
 
@@ -80,7 +81,21 @@ func listFindings(s *Service, ctx context.Context, platform, owner, repo, status
 			"regret_count":  r.RegretCount,
 			"first_seen_at": unixOrZero(r.FirstSeenAt),
 			"last_seen_at":  unixOrZero(r.LastSeenAt),
+			// 增量重审（G1）：新鲜度与锚点提交，回答「这条是针对哪个提交报的、
+			// 最近一轮还看没看见」。
+			"staleness":  r.Staleness,
+			"anchor_sha": r.AnchorSHA,
+			// 建议采纳回流（G3）：处置归因（""|addressed|ignored），与
+			// status/staleness 三者正交——词表常量单源，不手抄字面量。
+			"resolution": r.Resolution,
 		})
+	}
+	// 处置归因计数（G3）：独立查询（不并进 PrintRepoSummary——那张单子在
+	// prints.go，本文件不动它）；失败降级零计数，不阻断清单。
+	rc, rcErr := s.Store.PrintResolutionCounts(ctx, platform, owner, repo)
+	if rcErr != nil {
+		s.log().Warn("argus.api.list_findings_resolution_failed", "repo", owner+"/"+repo, "error", rcErr.Error())
+		rc = storage.ResolutionCounts{}
 	}
 	return map[string]any{
 		"platform": platform,
@@ -93,6 +108,11 @@ func listFindings(s *Service, ctx context.Context, platform, owner, repo, status
 			"total":      summary.Total,
 			"open":       summary.Open,
 			"suppressed": summary.Suppressed,
+			// 键名即新鲜度/处置词表（domain.PrintStaleStale / storage.Resolution*），
+			// 不手抄字面量。
+			domain.PrintStaleStale:      summary.Stale,
+			storage.ResolutionAddressed: rc.Addressed,
+			storage.ResolutionIgnored:   rc.Ignored,
 		},
 		// v8.5.2 治理决策辅助：严重度分布 + 噪声最高文件（仓内全量，非当前页）。
 		"severity_counts": summary.BySeverity,

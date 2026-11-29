@@ -150,6 +150,39 @@ func diffPaths(dc *plugin.DiffContext) []string {
 	return out
 }
 
+// attributedFiles G3 归因改动集（ReconcileAfterRound 的 changedFiles 入参）：
+// 增量 diffprep 下「本轮真改」的文件（!AlreadyReviewed）——AlreadyReviewed 的
+// 文件本轮没进重审，算成改动会把「没被重审」误归成「已修复」（误归因红线，
+// 宁漏勿错）。口径对齐 CompareCommits(prevHead,currHead).Files（真实改动集）：
+// 噪声/截断文件也算改动（被动过是事实），只排「证明没改」的。
+//
+// 无可信改动集时返回 nil 走保守退化（只按本轮 findings 文件集归因）：全量
+// diffprep（首次审查/reopen/降级回退）区分不了「本轮改的」与「一直没改的」，
+// 增量证明 = Files 里至少一个 AlreadyReviewed 标记（增量对比跑过且有未改文件
+// 为其作证）。增量轮恰好全改时退化成保守形态——漏归因可接受。
+func attributedFiles(dc *plugin.DiffContext) []string {
+	if dc == nil {
+		return nil
+	}
+	incremental := false
+	for _, f := range dc.Files {
+		if f.AlreadyReviewed {
+			incremental = true
+			break
+		}
+	}
+	if !incremental {
+		return nil
+	}
+	out := make([]string, 0, len(dc.Files))
+	for _, f := range dc.Files {
+		if !f.AlreadyReviewed {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
 // judgeAndGate R5 确定性裁决与全部门：完备性裁判 → scope 闸门 → 真值表 →
 // R5.0 空产出守门 → SAST 失败注明 → R5.C 完备性降级门 → 增量审查范围透出。
 // merged 的 Degraded 按原顺序追加。

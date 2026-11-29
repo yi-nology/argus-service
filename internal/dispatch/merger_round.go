@@ -172,3 +172,45 @@ func (m *Merger) persistPrints(ctx context.Context, pr plugin.PRContext, taskID 
 	}
 	return pendings
 }
+
+// resolutionReconciler G3 处置归因的窄接口（*storage.Store 满足）。
+// 用接口断言而不是让 Merger 依赖 storage：Merger 只依赖 domain.PrintStore，
+// 这是它的可选扩展面（没有实现就不做归因，不影响合并）。
+type resolutionReconciler interface {
+	ReconcileAfterRound(ctx context.Context, platform, owner, repo, number, prevHeadSHA, currHeadSHA string,
+		changedFiles []string) (int64, error)
+}
+
+// alignResolution 建议采纳回流（G3）：一轮收尾时把「旧意见所在文件被改过 +
+// 本轮未复现」的行归因 addressed。观测面，失败不拖垮合并结果。changedFiles
+// 为本轮改动集（nil = 保守退化，见 ReconcileAfterRound 注释）。
+func (m *Merger) alignResolution(ctx context.Context, pr plugin.PRContext, changedFiles []string) {
+	rec, ok := m.store.(resolutionReconciler)
+	if !ok {
+		return
+	}
+	_, _ = rec.ReconcileAfterRound(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number, "", pr.HeadSHA, changedFiles)
+}
+
+// alignStaleness 增量重审（G1）：一轮合并收尾时对齐意见新鲜度。
+// 本轮复现的指纹刷新为 open + anchor_sha=headSHA，其余 status=open 的历史行
+// 标为 stale（"本轮未复现，待人工确认"，不判定已修复）。零意见轮也照常对齐
+// ——「这轮看了但一条没报」是真实信号，历史意见确实该转 stale。
+func (m *Merger) alignStaleness(ctx context.Context, pr plugin.PRContext, order []*mergeAcc, changedFiles []string) {
+	if m.store == nil {
+		return
+	}
+	seen := make([]string, 0, len(order))
+	for _, a := range order {
+		if a.fp != "" {
+			seen = append(seen, a.fp)
+		}
+	}
+	// 新鲜度对齐是观测面，失败不拖垮合并结果（报告照出）。
+	_ = m.store.MarkPrintsStale(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number, pr.HeadSHA, seen)
+	// 建议采纳回流（G3）：旧意见所在文件被改过且本轮未复现 → 归因 addressed。
+	// changedFiles 由调用方按 diffprep 增量口径给出（nil 走保守退化：只按本轮
+	// findings 文件集归因）——漏归因可接受、误归因不可接受；prevHeadSHA 留给
+	// 后续接 review_targets。
+	m.alignResolution(ctx, pr, changedFiles)
+}

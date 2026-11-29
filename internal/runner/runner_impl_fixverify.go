@@ -12,6 +12,7 @@ import (
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/webhookout"
 )
 
 // verifyFixes 的包级实现（转发壳见原文件）。
@@ -115,10 +116,15 @@ func fixApprovalsReady(r *Runner, ctx context.Context, task *storage.Task,
 	if len(fps) == 0 {
 		return true // 无高危意见，不建票不阻断
 	}
-	if _, _, err := r.Store.EnsureFixApprovals(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+	if _, pending, err := r.Store.EnsureFixApprovals(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
 		pr.HeadSHA, task.ID, seeds); err != nil {
 		r.Log.Warn("argus.runner.fix_approval_ensure_failed", "task", task.ID, "error", err.Error())
 		return false
+	} else if pending > 0 && !task.DryRun {
+		// G4 出站 webhook：审批票待裁决（approval.pending，去重键=任务——一任务
+		// 一轮审批只提醒一次，票数进载荷增量由订阅方对账）。DryRun 零外部副作用
+		// （G6）不发。
+		webhookout.NotifyApprovalPending(ctx, task, pending)
 	}
 	ok, blocked, err := r.Store.FixApprovalGate(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
 		pr.HeadSHA, fps)

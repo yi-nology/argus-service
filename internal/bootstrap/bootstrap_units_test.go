@@ -6,10 +6,14 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/schema"
 	"github.com/oagentkit/llm"
 	"github.com/oekit/logx"
 	"github.com/oekit/pkg/pii"
@@ -285,5 +289,57 @@ func TestInitSDKAndWorkcopyTenantPools(t *testing.T) {
 	// InsecureTLSOf 两路。
 	if tp.InsecureTLSOf("gitea") {
 		t.Fatal("tenant-a 未配 SkipTLS 应 false")
+	}
+}
+
+// stubChatModel 最小 eino 模型（构造路径覆盖用；Generate 恒错即可——本测试
+// 只钉装配面，不跑推理）。
+type stubChatModel struct{}
+
+func (stubChatModel) Generate(context.Context, []*schema.Message, ...model.Option) (*schema.Message, error) {
+	return nil, errors.New("stub")
+}
+func (stubChatModel) Stream(context.Context, []*schema.Message, ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	return nil, errors.New("stub")
+}
+
+// TestNewBuiltinAgentModelPaths 无 LLM 双 nil 返回 unavailablePlugin 桩（不再
+// llm.NewClient(nil,…) 造坏客户端每次执行 panic）；Model 在场走完整构造路径
+// （Reviewers/韧性参数/OnUsage 接线——无 LLM 测试全走早返回后此路径零覆盖，
+// ratchet 曾压线 0.563→0.540）。
+func TestNewBuiltinAgentModelPaths(t *testing.T) {
+	decl := &plugin.AgentDecl{Name: "correctness", Kind: "builtin",
+		Skills: []string{plugin.SkillCodeReview}, Needs: []string{"diff", "repo-file-read"}}
+	manifest := plugin.AgentManifest{Name: "correctness", Kind: plugin.KindBuiltin}
+
+	// 无 LLM：双 nil → 仍注册（设计钉），客户端是占位桩——Invoke 返回明确
+	// 错误而非 panic（此前 llm.NewClient(nil,…) 每次执行 nil panic）。
+	p, isCompliance, err := newBuiltinAgent(&Deps{Cfg: &config.Config{}, Log: logx.Nop()}, decl, manifest)
+	if err != nil {
+		t.Fatalf("无 LLM 不应报错: %v", err)
+	}
+	if isCompliance {
+		t.Fatal("correctness 非 compliance，isCompliance 应 false")
+	}
+	if p == nil {
+		t.Fatal("无 LLM 仍应注册插件（设计钉：运行期不可用由配置层告警）")
+	}
+	if _, invErr := p.Invoke(context.Background(), plugin.Task{}); invErr == nil {
+		t.Fatal("无 LLM 的 Invoke 应返回明确错误（占位桩），不得静默成功")
+	} else if !strings.Contains(invErr.Error(), "LLM 未配置") {
+		t.Fatalf("错误应指明 LLM 未配置: %v", invErr)
+	}
+
+	// Model 在场：完整构造（不 panic、非桩）
+	p2, _, err := newBuiltinAgent(&Deps{Cfg: &config.Config{}, Log: logx.Nop(),
+		Model: stubChatModel{}}, decl, manifest)
+	if err != nil {
+		t.Fatalf("有模型构造不应报错: %v", err)
+	}
+	if p2 == nil {
+		t.Fatal("有模型应返回非 nil 插件")
+	}
+	if _, ok := p2.(*unavailablePlugin); ok {
+		t.Fatal("有模型不应返回 unavailablePlugin")
 	}
 }

@@ -10,7 +10,7 @@ OEKIT_VER  := github.com/oekit/core/version
 LDFLAGS    := -s -w -X main.version=$(VERSION) -X $(OEKIT_VER).Version=$(VERSION) -X $(OEKIT_VER).BuildCommit=$(GIT_COMMIT) -X $(OEKIT_VER).BuildBranch=$(GIT_BRANCH) -X $(OEKIT_VER).BuildTime=$(BUILD_TIME)
 GOFILES := $(shell find . -name "*.go")
 
-.PHONY: help build run test race vet lint fmt arch arch-baseline cover cover-baseline docs docs-check crossbuild modcheck verify e2e it eval eval-real eval-baseline eval-baseline-real eval-candidates quality-report chaos chaos-container check docker compose-up compose-down k8s-apply clean
+.PHONY: help build run test race vet lint fmt arch arch-baseline cover cover-baseline docs docs-check crossbuild modcheck verify e2e it eval eval-real eval-baseline eval-baseline-real eval-candidates quality-report chaos chaos-container check docker compose-up compose-down k8s-apply clean openapi-gen
 
 help:
 	@echo "make build   - 编译二进制（静态，可跨平台）"
@@ -126,6 +126,13 @@ idl-gen:
 	hz update --idl idl/argus.thrift --module github.com/yi-nology/argus
 	@command -v goimports >/dev/null 2>&1 || GOFLAGS= go install golang.org/x/tools/cmd/goimports@latest
 	goimports -w biz/handler/argus/ # hz 每次 update 机械重写 handler import（stub 视角，可能悬空），goimports 收敛为函数体真实依赖
+
+# OpenAPI 产物（D7）：idl/*.thrift + 手挂路由 → docs/api/openapi.yaml。
+# hz v0.9.8 无 OpenAPI 输出（实测只有 new/update/model/client），故走
+# scripts/openapi-gen（标准库 thrift 子集解析，零新依赖）。
+# CI 漂移门禁：scripts/check-openapi-drift.sh（重生成 + git diff --exit-code）。
+openapi-gen:
+	go run ./scripts/openapi-gen -idl idl -out docs/api/openapi.yaml
 
 it:
 	ARGUS_IT=1 go test ./test/e2e/ -run TestIntegration -count=1 -v

@@ -62,11 +62,3 @@ func Classify(ctx context.Context, err error) (Cause, error) {
 	}
 	return CauseOK, err
 }
-
-// BuildSummary 保产摘要（已完成环节机械拼接，零 LLM）。
-func BuildSummary(steps []steer.DoneStep, caps steer.Caps) string {
-	return steer.BuildSummary(steps, caps)
-}
-
-// Decide 接管后续跑决策（有排队条目 → created 重认领；否则收敛）。
-func Decide(hasQueue bool) steer.Decision { return steer.Decide(hasQueue) }

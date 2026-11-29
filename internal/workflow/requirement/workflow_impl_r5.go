@@ -76,8 +76,9 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 func mergeAndReflect(w *Workflow, ctx context.Context, task plugin.Task, outcomes []dispatch.Outcome,
 	pruned []string, summary string, changedFiles []string) (*plugin.MergedFindings, *plugin.ReflectSummary, error) {
 
-	// Merger：归一化 + 指纹去重 + 抑制过滤（store 由 Merger 持有）
-	merged, err := w.Merger.Merge(ctx, task.PR, task.ID, outcomes, time.Now())
+	// Merger：归一化 + 指纹去重 + 抑制过滤（store 由 Merger 持有）。
+	// attributedFiles：G3 归因改动集（增量口径，nil=保守退化，见其注释）。
+	merged, err := w.Merger.Merge(ctx, task.PR, task.ID, outcomes, time.Now(), attributedFiles(task.Diff))
 	if err != nil {
 		return nil, nil, err
 	}

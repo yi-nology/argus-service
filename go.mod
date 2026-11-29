@@ -9,7 +9,7 @@ require (
 	github.com/cloudwego/hertz v0.10.6
 	github.com/eino-contrib/jsonschema v1.0.3
 	github.com/glebarez/sqlite v1.11.0
-	github.com/go-sql-driver/mysql v1.10.2
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.6.0
 	github.com/oagentkit/agent v0.16.0
@@ -17,34 +17,34 @@ require (
 	github.com/oagentkit/llm v0.27.0
 	github.com/oagentkit/mcpkit v0.15.0
 	github.com/oagentkit/obs v0.9.18
-	github.com/oagentkit/queue v0.12.0
-	github.com/oagentkit/rag v0.11.11
+	github.com/oagentkit/queue v0.13.0
+	github.com/oagentkit/rag v0.13.0
 	github.com/oagentkit/runtime v0.14.0
 	github.com/oagentkit/skillkit v0.10.7
 	github.com/oagentkit/textx v0.14.0
 	github.com/oagentkit/textx/gotyped v0.13.0
 	github.com/oagentkit/toolgate v0.17.5
 	github.com/oagentkit/toolname v0.2.1
-	github.com/oagentkit/tools v0.16.1
-	github.com/oekit/bootstrap v0.7.14
+	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
+	github.com/oekit/authx v0.14.0
+	github.com/oekit/bootstrap v0.7.15
 	github.com/oekit/concurrency v0.40.0
 	github.com/oekit/core v0.18.0
-	github.com/oekit/data v0.24.1
-	github.com/oekit/gormx v0.15.0
-	github.com/oekit/hertz v0.14.1
-	github.com/oekit/kitx v0.13.0
+	github.com/oekit/data v0.25.0
+	github.com/oekit/gormx v0.15.3
+	github.com/oekit/hertz v0.14.2
 	github.com/oekit/logx v0.12.1
 	github.com/oekit/metrics v0.4.3
-	github.com/oekit/middleware v0.23.0
-	github.com/oekit/pkg v0.61.5
-	github.com/oekit/tracing v0.4.8
+	github.com/oekit/middleware v0.23.1
+	github.com/oekit/pkg v0.62.1-0.20261129034106-f160c9b6abd2
+	github.com/oekit/tracing v0.4.9
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/yi-nology/agent-memory v0.16.0
 	github.com/yi-nology/go-git-platform v1.2.0
 	github.com/yi-nology/goagent-kernel v0.80.0
-	github.com/yi-nology/goagent-runtime v0.8.0
+	github.com/yi-nology/goagent-runtime v0.9.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
@@ -79,9 +79,9 @@ require (
 	github.com/cloudwego/eino-ext/libs/acl/openai v0.1.17 // indirect
 	github.com/cloudwego/gopkg v0.2.1 // indirect
 	github.com/cloudwego/netpoll v0.7.5 // indirect
-	github.com/cockroachdb/errors v1.14.0 // indirect
-	github.com/cockroachdb/logtags v0.0.0-20241215232642-bb51bb14a506 // indirect
-	github.com/cockroachdb/redact v1.1.8 // indirect
+	github.com/cockroachdb/errors v1.9.1 // indirect
+	github.com/cockroachdb/logtags v0.0.0-20211118104740-dabe8e521a4f // indirect
+	github.com/cockroachdb/redact v1.1.3 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	github.com/containerd/log v0.1.0 // indirect
@@ -99,7 +99,7 @@ require (
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
-	github.com/getsentry/sentry-go v0.50.0 // indirect
+	github.com/getsentry/sentry-go v0.12.0 // indirect
 	github.com/glebarez/go-sqlite v1.23.0 // indirect
 	github.com/go-fed/httpsig v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
@@ -133,7 +133,7 @@ require (
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/goph/emperror v0.17.2 // indirect
-	github.com/grpc-ecosystem/go-grpc-middleware v1.4.0 // indirect
+	github.com/grpc-ecosystem/go-grpc-middleware v1.3.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/hashicorp/go-retryablehttp v0.7.8 // indirect

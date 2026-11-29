@@ -16,6 +16,7 @@ import (
 	"github.com/oagentkit/llm/port"
 	"github.com/oagentkit/skillkit/skill"
 	"github.com/yi-nology/argus/internal/langfuseobs"
+	"github.com/yi-nology/argus/internal/llmnoop"
 	"github.com/yi-nology/argus/internal/memorykernel"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reporttmpl"
@@ -150,7 +151,7 @@ func buildWorkflow(r *Runner, ctx context.Context, budget *llm.Budget) *requirem
 			}
 			gen = sr
 		}
-	} else {
+	} else if b.Model != nil {
 		c := llm.NewClient(b.Model, b.ModelName, budget)
 		// 窗口与输出预留注入 → Generate 发送前输入自守恒（fitInput）
 		c.ContextTokens = r.Cfg.LLM.ContextToken
@@ -164,6 +165,14 @@ func buildWorkflow(r *Runner, ctx context.Context, budget *llm.Budget) *requirem
 			plugin.ReportLLMTokens(ctx, stage, b.ModelName, prompt+completion)
 		}
 		gen = c
+	} else {
+		// OPENAI_* 未配（BuildModels 返回空栈）：此前此处 llm.NewClient(nil, …)
+		// 造出 Model=nil 的坏客户端——R2 摘要 Generate 一调就 nil 指针 panic
+		//（栈进 oagentkit 内部，task_panic 不可读；实测 argus-service 任务
+		// t-f9d61adee31b4dc911281341）。无 LLM 部署是合法形态（仅 cli 插件
+		// 可工作，boot 告警在案）——共享占位桩（llmnoop）让 R2 走既有降级、
+		// R1/R3 拿到明确错误，而不是崩溃。
+		gen = llmnoop.Generator{}
 	}
 	// R3 ReAct 模型解析：阶段覆盖 > RawModel；配置了备模型则包 FailoverModel
 	//（ADK 直调 BaseChatModel，不走 Resilient 链）。⚠️ 这层包**不可删**：阶段覆盖的

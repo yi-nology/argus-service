@@ -148,7 +148,7 @@ func CheckArgv(argv []string) error {
 	v, err := decide(argv)
 	if err != nil {
 		if s.mode == ModeEnforce {
-			return fmt.Errorf("%w：命令 %q（%v）", ErrDenied, argv[0], err)
+			return fmt.Errorf("%w：命令 %q（%w）", ErrDenied, argv[0], err)
 		}
 		if s.log != nil {
 			s.log.Warn("argus.execpolicy.undecidable",

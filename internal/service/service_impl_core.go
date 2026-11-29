@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/oagentkit/guardx/fence"
-	"github.com/oagentkit/rag"
+	"github.com/oagentkit/rag/milvus"
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/concurrency/syncx"
 	"github.com/oekit/logx"
@@ -146,7 +146,7 @@ func handleInstallationEvent(s *Service, ev *model.NormalizedEvent, delivery str
 
 // recordFalsePositiveKnowledge 的包级实现（转发壳见原文件）。
 func recordFalsePositiveKnowledge(s *Service, ctx context.Context, platform, owner, repo, number, fp, file, comment string) {
-	ms, ok := s.Knowledge.(*rag.MilvusStore)
+	ms, ok := s.Knowledge.(*milvus.Store)
 	if !ok {
 		return
 	}

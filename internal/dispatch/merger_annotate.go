@@ -115,8 +115,8 @@ func (m *Merger) AnnotateLowConfidence(ctx context.Context, pr plugin.PRContext,
 	if mf == nil || !m.learn.Enabled || m.patterns == nil {
 		return
 	}
-	low, err := m.patterns.ListLowConfidencePatterns(ctx, pr.Platform, pr.Owner, pr.Repo,
-		m.learn.MinSamples, m.learn.SoftFloor, 0)
+	// G5：取数过消费过滤（rejected 不参与降噪）。
+	low, err := m.consumableLowPatterns(ctx, pr, m.learn.MinSamples, m.learn.SoftFloor, 0)
 	if err != nil || len(low) == 0 {
 		return
 	}
