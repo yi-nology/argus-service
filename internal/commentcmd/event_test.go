@@ -68,3 +68,32 @@ func TestGitLabNoteCommentRouting(t *testing.T) {
 		t.Fatal("iid=0（非 MR 评论）不应解析为命令评论")
 	}
 }
+
+// TestNormalizeCommentEventGitHubIssueComment 回归钉（实测 bug）：SDK 的 GitHub
+// IssueCommentEvent 分支不填 Comment——NormalizeCommentEvent 须以负载兜底
+// Comment/CR，否则 ParseCommentMeta 静默早退，@bot 评论指令链全死（webhook
+// 实测三连静默吞）。
+func TestNormalizeCommentEventGitHubIssueComment(t *testing.T) {
+	raw := []byte(`{"action":"created","issue":{"number":7,"pull_request":{"url":"https://api.github.com/x"}},
+		"comment":{"id":42,"body":"@argus-bot ask 影响性能吗"},
+		"repository":{"full_name":"acme/app","name":"app","owner":{"login":"acme"}},
+		"sender":{"login":"tester"}}`)
+	ev := &model.NormalizedEvent{Type: runtime.EventTypeComment + runtime.CommentActionCreated, RawPayload: raw}
+	NormalizeCommentEvent(ev)
+
+	meta, ok := ParseCommentMeta(ev)
+	if !ok {
+		t.Fatal("归一后 ParseCommentMeta 应成功（此前 Comment 全链无人填 → 静默早退）")
+	}
+	if meta.Body != "@argus-bot ask 影响性能吗" || meta.PRNumber != 7 || meta.CommentID != 42 {
+		t.Fatalf("meta 解析不对: %+v", meta)
+	}
+
+	// 普通 issue 评论（无 pull_request）不算 PR 评论，CR 不兜底。
+	ev2 := &model.NormalizedEvent{Type: runtime.EventTypeComment + runtime.CommentActionCreated,
+		RawPayload: []byte(`{"action":"created","issue":{"number":8},"comment":{"id":1,"body":"hi"},"repository":{"full_name":"a/b"}}`)}
+	NormalizeCommentEvent(ev2)
+	if _, ok := ParseCommentMeta(ev2); ok {
+		t.Fatal("普通 issue 评论不应过 PR 判定")
+	}
+}
