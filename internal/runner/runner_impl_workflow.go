@@ -4,21 +4,19 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/callbacks"
-	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
-	"github.com/cloudwego/eino/schema"
 	"github.com/oagentkit/llm"
 	"github.com/oagentkit/llm/obsx"
 	"github.com/oagentkit/llm/port"
 	"github.com/oagentkit/skillkit/skill"
 	"github.com/yi-nology/argus/internal/langfuseobs"
+	"github.com/yi-nology/argus/internal/llmnoop"
 	"github.com/yi-nology/argus/internal/memorykernel"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reporttmpl"
@@ -115,24 +113,6 @@ func workflowFactory(r *Runner) plugin.WorkflowFactory {
 	}
 }
 
-// noLLM 未配置模型（OPENAI_* 空）时的占位 Generator：Generate/GenerateJSON
-// 返回明确错误（R2 走既有降级、R1/R3 上抛诚实失败），RawModel 返回 nil，
-// UsedTokens 返回 0。不许再 llm.NewClient(nil, …)——Client.Model 为 nil，
-// Generate 一调就 panic（见 buildWorkflow else 分支注释）。
-type noLLM struct{}
-
-func (noLLM) Generate(context.Context, string, []*schema.Message) (*schema.Message, error) {
-	return nil, errors.New("LLM 未配置（OPENAI_*），该阶段不可用")
-}
-
-func (noLLM) GenerateJSON(context.Context, string, []*schema.Message, any) error {
-	return errors.New("LLM 未配置（OPENAI_*），该阶段不可用")
-}
-
-func (noLLM) UsedTokens() int { return 0 }
-
-func (noLLM) RawModel() model.BaseChatModel { return nil }
-
 // buildWorkflow 的包级实现（转发壳见原文件）。ctx 取模型视图（#95）：
 // 租户 LLM 覆盖按 ctx 租户解析，插件无 ctx 路径（WorkflowFor/Factory）
 // 传 Background = 默认视图。
@@ -190,9 +170,9 @@ func buildWorkflow(r *Runner, ctx context.Context, budget *llm.Budget) *requirem
 		// 造出 Model=nil 的坏客户端——R2 摘要 Generate 一调就 nil 指针 panic
 		//（栈进 oagentkit 内部，task_panic 不可读；实测 argus-service 任务
 		// t-f9d61adee31b4dc911281341）。无 LLM 部署是合法形态（仅 cli 插件
-		// 可工作，boot 告警在案）——占位 Generator 让 R2 走既有降级、R1/R3
-		// 拿到明确错误，而不是崩溃。
-		gen = noLLM{}
+		// 可工作，boot 告警在案）——共享占位桩（llmnoop）让 R2 走既有降级、
+		// R1/R3 拿到明确错误，而不是崩溃。
+		gen = llmnoop.Generator{}
 	}
 	// R3 ReAct 模型解析：阶段覆盖 > RawModel；配置了备模型则包 FailoverModel
 	//（ADK 直调 BaseChatModel，不走 Resilient 链）。⚠️ 这层包**不可删**：阶段覆盖的
