@@ -31,8 +31,8 @@ func TestEnsureWebhooksSkipsAndFailsBranches(t *testing.T) {
 		{Platform: "custom", Owner: "o", Repo: "r"},           // 无事件词表
 	}
 	gitea, custom := &hookFake{}, &hookFake{}
-	sum := ensureWebhooks(context.Background(),
-		stubSDK{"gitea": gitea, "custom": custom}, cfg, logx.Nop(), targets)
+	sum := ensureWebhooksTenant(context.Background(),
+		stubSDK{"gitea": gitea, "custom": custom}, cfg, logx.Nop(), targets, nil)
 	if sum.failed != 1 {
 		t.Errorf("平台不可用 failed = %d, want 1", sum.failed)
 	}
@@ -56,8 +56,8 @@ func TestEnsureWebhooksNonConflictFailureCounted(t *testing.T) {
 		PublicURL: "http://argus:8899",
 		Platforms: map[string]config.PlatformConfig{"gitea": {Token: "t", Secret: "s"}},
 	}
-	sum := ensureWebhooks(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
-		[]poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}})
+	sum := ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
+		[]poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}, nil)
 	if sum.failed != 1 || sum.conflict != 0 {
 		t.Fatalf("非冲突失败应计 failed 不计 conflict: %+v", sum)
 	}
@@ -81,11 +81,11 @@ func TestEnsureWebhooksContinuesAfterFailure(t *testing.T) {
 			"github": {Token: "t", Secret: "s"},
 		},
 	}
-	sum := ensureWebhooks(context.Background(), stubSDK{"gitea": f, "github": okFake},
+	sum := ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f, "github": okFake},
 		cfg, logx.Nop(), []poller.Target{
 			{Platform: "gitea", Owner: "o", Repo: "r1"},
 			{Platform: "github", Owner: "o", Repo: "r2"},
-		})
+		}, nil)
 	if sum.failed != 1 || sum.created != 1 {
 		t.Fatalf("失败后应继续创建下一仓: %+v", sum)
 	}

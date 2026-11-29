@@ -122,8 +122,10 @@ func TestWebhookDeliveryLedger(t *testing.T) {
 	if got.Status != StatusPending || got.Attempts != 0 || got.NextAt.After(now.Add(time.Second)) {
 		t.Fatalf("重投后应 pending/attempts=0/立即可发，got %+v", got)
 	}
-	// 成功终态
-	claimed2, err := s.ClaimDueWebhookDeliveries(ctx, now, 10, 2*time.Minute)
+	// 成功终态。认领时点推后 1s：requeue 把 next_at 置为 now，而 MySQL
+	// DATETIME(3) 存毫秒、比较用完整精度——同刻比较在方言上是不稳边界
+	//（本地 SQLite 过、CI MySQL 挂）。语义不变：「重投后稍候即可再发」。
+	claimed2, err := s.ClaimDueWebhookDeliveries(ctx, now.Add(time.Second), 10, 2*time.Minute)
 	if err != nil || len(claimed2) != 1 {
 		t.Fatalf("重投后应可再认领，got %d err=%v", len(claimed2), err)
 	}

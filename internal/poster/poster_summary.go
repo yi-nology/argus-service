@@ -18,10 +18,6 @@ import (
 // created_at 排序，原地更新永不浮顶，用户在 MR 上看不到最新报告位置）；
 // 相同或 last_head_sha 缺失（同 head 重试/幂等刷新）→ 原地更新（不刷屏）。
 // 删除失败降级原地更新，不阻断。
-func (p *Poster) postSummary(ctx context.Context, pr plugin.PRContext, body string) (int64, error) {
-	return p.postSummaryFor(ctx, "", pr, body)
-}
-
 // postSummaryFor 生产路径：taskID 参与副作用幂等键（C1），Replayed 时直接取回
 // 既有 comment_id，不重复创建。
 func (p *Poster) postSummaryFor(ctx context.Context, taskID string, pr plugin.PRContext, body string) (int64, error) {

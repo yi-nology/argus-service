@@ -75,14 +75,9 @@ type Options struct {
 	Sandbox string
 }
 
-// New 构造 acpx 插件（缺省只读沙箱）。agentName 未注册返回错误；二进制缺失
-// 返回 ErrBinaryMissing（调用方应停用插件而非启动失败——环境没有装对应 CLI
-// 是正常形态）。
-func New(m plugin.AgentManifest, agentName string, wc *workcopy.Pool, log logx.Logger) (*Plugin, error) {
-	return NewWithOptions(m, Options{Agent: agentName}, wc, log)
-}
-
-// NewWithOptions 同 New，但可声明沙箱档位（#37）。
+// NewWithOptions 构造 acpx 插件（缺省只读沙箱；opts 声明沙箱档位，#37）。
+// agentName 未注册返回错误；二进制缺失返回 ErrBinaryMissing——调用方应
+// **停用插件**而非启动失败（环境没装对应 CLI 是正常形态，不是故障）。
 func NewWithOptions(m plugin.AgentManifest, opts Options, wc *workcopy.Pool, log logx.Logger) (*Plugin, error) {
 	agent, ok := newAgent(opts.Agent)
 	if !ok {
