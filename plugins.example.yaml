@@ -10,6 +10,9 @@
 #   skillRefs       方法论注入（§9.1），从 ARGUS_SKILLS_DIR/<name>/SKILL.md 解析
 #   cost            fast | standard | heavy（token 预算吃紧时 heavy 先裁，锁定插件豁免）
 #   timeout         插件单次执行超时
+#   version         插件定义版本（G14，可选）：manifest 透出到 GET /agents；
+#                   改插件行为/词表时应递增，消费方（.reviewagents.yaml 选型、
+#                   评测基线）可据此识别定义漂移。自由格式字符串（建议 semver）。
 #   reviewN         best-of-N 同质采样次数（v3.10.0；缺省 1 = 关闭，上限 5）。>1 时同一
 #                   插件并发跑 N 次：复现 ≥2 的发现升一级严重度并标注「采样复现 k/n」，
 #                   仅单次出现的 low 意见标注「单次采样」。高危路径 opt-in，成本 ×N
@@ -22,6 +25,7 @@ agents:
   # ---- builtin：进程内 Eino ADK agent ----
   - name: requirement-compliance        # 整条 R1→R5 workflow 包成的插件
     kind: builtin
+    version: 1.2.0                     # G14：定义版本，改行为/词表时递增
     skills: [requirement-compliance]
     needs: [diff, repo-file-read, requirement-spec]
     lockRepoConfig: true

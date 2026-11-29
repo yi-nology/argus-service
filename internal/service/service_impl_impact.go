@@ -68,7 +68,7 @@ func impactShareVerifier(s *Service) func(*app.RequestContext) bool {
 		if !impactview.ImpactShareValid(secret, tid, taskID, c.Query("share")) {
 			return false
 		}
-		s.Audit.Log("impact.share_access", "task_id", taskID, "tenant", tid)
+		s.audit(context.Background(), "impact.share_access", "task_id", taskID, "tenant", tid)
 
 		return true
 	}

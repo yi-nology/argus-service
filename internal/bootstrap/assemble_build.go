@@ -17,6 +17,7 @@ import (
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/notify"
+	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/platformcheck"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/poster"
@@ -173,6 +174,8 @@ func buildRunner(cfg *config.Config, log logx.Logger, store *storage.Store, sdk 
 	// ---- LLM 成本记账（obsx OnUsage 回流，覆盖直连与 ReAct RawModel 两条路径）----
 	costTracker := llm.NewCostTracker()
 	costRates := cfg.CostPer1K()
+	// G6 配套：同一单价注入 obs（argus_llm_cost_usd_total 指标面）。
+	obs.SetCostRates(costRates[0], costRates[1])
 	// v3.36.0：未知模型（阶段覆盖）按主费率近似记账——此前恒按 0，成本行系统性
 	// 低估（v3.8.0 告警在案解除）；同厂兼容端点近似同价，误差远小于 0。
 	costPer1K := func(mdl string) [2]float64 {

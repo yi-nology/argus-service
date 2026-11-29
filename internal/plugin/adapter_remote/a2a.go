@@ -18,6 +18,7 @@ import (
 	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/tenant"
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // A2A 任务终态词表（spec: TaskState）。
@@ -148,10 +149,8 @@ func (r *Remote) a2aPoll(ctx context.Context, client *http.Client, serviceURL, t
 		case a2aStateInputReq:
 			return nil, fmt.Errorf("A2A 任务 %s 需要输入，无法自动继续", taskID)
 		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("A2A 任务 %s 轮询超时", taskID)
-		case <-time.After(a2aPollInterval):
+		if err := waitctx.Sleep(ctx, a2aPollInterval); err != nil {
+			return nil, fmt.Errorf("A2A 任务 %s 轮询超时: %w", taskID, err)
 		}
 	}
 }

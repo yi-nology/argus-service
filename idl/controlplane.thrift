@@ -98,6 +98,19 @@ struct ControlPlaneCancelTaskResponse {
     2: string status                // failed
     3: bool cancelled               // false = 重复终止（幂等）
 }
+
+// ControlPlaneSetDryRunRequest 置/清任务评测模式（G6）：pending/running 可切、
+// 终态拒绝（storage SetTaskDryRun 语义）。dry_run=true = 分析照跑、不回帖。
+struct ControlPlaneSetDryRunRequest {
+    1: string task_id               // 必填
+    2: bool dry_run                 // true=开评测模式；false=关闭
+    3: optional string reason       // 审计留痕
+}
+
+struct ControlPlaneSetDryRunResponse {
+    1: string task_id
+    2: bool dry_run                 // 生效后的值
+}
 // ControlPlaneRevokeShareRequest 撤销 share 令牌（#91）：subject 为
 // 任务 ID（影响面域）或 "platform:owner/repo"（repo-map 域——与
 // repoMapShareID 同形态）。撤销立即生效（校验侧查表拒绝），幂等。

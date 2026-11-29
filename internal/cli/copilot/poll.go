@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/waitctx"
 	"time"
 
 	mcpclient "github.com/mark3labs/mcp-go/client"
@@ -69,10 +70,8 @@ func pollTask(ctx context.Context, cli *mcpclient.Client, taskID string, opts po
 		if time.Now().After(deadline) {
 			return "", 0, fmt.Errorf("轮询超时（10min），任务 %s 仍在执行，稍后重跑 poll", taskID)
 		}
-		select {
-		case <-ctx.Done():
-			return "", 0, ctx.Err()
-		case <-time.After(3 * time.Second):
+		if err := waitctx.Sleep(ctx, 3*time.Second); err != nil {
+			return "", 0, err
 		}
 	}
 }

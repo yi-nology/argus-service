@@ -42,7 +42,7 @@ func runReview(ctx context.Context, core Core, req mcp.CallToolRequest, kind str
 		timeout = maxWaitTimeout
 	}
 
-	created, code := core.CreateTaskDirect(ctx, kind, vals[0], vals[1], vals[2], vals[3], nil)
+	created, code := core.CreateTaskDirect(ctx, kind, vals[0], vals[1], vals[2], vals[3], nil, false)
 	if code != http.StatusOK {
 		return mcp.NewToolResultError(fmt.Sprintf("创建任务失败（HTTP %d），检查平台是否接入/参数是否合法", code)), nil
 	}

@@ -24,8 +24,10 @@ var (
 	HookPluginDuration func(tenant, plugin string, d time.Duration)
 	// HookPluginFailure 插件失败计数（含 poster）。
 	HookPluginFailure func(tenant, plugin string)
-	// HookLLMTokens LLM token 消耗（tenant, stage, model）——只做观测，不参与预算判定。
-	HookLLMTokens func(tenant, stage, model string, tokens int)
+	// HookLLMTokens LLM token 消耗（tenant, stage, model, prompt, completion）——
+	// 只做观测，不参与预算判定。prompt/completion 拆分供 obs 记成本
+	// （argus_llm_cost_usd_total，单价在 config ARGUS_LLM_COST_*_PER_1K）。
+	HookLLMTokens func(tenant, stage, model string, prompt, completion int)
 	// HookLLMCache LLM prompt 缓存命中记账（tenant, model, cached, prompt；cached ⊆ prompt）。
 	// 前缀缓存命中率 = cached/prompt，命中 token 计价折扣见 Config.CacheReadRatio。
 	HookLLMCache func(tenant, model string, cached, prompt int)
@@ -81,9 +83,9 @@ func ObsPluginDuration(ctx context.Context, name string, d time.Duration) {
 	}
 }
 
-func obsLLMTokens(t, stage, model string, tokens int) {
+func obsLLMTokens(t, stage, model string, prompt, completion int) {
 	if HookLLMTokens != nil {
-		HookLLMTokens(t, stage, model, tokens)
+		HookLLMTokens(t, stage, model, prompt, completion)
 	}
 }
 
@@ -94,9 +96,10 @@ func ObsFindings(ctx context.Context, severity, name string, n int) {
 }
 
 // ReportLLMTokens 供 llm 包记账（argus_llm_tokens_total，只观测不判定）。
-func ReportLLMTokens(ctx context.Context, stage, model string, tokens int) {
-	if tokens > 0 {
-		obsLLMTokens(ctxTenant(ctx), stage, model, tokens)
+// prompt/completion 拆分透传（成本记账面）。
+func ReportLLMTokens(ctx context.Context, stage, model string, prompt, completion int) {
+	if prompt+completion > 0 {
+		obsLLMTokens(ctxTenant(ctx), stage, model, prompt, completion)
 	}
 }
 

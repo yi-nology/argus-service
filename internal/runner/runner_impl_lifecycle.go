@@ -63,6 +63,8 @@ func prepareContext(r *Runner, ctx context.Context, task *storage.Task, knobs ta
 			r.Log.Warn("argus.runner.head_sha_write_failed", "task", task.ID, "error", err.Error())
 		}
 	}
+	// G12 CODEOWNERS：变更路径 → 人工复核者（best-effort，落任务 artifacts）。
+	recordCodeOwners(r, ctx, task, pr, diff)
 	return pr, rc, diff, false, nil
 }
 

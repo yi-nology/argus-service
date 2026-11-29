@@ -400,15 +400,19 @@ motion:    120 / 180 / 240 ms，ease-out，仅 transform/opacity
 | **G3** 建议采纳回流 | ✅ | `FindingPrint.Resolution`（addressed/ignored）+ 保守归因（旧意见文件被改 + 本轮未复现 → addressed）；已接进 Merger 收尾；`/findings` 透出 + counts |
 | **G4** 出站 webhook | ✅ | `internal/webhookout`：订阅 CRUD / HMAC-SHA256 签名 / 1m-5m-30m-2h-6h 退避 / 死信 / 人工重投 / 管理路由 |
 | **G5** Learnings 透明面 | ✅ | 读侧过滤 + 审批（approved/rejected）+ 溯源 + 降噪消费过滤投影（rejected 不再参与）；`/learnings` 三路由 |
-| **G6** dryRun 评测 | ✅ | `Task.DryRun`：分析照跑/结果照存，零外部副作用（不回帖不更新标记不上报不贴标） |
+| **G6** dryRun 评测 | ✅ | `Task.DryRun`：分析照跑/结果照存，零外部副作用（不回帖不更新标记不上报不贴标）；**API 面已接线**：`CreateTaskRequest.dry_run`（建任务原子落列）+ `POST /controlplane/tasks/dry-run`（pending/running 置/清、终态 409）+ `argus_llm_cost_usd_total` 成本指标（钩子拆 prompt/completion + `ARGUS_LLM_COST_*_PER_1K` 单价注入） |
 | **G7** effort 分档 | ✅ | `low/standard/strict/adaptive` + 词表校验 + 预算倍率（0.5/1/2）+ 采样数（strict=2） |
 | **G8** commit 级批准贴标 | ✅ | `platformlabel.argus/approved` 跟提交走，head 变更即摘；幂等贴/摘 |
+| **G11** 审计查询面 | ✅ | `control_plane_audits` 旁路持久化（`s.audit` 收口 chokepoint，10 处直呼点全迁入）+ `GET /audit`（动作/时间过滤，admin 档）+ 行为套件 |
+| **G12** CODEOWNERS 路由 | ✅ | `internal/codeowners`（git 语义：最后匹配行胜出、`**` 跨段）+ runner 平台 blob 读取（常规三路径）+ 变更路径归属落任务 artifacts（`codeowners` 键）+ `GetTaskResponse.artifacts` 透出 |
+| **G14** 插件版本化 | ✅ | `AgentDecl.version` → `AgentManifest` → `GET /agents` DTO 链路已通；`plugins.example.yaml` 补词表示范（改行为/词表时递增） |
 | **D2** 任务级 trace 根 | ✅ | `Task.TraceID` 铸一次跨重试复用 → ctx → 日志/阶段/慢日志；`/tasks/:id/stages` 透出 |
 | **D3** 错误码表 | ✅ | `internal/errcode` 名字↔整数双轨（1e4/2e4/3e4/4e4/5e4/6e4/7e4 分段）+ HTTP 映射；鉴权面已接 |
-| **D4** 入站载荷重放 | 🚧 | 留痕（含签名失败）+ 读侧 + 血缘 + 幂等判定已交付；**完整重放**（把载荷重新喂给处理入口）待下一步——需一个能吃 `[]byte` 的入口 |
+| **D4** 入站载荷重放 | ✅ | 留痕（含签名失败）+ 读侧 + 血缘 + 幂等判定 + **完整重放**（`ReplayInboundPayload` 原样重投处理入口，EventID 幂等拦重复建任务；`POST /controlplane/webhook/payloads/:id/replay`） |
 | **D5** 慢阶段采样 | ✅ | `ARGUS_SLOW_STAGE_THRESHOLD`（缺省 60s，负数=关）超阈值结构化留痕，带 trace 根 |
 | **D6** 行为套件 | ✅ | 新增 30+ 组测试（错误码契约/贴标生命周期/慢阶段阈值/effort 映射/学习环读写与审批/出站签名与重试与死信与路由处理器/入站存储/trace ctx）；**覆盖率 ratchet 通过**（global 0.714 ≥ 基线 0.712，新包全部 ≥0.70） |
-| **D7** OpenAPI 产物 | ✅ | `scripts/openapi-gen`（纯标准库 thrift 子集解析）→ `docs/api/openapi.yaml`（53 路径/58 操作/99 schema）+ `make openapi-gen` + 漂移门禁脚本 |
+| **D7** OpenAPI 产物 | ✅ | `scripts/openapi-gen`（纯标准库 thrift 子集解析）→ `docs/api/openapi.yaml` + `make openapi-gen` + 漂移门禁脚本；**CI `openapi-drift` job 已挂**（`.github/workflows/test.yml`，与 idl-drift 同形） |
+| **D8** 前端错误上报 | ✅ | `POST /telemetry/client`（免鉴权：白屏/登录前故障最有价值；16KB 上限 + 字段脱敏 + `argus_client_errors_total{kind}` 计数 + `argus.client_error` 结构化日志）+ 前端 `src/telemetry.ts`（window.error/unhandledrejection/资源加载 + ErrorBoundary 接入，客户端节流 20 条/分钟，keepalive 送卸载途中的错误） |
 
 **门禁终态**：`make arch` blocking=0 / thresholds=0；`make cover` coverage ok（global=0.714）；`go test ./internal/... ./test/arch/` **71 包全绿零失败**；gofmt / go vet 干净。
 
@@ -416,6 +420,8 @@ motion:    120 / 180 / 240 ms，ease-out，仅 transform/opacity
 
 ### 8.3 下一步（按报告优先级）
 
-- **P0 残余**：G2 Checks API 注解化 · G3 建议采纳回流 · G4 出站 webhook 签名订阅
-- **P1**：G5 Learnings 透明面 · G6 dryRun eval API + F2/成本口径 · G7 effort 分档 · G8 commit 级批准贴标
-- **调试面残余**：D2 任务级 trace 根 · D3 错误码表 · D4 webhook 载荷重放 · D5 慢阶段采样 · D6 service/runner 覆盖率 · D7 OpenAPI
+- **P0 残余**：✅ G2 Checks API 注解化 · ✅ G3 建议采纳回流 · ✅ G4 出站 webhook 签名订阅
+- **P1**：✅ G5 Learnings 透明面 · ✅ G6 dryRun eval API + F2/成本口径 · ✅ G7 effort 分档 · ✅ G8 commit 级批准贴标
+- **调试面残余**：✅ D2 任务级 trace 根 · ✅ D3 错误码表 · ✅ D4 webhook 载荷重放 · ✅ D5 慢阶段采样 · ◐ D6 service/runner 覆盖率（套件在，两包基线仍垫底）· ✅ D7 OpenAPI + CI 门禁 · ✅ D8 前端错误上报
+- **F3 企业化**：✅ G11 审计查询面（**前端审计页待做**：read_audit 权限已预留）· ✅ G12 CODEOWNERS 路由（**通知/指派集成待做**：owners 已落任务 artifacts）· ✅ G14 插件版本化 · ⬜ G10 OIDC SSO · ⬜ G13 工单双向回写
+- **架构重构**：转发壳合并（326 个壳 + ctx 非首参）· Runner/Service 上帝结构拆分 · mergeConfirm 等 4 个超大函数 · 前端 vitest/Playwright 测试起步

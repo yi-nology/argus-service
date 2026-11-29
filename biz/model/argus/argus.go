@@ -563,6 +563,94 @@ func (p *ControlPlaneServiceClient) CancelTask(ctx context.Context, request *Con
 	return _result.GetSuccess(), nil
 }
 
+// —— G6 评测模式控制面（dry-run 置/清；admin-only）——
+// 独立 service 块：hz update 对既有 service 新方法不补路由（上方注释实锤），
+// 新 service 块全量生成（MergeService/ShareService 先例）。
+type TaskDryRunService interface {
+	// 置/清任务评测模式：pending/running 可切、终态拒绝（storage 语义）。
+	// dry_run=true = 分析照跑、结果照存，不回帖不施加外部副作用。
+	SetTaskDryRun(ctx context.Context, request *ControlPlaneSetDryRunRequest) (r *ControlPlaneSetDryRunResponse, err error)
+}
+
+type TaskDryRunServiceClient struct {
+	c thrift.TClient
+}
+
+func NewTaskDryRunServiceClientFactory(t thrift.TTransport, f thrift.TProtocolFactory) *TaskDryRunServiceClient {
+	return &TaskDryRunServiceClient{
+		c: thrift.NewTStandardClient(f.GetProtocol(t), f.GetProtocol(t)),
+	}
+}
+
+func NewTaskDryRunServiceClientProtocol(t thrift.TTransport, iprot thrift.TProtocol, oprot thrift.TProtocol) *TaskDryRunServiceClient {
+	return &TaskDryRunServiceClient{
+		c: thrift.NewTStandardClient(iprot, oprot),
+	}
+}
+
+func NewTaskDryRunServiceClient(c thrift.TClient) *TaskDryRunServiceClient {
+	return &TaskDryRunServiceClient{
+		c: c,
+	}
+}
+
+func (p *TaskDryRunServiceClient) Client_() thrift.TClient {
+	return p.c
+}
+
+func (p *TaskDryRunServiceClient) SetTaskDryRun(ctx context.Context, request *ControlPlaneSetDryRunRequest) (r *ControlPlaneSetDryRunResponse, err error) {
+	var _args TaskDryRunServiceSetTaskDryRunArgs
+	_args.Request = request
+	var _result TaskDryRunServiceSetTaskDryRunResult
+	if err = p.Client_().Call(ctx, "SetTaskDryRun", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+// —— G11 控制面审计查询面（admin-only，只读）——
+// 独立 service 块（hz 对既有 service 新方法不补路由，新 service 块全量生成）。
+type AuditService interface {
+	// 按动作/时间过滤回看持久化审计行（created_at 倒序；limit 缺省 50 上限 200）。
+	ListAudits(ctx context.Context, request *ListAuditsRequest) (r *ListAuditsResponse, err error)
+}
+
+type AuditServiceClient struct {
+	c thrift.TClient
+}
+
+func NewAuditServiceClientFactory(t thrift.TTransport, f thrift.TProtocolFactory) *AuditServiceClient {
+	return &AuditServiceClient{
+		c: thrift.NewTStandardClient(f.GetProtocol(t), f.GetProtocol(t)),
+	}
+}
+
+func NewAuditServiceClientProtocol(t thrift.TTransport, iprot thrift.TProtocol, oprot thrift.TProtocol) *AuditServiceClient {
+	return &AuditServiceClient{
+		c: thrift.NewTStandardClient(iprot, oprot),
+	}
+}
+
+func NewAuditServiceClient(c thrift.TClient) *AuditServiceClient {
+	return &AuditServiceClient{
+		c: c,
+	}
+}
+
+func (p *AuditServiceClient) Client_() thrift.TClient {
+	return p.c
+}
+
+func (p *AuditServiceClient) ListAudits(ctx context.Context, request *ListAuditsRequest) (r *ListAuditsResponse, err error) {
+	var _args AuditServiceListAuditsArgs
+	_args.Request = request
+	var _result AuditServiceListAuditsResult
+	if err = p.Client_().Call(ctx, "ListAudits", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 // —— 受控合并（T2 合并资格门；admin-only，preview→confirm 两阶段）——
 // 独立 service 块：hz update 对既有 service 新方法不补路由（argus.thrift 注释
 // 实锤），新 service 块全量生成（ShareService/RepoSettingsService 先例）。
@@ -10736,6 +10824,772 @@ func (p *ControlPlaneServiceCancelTaskResult) String() string {
 		return "<nil>"
 	}
 	return fmt.Sprintf("ControlPlaneServiceCancelTaskResult(%+v)", *p)
+
+}
+
+type TaskDryRunServiceProcessor struct {
+	processorMap map[string]thrift.TProcessorFunction
+	handler      TaskDryRunService
+}
+
+func (p *TaskDryRunServiceProcessor) AddToProcessorMap(key string, processor thrift.TProcessorFunction) {
+	p.processorMap[key] = processor
+}
+
+func (p *TaskDryRunServiceProcessor) GetProcessorFunction(key string) (processor thrift.TProcessorFunction, ok bool) {
+	processor, ok = p.processorMap[key]
+	return processor, ok
+}
+
+func (p *TaskDryRunServiceProcessor) ProcessorMap() map[string]thrift.TProcessorFunction {
+	return p.processorMap
+}
+
+func NewTaskDryRunServiceProcessor(handler TaskDryRunService) *TaskDryRunServiceProcessor {
+	self := &TaskDryRunServiceProcessor{handler: handler, processorMap: make(map[string]thrift.TProcessorFunction)}
+	self.AddToProcessorMap("SetTaskDryRun", &taskDryRunServiceProcessorSetTaskDryRun{handler: handler})
+	return self
+}
+func (p *TaskDryRunServiceProcessor) Process(ctx context.Context, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	name, _, seqId, err := iprot.ReadMessageBegin()
+	if err != nil {
+		return false, err
+	}
+	if processor, ok := p.GetProcessorFunction(name); ok {
+		return processor.Process(ctx, seqId, iprot, oprot)
+	}
+	iprot.Skip(thrift.STRUCT)
+	iprot.ReadMessageEnd()
+	x := thrift.NewTApplicationException(thrift.UNKNOWN_METHOD, "Unknown function "+name)
+	oprot.WriteMessageBegin(name, thrift.EXCEPTION, seqId)
+	x.Write(oprot)
+	oprot.WriteMessageEnd()
+	oprot.Flush(ctx)
+	return false, x
+}
+
+type taskDryRunServiceProcessorSetTaskDryRun struct {
+	handler TaskDryRunService
+}
+
+func (p *taskDryRunServiceProcessorSetTaskDryRun) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := TaskDryRunServiceSetTaskDryRunArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("SetTaskDryRun", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := TaskDryRunServiceSetTaskDryRunResult{}
+	var retval *ControlPlaneSetDryRunResponse
+	if retval, err2 = p.handler.SetTaskDryRun(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing SetTaskDryRun: "+err2.Error())
+		oprot.WriteMessageBegin("SetTaskDryRun", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("SetTaskDryRun", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type TaskDryRunServiceSetTaskDryRunArgs struct {
+	Request *ControlPlaneSetDryRunRequest `thrift:"request,1"`
+}
+
+func NewTaskDryRunServiceSetTaskDryRunArgs() *TaskDryRunServiceSetTaskDryRunArgs {
+	return &TaskDryRunServiceSetTaskDryRunArgs{}
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) InitDefault() {
+}
+
+var TaskDryRunServiceSetTaskDryRunArgs_Request_DEFAULT *ControlPlaneSetDryRunRequest
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) GetRequest() (v *ControlPlaneSetDryRunRequest) {
+	if !p.IsSetRequest() {
+		return TaskDryRunServiceSetTaskDryRunArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_TaskDryRunServiceSetTaskDryRunArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_TaskDryRunServiceSetTaskDryRunArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewControlPlaneSetDryRunRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("SetTaskDryRun_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("TaskDryRunServiceSetTaskDryRunArgs(%+v)", *p)
+
+}
+
+type TaskDryRunServiceSetTaskDryRunResult struct {
+	Success *ControlPlaneSetDryRunResponse `thrift:"success,0,optional"`
+}
+
+func NewTaskDryRunServiceSetTaskDryRunResult() *TaskDryRunServiceSetTaskDryRunResult {
+	return &TaskDryRunServiceSetTaskDryRunResult{}
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) InitDefault() {
+}
+
+var TaskDryRunServiceSetTaskDryRunResult_Success_DEFAULT *ControlPlaneSetDryRunResponse
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) GetSuccess() (v *ControlPlaneSetDryRunResponse) {
+	if !p.IsSetSuccess() {
+		return TaskDryRunServiceSetTaskDryRunResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_TaskDryRunServiceSetTaskDryRunResult = map[int16]string{
+	0: "success",
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_TaskDryRunServiceSetTaskDryRunResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewControlPlaneSetDryRunResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("SetTaskDryRun_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *TaskDryRunServiceSetTaskDryRunResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("TaskDryRunServiceSetTaskDryRunResult(%+v)", *p)
+
+}
+
+type AuditServiceProcessor struct {
+	processorMap map[string]thrift.TProcessorFunction
+	handler      AuditService
+}
+
+func (p *AuditServiceProcessor) AddToProcessorMap(key string, processor thrift.TProcessorFunction) {
+	p.processorMap[key] = processor
+}
+
+func (p *AuditServiceProcessor) GetProcessorFunction(key string) (processor thrift.TProcessorFunction, ok bool) {
+	processor, ok = p.processorMap[key]
+	return processor, ok
+}
+
+func (p *AuditServiceProcessor) ProcessorMap() map[string]thrift.TProcessorFunction {
+	return p.processorMap
+}
+
+func NewAuditServiceProcessor(handler AuditService) *AuditServiceProcessor {
+	self := &AuditServiceProcessor{handler: handler, processorMap: make(map[string]thrift.TProcessorFunction)}
+	self.AddToProcessorMap("ListAudits", &auditServiceProcessorListAudits{handler: handler})
+	return self
+}
+func (p *AuditServiceProcessor) Process(ctx context.Context, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	name, _, seqId, err := iprot.ReadMessageBegin()
+	if err != nil {
+		return false, err
+	}
+	if processor, ok := p.GetProcessorFunction(name); ok {
+		return processor.Process(ctx, seqId, iprot, oprot)
+	}
+	iprot.Skip(thrift.STRUCT)
+	iprot.ReadMessageEnd()
+	x := thrift.NewTApplicationException(thrift.UNKNOWN_METHOD, "Unknown function "+name)
+	oprot.WriteMessageBegin(name, thrift.EXCEPTION, seqId)
+	x.Write(oprot)
+	oprot.WriteMessageEnd()
+	oprot.Flush(ctx)
+	return false, x
+}
+
+type auditServiceProcessorListAudits struct {
+	handler AuditService
+}
+
+func (p *auditServiceProcessorListAudits) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := AuditServiceListAuditsArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("ListAudits", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := AuditServiceListAuditsResult{}
+	var retval *ListAuditsResponse
+	if retval, err2 = p.handler.ListAudits(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing ListAudits: "+err2.Error())
+		oprot.WriteMessageBegin("ListAudits", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("ListAudits", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type AuditServiceListAuditsArgs struct {
+	Request *ListAuditsRequest `thrift:"request,1"`
+}
+
+func NewAuditServiceListAuditsArgs() *AuditServiceListAuditsArgs {
+	return &AuditServiceListAuditsArgs{}
+}
+
+func (p *AuditServiceListAuditsArgs) InitDefault() {
+}
+
+var AuditServiceListAuditsArgs_Request_DEFAULT *ListAuditsRequest
+
+func (p *AuditServiceListAuditsArgs) GetRequest() (v *ListAuditsRequest) {
+	if !p.IsSetRequest() {
+		return AuditServiceListAuditsArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_AuditServiceListAuditsArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *AuditServiceListAuditsArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *AuditServiceListAuditsArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_AuditServiceListAuditsArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *AuditServiceListAuditsArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewListAuditsRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *AuditServiceListAuditsArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ListAudits_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *AuditServiceListAuditsArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *AuditServiceListAuditsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AuditServiceListAuditsArgs(%+v)", *p)
+
+}
+
+type AuditServiceListAuditsResult struct {
+	Success *ListAuditsResponse `thrift:"success,0,optional"`
+}
+
+func NewAuditServiceListAuditsResult() *AuditServiceListAuditsResult {
+	return &AuditServiceListAuditsResult{}
+}
+
+func (p *AuditServiceListAuditsResult) InitDefault() {
+}
+
+var AuditServiceListAuditsResult_Success_DEFAULT *ListAuditsResponse
+
+func (p *AuditServiceListAuditsResult) GetSuccess() (v *ListAuditsResponse) {
+	if !p.IsSetSuccess() {
+		return AuditServiceListAuditsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_AuditServiceListAuditsResult = map[int16]string{
+	0: "success",
+}
+
+func (p *AuditServiceListAuditsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *AuditServiceListAuditsResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_AuditServiceListAuditsResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *AuditServiceListAuditsResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewListAuditsResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *AuditServiceListAuditsResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ListAudits_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *AuditServiceListAuditsResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *AuditServiceListAuditsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AuditServiceListAuditsResult(%+v)", *p)
 
 }
 

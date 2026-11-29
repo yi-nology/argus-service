@@ -35,7 +35,7 @@ type fakeCore struct {
 	tasksLimit  int
 }
 
-func (f *fakeCore) CreateTaskDirect(_ context.Context, kind, _, _, _, _ string, _ map[string]string) (*argus.CreateTaskResponse, int) {
+func (f *fakeCore) CreateTaskDirect(_ context.Context, kind, _, _, _, _ string, _ map[string]string, _ bool) (*argus.CreateTaskResponse, int) {
 	f.createCalls++
 	f.createKind = kind
 	if f.createResp == nil {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/oekit/concurrency/async"
 	"gorm.io/gorm"
+
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // verifySchemaReady 的包级实现（转发壳见原文件）。
@@ -70,10 +72,8 @@ func acquireMigrationLease(s *Store, ctx context.Context, key string) (func(), e
 		if !time.Now().Before(deadline) {
 			return nil, fmt.Errorf("storage: 等待迁移租约 %s 超时（他实例持有未释放，疑似迁移中崩溃）：请人工核查数据库后重启", key)
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(2 * time.Second):
+		if err := waitctx.Sleep(ctx, 2*time.Second); err != nil {
+			return nil, err
 		}
 	}
 }
@@ -93,10 +93,8 @@ func awaitMigrationMarker(s *Store, ctx context.Context, version string) (int, e
 		if !time.Now().Before(deadline) {
 			return 0, fmt.Errorf("等待迁移 %s 超时（他实例持有迁移锁但 marker 未落，疑似迁移中崩溃）：请人工核查 schema_migrations 与数据一致性后重启", version)
 		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-time.After(2 * time.Second):
+		if err := waitctx.Sleep(ctx, 2*time.Second); err != nil {
+			return 0, err
 		}
 	}
 }

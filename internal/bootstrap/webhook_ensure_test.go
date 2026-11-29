@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/oekit/logx"
@@ -17,6 +18,9 @@ import (
 // 嵌入接口 panic 兜底。
 type hookFake struct {
 	provider.Provider
+	// mu：ensureWebhooksTenant 并发（上界 4）下多仓可能并发触达同一 provider
+	// 打桩——写面加锁防 -race；读面（existing）构造后不再写。
+	mu         sync.Mutex
 	existing   []*model.PlatformWebhook
 	created    provider.CreateWebhookOptions
 	createN    int
@@ -31,6 +35,8 @@ func (f *hookFake) ListWebhooks(_ context.Context, _, _ string) ([]*model.Platfo
 }
 
 func (f *hookFake) CreateWebhook(_ context.Context, opts provider.CreateWebhookOptions) (*model.PlatformWebhook, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.createN++
 	f.created = opts
 	f.nextHookID++
@@ -42,6 +48,8 @@ func (f *hookFake) GetWebhook(_ context.Context, _, _ string, _ int64) (*model.P
 }
 
 func (f *hookFake) UpdateWebhook(_ context.Context, _, _ string, _ int64, opts provider.UpdateWebhookOptions) (*model.PlatformWebhook, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.updateN++
 	f.patched = &opts
 	if f.updateErr != nil {

@@ -81,6 +81,9 @@ type CreateTaskRequest struct {
 	Repo      string            `thrift:"repo,4,required" form:"repo,required" json:"repo,required" query:"repo,required"`
 	Number    string            `thrift:"number,5,required" form:"number,required" json:"number,required" query:"number,required"`
 	Artifacts map[string]string `thrift:"artifacts,6,optional" form:"artifacts" json:"artifacts,omitempty" query:"artifacts"`
+	// G6 评测模式：分析照跑、结果照存（findings/报告/指标不受影响），
+	// 不回帖、不施加任何外部副作用——「先看结论再决定要不要发」的安全形态。
+	DryRun *bool `thrift:"dry_run,7,optional" form:"dry_run" json:"dry_run,omitempty" query:"dry_run"`
 }
 
 func NewCreateTaskRequest() *CreateTaskRequest {
@@ -119,6 +122,15 @@ func (p *CreateTaskRequest) GetArtifacts() (v map[string]string) {
 	return p.Artifacts
 }
 
+var CreateTaskRequest_DryRun_DEFAULT bool
+
+func (p *CreateTaskRequest) GetDryRun() (v bool) {
+	if !p.IsSetDryRun() {
+		return CreateTaskRequest_DryRun_DEFAULT
+	}
+	return *p.DryRun
+}
+
 var fieldIDToName_CreateTaskRequest = map[int16]string{
 	1: "kind",
 	2: "platform",
@@ -126,10 +138,15 @@ var fieldIDToName_CreateTaskRequest = map[int16]string{
 	4: "repo",
 	5: "number",
 	6: "artifacts",
+	7: "dry_run",
 }
 
 func (p *CreateTaskRequest) IsSetArtifacts() bool {
 	return p.Artifacts != nil
+}
+
+func (p *CreateTaskRequest) IsSetDryRun() bool {
+	return p.DryRun != nil
 }
 
 func (p *CreateTaskRequest) Read(iprot thrift.TProtocol) (err error) {
@@ -204,6 +221,14 @@ func (p *CreateTaskRequest) Read(iprot thrift.TProtocol) (err error) {
 		case 6:
 			if fieldTypeId == thrift.MAP {
 				if err = p.ReadField6(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 7:
+			if fieldTypeId == thrift.BOOL {
+				if err = p.ReadField7(iprot); err != nil {
 					goto ReadFieldError
 				}
 			} else if err = iprot.Skip(fieldTypeId); err != nil {
@@ -348,6 +373,17 @@ func (p *CreateTaskRequest) ReadField6(iprot thrift.TProtocol) error {
 	p.Artifacts = _field
 	return nil
 }
+func (p *CreateTaskRequest) ReadField7(iprot thrift.TProtocol) error {
+
+	var _field *bool
+	if v, err := iprot.ReadBool(); err != nil {
+		return err
+	} else {
+		_field = &v
+	}
+	p.DryRun = _field
+	return nil
+}
 
 func (p *CreateTaskRequest) Write(oprot thrift.TProtocol) (err error) {
 	var fieldId int16
@@ -377,6 +413,10 @@ func (p *CreateTaskRequest) Write(oprot thrift.TProtocol) (err error) {
 		}
 		if err = p.writeField6(oprot); err != nil {
 			fieldId = 6
+			goto WriteFieldError
+		}
+		if err = p.writeField7(oprot); err != nil {
+			fieldId = 7
 			goto WriteFieldError
 		}
 	}
@@ -510,6 +550,25 @@ WriteFieldBeginError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 6 begin error: ", p), err)
 WriteFieldEndError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 6 end error: ", p), err)
+}
+
+func (p *CreateTaskRequest) writeField7(oprot thrift.TProtocol) (err error) {
+	if p.IsSetDryRun() {
+		if err = oprot.WriteFieldBegin("dry_run", thrift.BOOL, 7); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteBool(*p.DryRun); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 7 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 7 end error: ", p), err)
 }
 
 func (p *CreateTaskRequest) String() string {
@@ -810,6 +869,8 @@ type GetTaskResponse struct {
 	TokensUsed *int64  `thrift:"tokensUsed,19,optional" form:"tokensUsed" json:"tokensUsed,omitempty" query:"tokensUsed"`
 	CreatedAt  *int64  `thrift:"createdAt,20,optional" form:"createdAt" json:"createdAt,omitempty" query:"createdAt"`
 	UpdatedAt  *int64  `thrift:"updatedAt,21,optional" form:"updatedAt" json:"updatedAt,omitempty" query:"updatedAt"`
+	// 22: 任务自由载荷（G12 人工复核者等运行期回填的元数据；创建面 artifacts 同源）。
+	Artifacts map[string]string `thrift:"artifacts,22,optional" form:"artifacts" json:"artifacts,omitempty" query:"artifacts"`
 }
 
 func NewGetTaskResponse() *GetTaskResponse {
@@ -989,6 +1050,15 @@ func (p *GetTaskResponse) GetUpdatedAt() (v int64) {
 	return *p.UpdatedAt
 }
 
+var GetTaskResponse_Artifacts_DEFAULT map[string]string
+
+func (p *GetTaskResponse) GetArtifacts() (v map[string]string) {
+	if !p.IsSetArtifacts() {
+		return GetTaskResponse_Artifacts_DEFAULT
+	}
+	return p.Artifacts
+}
+
 var fieldIDToName_GetTaskResponse = map[int16]string{
 	1:  "taskId",
 	2:  "status",
@@ -1010,6 +1080,7 @@ var fieldIDToName_GetTaskResponse = map[int16]string{
 	19: "tokensUsed",
 	20: "createdAt",
 	21: "updatedAt",
+	22: "artifacts",
 }
 
 func (p *GetTaskResponse) IsSetVerdict() bool {
@@ -1082,6 +1153,10 @@ func (p *GetTaskResponse) IsSetCreatedAt() bool {
 
 func (p *GetTaskResponse) IsSetUpdatedAt() bool {
 	return p.UpdatedAt != nil
+}
+
+func (p *GetTaskResponse) IsSetArtifacts() bool {
+	return p.Artifacts != nil
 }
 
 func (p *GetTaskResponse) Read(iprot thrift.TProtocol) (err error) {
@@ -1262,6 +1337,14 @@ func (p *GetTaskResponse) Read(iprot thrift.TProtocol) (err error) {
 		case 21:
 			if fieldTypeId == thrift.I64 {
 				if err = p.ReadField21(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 22:
+			if fieldTypeId == thrift.MAP {
+				if err = p.ReadField22(iprot); err != nil {
 					goto ReadFieldError
 				}
 			} else if err = iprot.Skip(fieldTypeId); err != nil {
@@ -1539,6 +1622,35 @@ func (p *GetTaskResponse) ReadField21(iprot thrift.TProtocol) error {
 	p.UpdatedAt = _field
 	return nil
 }
+func (p *GetTaskResponse) ReadField22(iprot thrift.TProtocol) error {
+	_, _, size, err := iprot.ReadMapBegin()
+	if err != nil {
+		return err
+	}
+	_field := make(map[string]string, size)
+	for i := 0; i < size; i++ {
+		var _key string
+		if v, err := iprot.ReadString(); err != nil {
+			return err
+		} else {
+			_key = v
+		}
+
+		var _val string
+		if v, err := iprot.ReadString(); err != nil {
+			return err
+		} else {
+			_val = v
+		}
+
+		_field[_key] = _val
+	}
+	if err := iprot.ReadMapEnd(); err != nil {
+		return err
+	}
+	p.Artifacts = _field
+	return nil
+}
 
 func (p *GetTaskResponse) Write(oprot thrift.TProtocol) (err error) {
 	var fieldId int16
@@ -1624,6 +1736,10 @@ func (p *GetTaskResponse) Write(oprot thrift.TProtocol) (err error) {
 		}
 		if err = p.writeField21(oprot); err != nil {
 			fieldId = 21
+			goto WriteFieldError
+		}
+		if err = p.writeField22(oprot); err != nil {
+			fieldId = 22
 			goto WriteFieldError
 		}
 	}
@@ -2026,6 +2142,36 @@ WriteFieldBeginError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 21 begin error: ", p), err)
 WriteFieldEndError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 21 end error: ", p), err)
+}
+
+func (p *GetTaskResponse) writeField22(oprot thrift.TProtocol) (err error) {
+	if p.IsSetArtifacts() {
+		if err = oprot.WriteFieldBegin("artifacts", thrift.MAP, 22); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteMapBegin(thrift.STRING, thrift.STRING, len(p.Artifacts)); err != nil {
+			return err
+		}
+		for k, v := range p.Artifacts {
+			if err := oprot.WriteString(k); err != nil {
+				return err
+			}
+			if err := oprot.WriteString(v); err != nil {
+				return err
+			}
+		}
+		if err := oprot.WriteMapEnd(); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 22 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 22 end error: ", p), err)
 }
 
 func (p *GetTaskResponse) String() string {

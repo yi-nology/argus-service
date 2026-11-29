@@ -213,7 +213,7 @@ func mergeConfirm(s *Service, ctx context.Context, req *argus.MergeConfirmReques
 		"merge applied", resultJSON)
 	// 审计：合并是最高危写，必留痕。
 	if s.Audit != nil {
-		s.Audit.Log("merge.confirm", "op_id", opID,
+		s.audit(ctx, "merge.confirm", "op_id", opID,
 			"repo", op.Platform+":"+op.Owner+"/"+op.Repo, "head", op.ExpectedRemoteHead,
 			"token_fp", TokenFPFromContext(ctx))
 	}

@@ -54,6 +54,11 @@ const ArtifactReviewHints = "review_hints"
 // 推翻上轮意见须显式说明理由。首轮或无历史意见时无此键。
 const ArtifactPrevFindings = "prev_findings"
 
+// ArtifactCodeOwners Task.Artifacts 键：G12 人工复核者——CODEOWNERS × 变更
+// 路径的归属结果（JSON 数组字符串，如 `["@alice","@org/team"]`）。runner 在
+// diff 装配后 best-effort 回填；无 CODEOWNERS 或无命中时无此键。
+const ArtifactCodeOwners = "codeowners"
+
 // ArtifactOCRTriage / ArtifactOCRRules Task.Artifacts 键：OCR delegate 委托前置
 // 产物（design §2 委托模式；runner dispatch 前执行 `ocr delegate preview/rule`
 // 渲染为提示词 section，ARGUS_OCR_BIN 未配置或执行失败时无此键）。section 自带

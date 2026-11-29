@@ -32,8 +32,8 @@ func (s *Service) CreateDiffTask(ctx context.Context, diff string) (*argus.Creat
 
 // CreateTaskDirect 核心建任务（kind 为字符串词表），供 handler 与 MCP server 共用。
 func (s *Service) CreateTaskDirect(ctx context.Context, kind, platform, owner, repo, number string,
-	artifacts map[string]string) (*argus.CreateTaskResponse, int) {
-	return createTaskDirect(s, ctx, kind, platform, owner, repo, number, artifacts)
+	artifacts map[string]string, dryRun bool) (*argus.CreateTaskResponse, int) {
+	return createTaskDirect(s, ctx, kind, platform, owner, repo, number, artifacts, dryRun)
 }
 
 // ListTasks 任务列表（🔒）：status 过滤 + limit 收口，created_at 倒序。

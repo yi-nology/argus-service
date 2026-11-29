@@ -4,12 +4,15 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/oagentkit/textx/textutil"
+	datacache "github.com/oekit/data/cache"
 	"github.com/yi-nology/argus/internal/argusctx"
+	"github.com/yi-nology/argus/internal/codeowners"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
@@ -170,4 +173,70 @@ func repoGuideFile(r *Runner, ctx context.Context, platform, owner, repo, headSH
 	}
 	r.Log.Info("argus.runner.repo_guide_loaded", "repo", owner+"/"+repo, "file", path, "bytes", len(raw))
 	return plugin.EscapeReminderTags(raw)
+}
+
+// codeOwnersPaths CODEOWNERS 常规落点（git 官方惯例，依次探测，命中即止）。
+var codeOwnersPaths = []string{".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"}
+
+// codeOwnersCache CODEOWNERS 内容缓存（repo@sha → 原文；同 sha 多任务复用，
+// 负缓存空串防反复打平台 API）。与 repoGuideCache 同范式。
+var codeOwnersCache = datacache.NewLocalCache(datacache.LocalConfig[string]{MaxSize: 64})
+
+// CodeOwnersFor G12：读被评审仓库的 CODEOWNERS @ head（平台 blob，常规三路径
+// 依次探测）。缺失/失败返回空串（best-effort——没有 CODEOWNERS 是常态）。
+func (r *Runner) CodeOwnersFor(ctx context.Context, platform, owner, repo, headSHA string) string {
+	if r.SDK == nil || headSHA == "" {
+		return ""
+	}
+	key := platform + "/" + owner + "/" + repo + "@" + headSHA
+	if cached, _ := codeOwnersCache.Get(ctx, key); cached != nil {
+		return *cached
+	}
+	var content string
+	for _, p := range codeOwnersPaths {
+		raw, err := r.SDK.GetFileContent(ctx, platform, owner, repo, p, headSHA)
+		if err == nil && strings.TrimSpace(raw) != "" {
+			content = raw
+			r.Log.Info("argus.runner.codeowners_loaded", "repo", owner+"/"+repo, "file", p)
+			break
+		}
+	}
+	_ = codeOwnersCache.Set(ctx, key, &content)
+	return content
+}
+
+// recordCodeOwners G12：CODEOWNERS × 变更路径 → 人工复核者，合并进任务
+// artifacts（codeowners 键，JSON 数组字符串）。best-effort：解析/写入失败
+// 只留日志，绝不阻断审查主流程。
+func recordCodeOwners(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext, diff *plugin.DiffContext) {
+	if r.Store == nil || diff == nil || len(diff.Files) == 0 {
+		return
+	}
+	raw := r.CodeOwnersFor(ctx, pr.Platform, pr.Owner, pr.Repo, pr.HeadSHA)
+	if strings.TrimSpace(raw) == "" {
+		return
+	}
+	paths := make([]string, 0, len(diff.Files))
+	for _, f := range diff.Files {
+		if f.Path != "" {
+			paths = append(paths, f.Path)
+		}
+	}
+	owners := codeowners.OwnersFor(codeowners.Parse(raw), paths)
+	if len(owners) == 0 {
+		return
+	}
+	encoded, err := json.Marshal(owners)
+	if err != nil {
+		r.Log.Warn("argus.runner.codeowners_marshal_failed", "task", task.ID, "error", err.Error())
+		return
+	}
+	if err := r.Store.MergeTaskArtifacts(ctx, task.ID, map[string]string{
+		plugin.ArtifactCodeOwners: string(encoded),
+	}); err != nil {
+		r.Log.Warn("argus.runner.codeowners_persist_failed", "task", task.ID, "error", err.Error())
+		return
+	}
+	r.Log.Info("argus.runner.codeowners_assigned", "task", task.ID,
+		"owners", strings.Join(owners, ","), "files", len(paths))
 }

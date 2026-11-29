@@ -116,7 +116,7 @@ func TestAgentDeclParseTimeout(t *testing.T) {
 // 观测钩子 nil 安全：未装配实现时全部 Report* 静默 no-op（L4 无 prometheus 依赖）。
 func TestReportHooksNilSafe(t *testing.T) {
 	ctx := context.Background()
-	ReportLLMTokens(ctx, "R3", "m", 1)
+	ReportLLMTokens(ctx, "R3", "m", 1, 0)
 	ReportLLMCache(ctx, "m", 1, 2)
 	ReportPluginFailure(ctx, "p")
 	ReportFindingsByRepo(ctx, "gitea", "o/r", SeverityHigh, 1)

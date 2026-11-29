@@ -26,7 +26,7 @@ func createTask(s *Service, ctx context.Context, req *argus.CreateTaskRequest) (
 	if err != nil {
 		return nil, http.StatusBadRequest
 	}
-	return s.CreateTaskDirect(ctx, kind, req.Platform, req.Owner, req.Repo, req.Number, map[string]string(req.Artifacts))
+	return s.CreateTaskDirect(ctx, kind, req.Platform, req.Owner, req.Repo, req.Number, map[string]string(req.Artifacts), req.GetDryRun())
 }
 
 // createDiffTask 的包级实现（转发壳见原文件）。
@@ -52,7 +52,7 @@ func createDiffTask(s *Service, ctx context.Context, diff string) (*argus.Create
 
 // createTaskDirect 的包级实现（转发壳见原文件）。
 func createTaskDirect(s *Service, ctx context.Context, kind, platform, owner, repo, number string,
-	artifacts map[string]string) (*argus.CreateTaskResponse, int) {
+	artifacts map[string]string, dryRun bool) (*argus.CreateTaskResponse, int) {
 	// kind 白名单走 plugin 词表注册表单源（domain/taskkind.go canonical）。
 	if !s.repoAllowedFor(ctx, platform, owner, repo) {
 		return nil, http.StatusForbidden // ARGUS_REPO_ALLOWLIST 白名单（v3.134.0）
@@ -88,6 +88,8 @@ func createTaskDirect(s *Service, ctx context.Context, kind, platform, owner, re
 	artifactsJSON, _ := json.Marshal(artifacts)
 	task := storage.NewTask(kind, platform, owner, repo, number)
 	task.ArtifactsJSON = string(artifactsJSON)
+	// G6 评测模式：建任务即带上（原子——后补会与 runner 抢跑，见 setTaskDryRun 注释）。
+	task.DryRun = dryRun
 	// 人类在等（评论重审/API 手工/MCP）：优先于 poller 批量认领（v3.40.0）
 	task.Priority = 10
 	existing, created, err := s.Store.CreateTaskDirectIfIdle(ctx, task)
@@ -213,6 +215,10 @@ func getTask(s *Service, ctx context.Context, taskID string) (*argus.GetTaskResp
 	if !task.UpdatedAt.IsZero() {
 		v := task.UpdatedAt.Unix()
 		resp.UpdatedAt = &v
+	}
+	// G12：运行期回填元数据（CODEOWNERS 人工复核者等）随任务详情透出。
+	if task.ArtifactsJSON != "" {
+		resp.Artifacts = storage.DecodeJSONMap(task.ArtifactsJSON)
 	}
 	if task.Verdict != "" {
 		resp.Verdict = strPtr(task.Verdict)

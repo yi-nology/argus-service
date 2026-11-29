@@ -41,7 +41,7 @@ import (
 // Core Argus 能力面（由 *service.Service 实现，无 hertz 依赖）。
 type Core interface {
 	CreateTaskDirect(ctx context.Context, kind, platform, owner, repo, number string,
-		artifacts map[string]string) (*argus.CreateTaskResponse, int)
+		artifacts map[string]string, dryRun bool) (*argus.CreateTaskResponse, int)
 	GetTask(ctx context.Context, taskID string) (*argus.GetTaskResponse, int)
 	ListTasks(ctx context.Context, status string, limit int) (*argus.ListTasksResponse, int)
 	ListAgents(ctx context.Context, platform, owner, repo string) *argus.ListAgentsResponse

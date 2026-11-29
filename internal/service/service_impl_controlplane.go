@@ -345,3 +345,40 @@ func cancelTask(s *Service, ctx context.Context, req *argus.ControlPlaneCancelTa
 		Cancelled: result.Cancelled,
 	}, http.StatusOK
 }
+
+// setTaskDryRun 的包级实现（G6）：评测模式置/清——pending/running 可切、
+// 终态拒绝（存储层 ErrTaskNotToggleable；先加载授权再切，滑入终态的竞态
+// 窗口映射 409）。dry_run=true = 分析照跑、结果照存，不回帖不施加外部副作用。
+func setTaskDryRun(s *Service, ctx context.Context, req *argus.ControlPlaneSetDryRunRequest) (*argus.ControlPlaneSetDryRunResponse, int) {
+	if !controlPlaneAdmin(ctx) {
+		return nil, http.StatusForbidden
+	}
+	if req == nil || req.TaskID == "" {
+		return nil, http.StatusBadRequest
+	}
+	t, gerr := s.Store.GetTask(ctx, req.TaskID)
+	if gerr != nil {
+		if errors.Is(gerr, storage.ErrNotFound) {
+			return nil, http.StatusNotFound
+		}
+		return nil, http.StatusInternalServerError
+	}
+	// #60 切换前授权：按任务坐标走 AuthorizeTask（repo_admin 仅约束内可切）。
+	if !s.AuthorizeTask(ctx, t.Platform, t.Owner, t.Repo) {
+		controlPlaneDeny(s, ctx, "set_task_dry_run", req.TaskID)
+		return nil, http.StatusForbidden
+	}
+	if err := s.Store.SetTaskDryRun(ctx, req.TaskID, req.DryRun); err != nil {
+		if errors.Is(err, storage.ErrTaskNotToggleable) {
+			return nil, http.StatusConflict
+		}
+		return nil, http.StatusInternalServerError
+	}
+	s.log().Info("argus.controlplane.task_dry_run", "task", req.TaskID,
+		"dry_run", req.DryRun, "token_fp", TokenFPFromContext(ctx),
+		"reason", optionalString(req.Reason))
+	return &argus.ControlPlaneSetDryRunResponse{
+		TaskID: req.TaskID,
+		DryRun: req.DryRun,
+	}, http.StatusOK
+}

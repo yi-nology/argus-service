@@ -22,6 +22,9 @@ struct CreateTaskRequest {
     4: required string repo,
     5: required string number,
     6: optional map<string, string> artifacts,
+    // G6 评测模式：分析照跑、结果照存（findings/报告/指标不受影响），
+    // 不回帖、不施加任何外部副作用——「先看结论再决定要不要发」的安全形态。
+    7: optional bool dry_run,
 }
 
 struct CreateTaskResponse {
@@ -58,6 +61,8 @@ struct GetTaskResponse {
     19: optional i64 tokensUsed,
     20: optional i64 createdAt,
     21: optional i64 updatedAt,
+    // 22: 任务自由载荷（G12 人工复核者等运行期回填的元数据；创建面 artifacts 同源）。
+    22: optional map<string, string> artifacts,
 }
 
 struct ListTasksRequest {

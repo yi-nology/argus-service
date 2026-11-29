@@ -361,3 +361,11 @@ func _invitesMw() []app.HandlerFunc {
 func _invitehistoryMw() []app.HandlerFunc {
 	return authMw() // 🔒 v8.8.2 邀请历史（admin 角色在 service 内判定）
 }
+
+func _settaskdryrunMw() []app.HandlerFunc {
+	return authMw() // 🔒 G6 控制面：评测模式置/清（admin）
+}
+
+func _listauditsMw() []app.HandlerFunc {
+	return authMw() // 🔒 G11 控制面：审计查询（admin）
+}

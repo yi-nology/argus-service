@@ -169,10 +169,8 @@ func fixPushConfirm(s *Service, ctx context.Context, req *argus.FixPushConfirmRe
 			TaskID: taskID, Status: fixPushStatusFailed, Message: err.Error(),
 		}, http.StatusOK
 	}
-	if s.Audit != nil {
-		s.Audit.Log("fixpush.confirm", "task_id", taskID, "status", status,
-			"token_fp", TokenFPFromContext(ctx))
-	}
+	s.audit(ctx, "fixpush.confirm", "task_id", taskID, "status", status,
+		"token_fp", TokenFPFromContext(ctx))
 	resp := &argus.FixPushConfirmResponse{
 		TaskID: taskID, Status: status, Message: message,
 	}

@@ -38,7 +38,7 @@ func TestCreateTaskDirectValidation(t *testing.T) {
 					return // nil-Store panic = 通过了校验到达落库层……对 want=false 是 BUG
 				}
 			}()
-			_, code := svc.CreateTaskDirect(context.Background(), tc.kind, "gitlab", tc.own, tc.repo, tc.num, tc.art)
+			_, code := svc.CreateTaskDirect(context.Background(), tc.kind, "gitlab", tc.own, tc.repo, tc.num, tc.art, false)
 			rejected := code == 400
 			if tc.want && rejected {
 				t.Fatalf("合法入参被误拒: %d", code)

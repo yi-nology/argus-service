@@ -44,8 +44,7 @@ var (
 	}, []string{"stage", "model", "tenant"})
 
 	// llmCachedTokens prompt 缓存命中 token（model）。前缀缓存命中率 = cached/prompt，
-	// 命中 token 计价折扣（省 token 盲区修复：此前 CachedTokens 被采集但零消费，
-	// 缓存命中率不可见、成本按全价入账高估）。
+	// 命中 token 计价折扣（缓存命中率此前不可见、成本按全价入账高估）。
 	llmCachedTokens = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "argus_llm_cached_tokens_total", Help: "LLM prompt 缓存命中 token（前缀缓存命中率=cached/prompt）",
 	}, []string{"model", "tenant"})
@@ -295,7 +294,7 @@ var (
 func Init() {
 	metrics.Init("argus")
 	metrics.Registry.MustRegister(
-		tasksTotal, stageDuration, pluginDuration, pluginFailures, llmTokens, findingsTotal,
+		tasksTotal, stageDuration, pluginDuration, pluginFailures, llmTokens, llmCostUSD, findingsTotal,
 		llmCachedTokens, llmPromptTokens,
 		findingsByRepo, taskDurationByRepo,
 		tasksPending, tasksRunning, notifyFailures, reflectDropped, reflectDegraded, layerExec,
@@ -327,8 +326,11 @@ func Init() {
 	plugin.HookPluginFailure = func(tenant, name string) {
 		pluginFailures.WithLabelValues(name, tenant).Inc()
 	}
-	plugin.HookLLMTokens = func(tenant, stage, model string, n int) {
-		llmTokens.WithLabelValues(stage, model, tenant).Add(float64(n))
+	plugin.HookLLMTokens = func(tenant, stage, model string, prompt, completion int) {
+		llmTokens.WithLabelValues(stage, model, tenant).Add(float64(prompt + completion))
+		p, c := CostRates()
+		llmCostUSD.WithLabelValues(model, tenant).Add(
+			float64(prompt)/1000*p + float64(completion)/1000*c)
 	}
 	plugin.HookLLMCache = func(tenant, model string, cached, prompt int) {
 		llmCachedTokens.WithLabelValues(model, tenant).Add(float64(cached))

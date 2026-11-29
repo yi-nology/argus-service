@@ -126,12 +126,10 @@ func reviewLearning(s *Service, ctx context.Context, req LearningReviewRequest) 
 		s.log().Error("argus.learnings.review_write_failed", "error", err.Error())
 		return nil, http.StatusInternalServerError
 	}
-	if s.Audit != nil {
-		s.Audit.Log(auditLearningReview, "key", key,
-			"repo", platform+":"+owner+"/"+repo, "plugin", plugin,
-			"state", state, "affected", affected, "actor", actor,
-			"token_fp", TokenFPFromContext(ctx))
-	}
+	s.audit(ctx, auditLearningReview, "key", key,
+		"repo", platform+":"+owner+"/"+repo, "plugin", plugin,
+		"state", state, "affected", affected, "actor", actor,
+		"token_fp", TokenFPFromContext(ctx))
 	fresh, err := s.Store.GetLearning(ctx, platform, owner, repo, plugin, key)
 	if err != nil || fresh == nil {
 		// 写回已落库，重读失败只降级返回最小确认（不把成功报成失败）。

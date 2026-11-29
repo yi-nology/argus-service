@@ -29,6 +29,6 @@ func (s *Service) RevokeShare(ctx context.Context, req *argus.ControlPlaneRevoke
 		s.log().Error("argus.share.revoke_failed", "subject", subject, "error", err.Error())
 		return nil, http.StatusInternalServerError
 	}
-	s.Audit.Log("share.revoked", "subject", subject)
+	s.audit(ctx, "share.revoked", "subject", subject)
 	return &argus.ControlPlaneRevokeShareResponse{Revoked: true}, http.StatusOK
 }

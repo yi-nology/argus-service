@@ -38,3 +38,13 @@ func (s *Service) ReleaseLease(ctx context.Context, req *argus.ControlPlaneRelea
 func (s *Service) CancelTask(ctx context.Context, req *argus.ControlPlaneCancelTaskRequest) (*argus.ControlPlaneCancelTaskResponse, int) {
 	return cancelTask(s, ctx, req)
 }
+
+// SetTaskDryRun 置/清任务评测模式（POST /controlplane/tasks/dry-run，G6）。
+func (s *Service) SetTaskDryRun(ctx context.Context, req *argus.ControlPlaneSetDryRunRequest) (*argus.ControlPlaneSetDryRunResponse, int) {
+	return setTaskDryRun(s, ctx, req)
+}
+
+// ListAudits 控制面审计查询（GET /audit，G11）：按动作/时间过滤回看持久化审计行。
+func (s *Service) ListAudits(ctx context.Context, req *argus.ListAuditsRequest) (*argus.ListAuditsResponse, int) {
+	return listAudits(s, ctx, req)
+}

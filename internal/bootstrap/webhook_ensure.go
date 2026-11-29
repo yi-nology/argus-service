@@ -4,11 +4,13 @@ import (
 	"context"
 	"github.com/yi-nology/argus/internal/argusctx"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oekit/logx"
 	"github.com/yi-nology/go-git-platform/provider"
 	"github.com/yi-nology/go-git-platform/runtime"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/obs"
@@ -28,8 +30,8 @@ import (
 // 失败仅告警不阻塞启动：webhook 是主任务源，poller 兜底仍在。整体异步（GoSafe +
 // 60s 上界），不延迟就绪。
 
-// ensureOverallTimeout 确保通道整体上界（逐仓串行：List+Ensure+Update 至多三次
-// API 往返；仓库多时整体封顶防拖慢启动外围）。
+// ensureOverallTimeout 确保通道整体上界（并发上界见 ensureConcurrencyLimit：
+// List+Ensure+Update 至多三次 API 往返/仓；仓库多时整体封顶防拖慢启动外围）。
 const ensureOverallTimeout = 60 * time.Second
 
 // ensurePerRepoTimeout 单仓上界。
@@ -93,110 +95,140 @@ const (
 	ensureOutcomeFailed = "failed"
 )
 
+// ensureWebhooksTenant 逐仓幂等确保（并发上界 ensureConcurrencyLimit）。
+// targets 复用 poller 的仓库清单（既有任务源事实标准）；无 token/secret/事件
+// 词表的组合跳过并告警。单仓失败不中断整轮（与串行语义一致：只计数）。
 func ensureWebhooksTenant(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, targets []poller.Target, resolve tenantProfileResolve) ensureSummary {
 	ctx, cancel := context.WithTimeout(ctx, ensureOverallTimeout)
 	defer cancel()
-	var sum ensureSummary
+	var (
+		mu  sync.Mutex
+		sum ensureSummary
+	)
+	// 并发上界：装配面提速（远端 ensure 往返百毫秒级）。占槽等待期间若预算
+	// 耗尽，在飞仓的 per-repo ctx 随之取消并快速放槽，循环在下一迭代的
+	// ctx.Err 检查处退出。
+	var g errgroup.Group
+	g.SetLimit(ensureConcurrencyLimit)
 	for _, t := range targets {
 		if ctx.Err() != nil {
 			log.Warn("argus.webhook_ensure.budget_exhausted", "hint", "整体上界耗尽，剩余仓库跳过；poller 兜底不受影响")
 			break
 		}
-		p, err := sdk.Provider(t.Platform)
-		if err != nil {
-			log.Warn("argus.webhook_ensure.platform_unavailable", "platform", t.Platform, "error", err.Error())
-			obs.IncrWebhookEnsure(ctx, ensureOutcomeFailed)
-			sum.failed++
-			continue
-		}
-		pc := cfg.Platforms[t.Platform]
-		if pc.Token == "" {
-			log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
-				"repo", t.Owner+"/"+t.Repo, "reason", "平台未配 token")
-			obs.IncrWebhookEnsure(ctx, "skipped")
-			continue
-		}
-		if pc.Secret == "" {
-			log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
-				"repo", t.Owner+"/"+t.Repo,
-				"reason", "平台未配 SECRET：入站签名校验 fail-closed，建了也会被本服务全拒")
-			obs.IncrWebhookEnsure(ctx, "skipped")
-			continue
-		}
-		events := eventsFor(pc, t.Platform)
-		if len(events) == 0 {
-			log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
-				"repo", t.Owner+"/"+t.Repo,
-				"reason", "无平台默认事件词表且未配 ARGUS_"+strings.ToUpper(t.Platform)+"_WEBHOOK_EVENTS")
-			obs.IncrWebhookEnsure(ctx, "skipped")
-			continue
-		}
-		// #82：租户 webhook 目的地/密钥按归属解析——profile 配了
-		// webhook_base_url/platforms[platform].secret 的租户用自己的回调基址
-		// 与签名密钥（多租户不再互写覆盖同一组平台钩子）。
-		secret, urlBase := pc.Secret, cfg.PublicURL
-		if resolve != nil {
-			if prof, _, mapped := resolve(t.Platform, t.Owner, t.Repo); mapped {
-				if tpc, ok := prof.Platforms[t.Platform]; ok && tpc.Secret != "" {
-					secret = tpc.Secret
-				}
-				if prof.WebhookBaseURL != "" {
-					urlBase = prof.WebhookBaseURL
-				}
-			}
-		}
-		repoCtx, repoCancel := context.WithTimeout(ctx, ensurePerRepoTimeout)
-		action, _, err := runtime.EnsureWebhook(repoCtx, p, provider.CreateWebhookOptions{
-			Owner: t.Owner, Repo: t.Repo,
-			URL:    urlBase + "/webhook/" + t.Platform,
-			Secret: secret,
-			Events: events,
-			// secret 轮换收敛（gp#34 → v0.114.0 EnsureSecretAlwaysUpdate）：平台侧
-			// secret write-only 不可比对，unchanged 时可能携旧 secret——匹配即重写，
-			// 一次 ensure 往返内完成轮换收敛（v5.4.1 时代的手工 UpdateWebhook
-			// workaround 已收编进上游，此处删除后置补写段）。
-			EnsureSecretMode: provider.EnsureSecretAlwaysUpdate,
+		g.Go(func() error {
+			ensureOneTarget(ctx, sdk, cfg, log, t, resolve, &mu, &sum)
+			return nil
 		})
-		if err != nil {
-			// v0.137 红利：Ensure 409=OutcomeConflict（唯一 outcome+err 分支），
-			// 并发修改非故障——单独计数，不与 failed 混（IsConflict 判别上游哨兵）。
-			if provider.IsConflict(err) {
-				log.Warn("argus.webhook_ensure.conflict", "platform", t.Platform,
-					"repo", t.Owner+"/"+t.Repo, "error", err.Error(),
-					"hint", "并发修改（409），下次 ensure/poller 兜底收敛")
-				obs.IncrWebhookEnsure(ctx, "conflict")
-				sum.conflict++
-				repoCancel()
-				continue
-			}
-			hint := "poller 兜底不受影响"
-			if argusctx.IsRepoGone(err) {
-				hint = "仓库已删除/改名/无权（404）——poller 兜底不受影响；" +
-					"请从 ARGUS_POLL_REPOS 移除对应条目以消警"
-			}
-			log.Warn("argus.webhook_ensure.failed", "platform", t.Platform,
-				"repo", t.Owner+"/"+t.Repo, "error", err.Error(), "hint", hint)
-			obs.IncrWebhookEnsure(ctx, ensureOutcomeFailed)
-			sum.failed++
-			repoCancel()
-			continue
-		}
-		switch action {
-		case runtime.EnsureCreated:
-			sum.created++
-			obs.IncrWebhookEnsure(ctx, "created")
-		case runtime.EnsureUpdated:
-			sum.updated++
-			obs.IncrWebhookEnsure(ctx, "updated")
-		default:
-			sum.unchanged++
-			obs.IncrWebhookEnsure(ctx, "unchanged")
-		}
-		repoCancel()
 	}
+	_ = g.Wait()
 	log.Info("argus.webhook_ensure.done", "created", sum.created, "updated", sum.updated,
 		"unchanged", sum.unchanged, "conflict", sum.conflict, ensureOutcomeFailed, sum.failed)
 	return sum
+}
+
+// ensureConcurrencyLimit 同时在飞的 ensure 数（远端 API 友好；装配提速为主）。
+const ensureConcurrencyLimit = 4
+
+// ensureOneTarget 单仓 ensure：跳过分支只留日志/指标；成功按 outcome 累加
+// sum（并发安全：mu 由编排层传入）。
+func ensureOneTarget(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, t poller.Target, resolve tenantProfileResolve, mu *sync.Mutex, sum *ensureSummary) {
+	p, err := sdk.Provider(t.Platform)
+	if err != nil {
+		log.Warn("argus.webhook_ensure.platform_unavailable", "platform", t.Platform, "error", err.Error())
+		obs.IncrWebhookEnsure(ctx, ensureOutcomeFailed)
+		mu.Lock()
+		sum.failed++
+		mu.Unlock()
+		return
+	}
+	pc := cfg.Platforms[t.Platform]
+	if pc.Token == "" {
+		log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
+			"repo", t.Owner+"/"+t.Repo, "reason", "平台未配 token")
+		obs.IncrWebhookEnsure(ctx, "skipped")
+		return
+	}
+	if pc.Secret == "" {
+		log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
+			"repo", t.Owner+"/"+t.Repo,
+			"reason", "平台未配 SECRET：入站签名校验 fail-closed，建了也会被本服务全拒")
+		obs.IncrWebhookEnsure(ctx, "skipped")
+		return
+	}
+	events := eventsFor(pc, t.Platform)
+	if len(events) == 0 {
+		log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
+			"repo", t.Owner+"/"+t.Repo,
+			"reason", "无平台默认事件词表且未配 ARGUS_"+strings.ToUpper(t.Platform)+"_WEBHOOK_EVENTS")
+		obs.IncrWebhookEnsure(ctx, "skipped")
+		return
+	}
+	// #82：租户 webhook 目的地/密钥按归属解析——profile 配了
+	// webhook_base_url/platforms[platform].secret 的租户用自己的回调基址
+	// 与签名密钥（多租户不再互写覆盖同一组平台钩子）。
+	secret, urlBase := pc.Secret, cfg.PublicURL
+	if resolve != nil {
+		if prof, _, mapped := resolve(t.Platform, t.Owner, t.Repo); mapped {
+			if tpc, ok := prof.Platforms[t.Platform]; ok && tpc.Secret != "" {
+				secret = tpc.Secret
+			}
+			if prof.WebhookBaseURL != "" {
+				urlBase = prof.WebhookBaseURL
+			}
+		}
+	}
+	repoCtx, repoCancel := context.WithTimeout(ctx, ensurePerRepoTimeout)
+	defer repoCancel()
+	action, _, err := runtime.EnsureWebhook(repoCtx, p, provider.CreateWebhookOptions{
+		Owner: t.Owner, Repo: t.Repo,
+		URL:    urlBase + "/webhook/" + t.Platform,
+		Secret: secret,
+		Events: events,
+		// secret 轮换收敛（gp#34 → v0.114.0 EnsureSecretAlwaysUpdate）：平台侧
+		// secret write-only 不可比对，unchanged 时可能携旧 secret——匹配即重写，
+		// 一次 ensure 往返内完成轮换收敛（v5.4.1 时代的手工 UpdateWebhook
+		// workaround 已收编进上游，此处删除后置补写段）。
+		EnsureSecretMode: provider.EnsureSecretAlwaysUpdate,
+	})
+	if err != nil {
+		// v0.137 红利：Ensure 409=OutcomeConflict（唯一 outcome+err 分支），
+		// 并发修改非故障——单独计数，不与 failed 混（IsConflict 判别上游哨兵）。
+		if provider.IsConflict(err) {
+			log.Warn("argus.webhook_ensure.conflict", "platform", t.Platform,
+				"repo", t.Owner+"/"+t.Repo, "error", err.Error(),
+				"hint", "并发修改（409），下次 ensure/poller 兜底收敛")
+			obs.IncrWebhookEnsure(ctx, "conflict")
+			mu.Lock()
+			sum.conflict++
+			mu.Unlock()
+			return
+		}
+		hint := "poller 兜底不受影响"
+		if argusctx.IsRepoGone(err) {
+			hint = "仓库已删除/改名/无权（404）——poller 兜底不受影响；" +
+				"请从 ARGUS_POLL_REPOS 移除对应条目以消警"
+		}
+		log.Warn("argus.webhook_ensure.failed", "platform", t.Platform,
+			"repo", t.Owner+"/"+t.Repo, "error", err.Error(), "hint", hint)
+		obs.IncrWebhookEnsure(ctx, ensureOutcomeFailed)
+		mu.Lock()
+		sum.failed++
+		mu.Unlock()
+		return
+	}
+	mu.Lock()
+	switch action {
+	case runtime.EnsureCreated:
+		sum.created++
+		obs.IncrWebhookEnsure(ctx, "created")
+	case runtime.EnsureUpdated:
+		sum.updated++
+		obs.IncrWebhookEnsure(ctx, "updated")
+	default:
+		sum.unchanged++
+		obs.IncrWebhookEnsure(ctx, "unchanged")
+	}
+	mu.Unlock()
 }
 
 // webhookSDK ensure 通道消费的 SDK 面（*argusctx.SDKCtx 满足；收窄接口便于测试打桩）。

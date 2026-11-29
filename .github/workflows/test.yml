@@ -46,6 +46,20 @@ jobs:
             exit 1;
           }
 
+  openapi-drift:
+    name: OpenAPI drift (docs/api/openapi.yaml in sync)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # scripts/openapi-gen 纯标准库（thrift 子集解析），无需 hz。
+      - name: Regenerate & assert no drift
+        run: scripts/check-openapi-drift.sh
+
   lint:
     name: Lint (vet + staticcheck + gofmt)
     runs-on: ubuntu-latest

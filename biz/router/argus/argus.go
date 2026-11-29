@@ -21,6 +21,7 @@ func Register(r *server.Hertz) {
 	root.POST("/ask", append(_askreviewMw(), argus.AskReview)...)
 	_ask := root.Group("/ask", _askMw()...)
 	_ask.GET("/review", append(_asklatestMw(), argus.AskLatest)...)
+	root.GET("/audit", append(_listauditsMw(), argus.ListAudits)...)
 	root.GET("/console", append(_qualityconsoleMw(), argus.QualityConsole)...)
 	_console := root.Group("/console", _consoleMw()...)
 	_console.GET("/options", append(_consoleoptionsMw(), argus.ConsoleOptions)...)
@@ -76,6 +77,7 @@ func Register(r *server.Hertz) {
 		{
 			_tasks1 := _controlplane.Group("/tasks", _tasks1Mw()...)
 			_tasks1.POST("/cancel", append(_canceltaskMw(), argus.CancelTask)...)
+			_tasks1.POST("/dry-run", append(_settaskdryrunMw(), argus.SetTaskDryRun)...)
 		}
 	}
 	{

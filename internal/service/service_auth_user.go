@@ -63,7 +63,7 @@ func authLogin(s *Service, ctx context.Context, req *argus.AuthLoginRequest) (*a
 		return nil, http.StatusInternalServerError
 	}
 	if s.Audit != nil {
-		s.Audit.Log("auth.login", "username", u.Username, "role", u.Role)
+		s.audit(ctx, "auth.login", "username", u.Username, "role", u.Role)
 	}
 	return &argus.AuthLoginResponse{
 		Token: token, Username: u.Username, Role: u.Role,
@@ -201,7 +201,7 @@ func authInvite(s *Service, ctx context.Context, req *argus.AuthInviteRequest) (
 		return nil, http.StatusBadRequest
 	}
 	if s.Audit != nil {
-		s.Audit.Log("auth.invite_created", "invite_id", inv.ID, "role", role, "by", createdBy)
+		s.audit(ctx, "auth.invite_created", "invite_id", inv.ID, "role", role, "by", createdBy)
 	}
 	return &argus.AuthInviteResponse{
 		InviteID: inv.ID, Token: token, Role: role, ExpiresAt: inv.ExpiresAt.Unix(),
@@ -217,7 +217,7 @@ func authAcceptInvite(s *Service, ctx context.Context, req *argus.AuthAcceptInvi
 		return nil, http.StatusUnauthorized
 	}
 	if s.Audit != nil {
-		s.Audit.Log("auth.invite_accepted", "username", u.Username, "role", u.Role)
+		s.audit(ctx, "auth.invite_accepted", "username", u.Username, "role", u.Role)
 	}
 	return &argus.AuthAcceptInviteResponse{
 		Username: u.Username, Role: u.Role, Created: true,

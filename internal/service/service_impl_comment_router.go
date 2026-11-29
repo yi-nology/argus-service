@@ -143,7 +143,7 @@ func rerunReviewReply(s *Service, ctx context.Context, platform, owner, repo, pr
 		artifacts[plugin.ArtifactReportTemplate] = templateKey
 	}
 	resp, status := s.CreateTaskDirect(ctx, domain.TaskKindRequirementCompliance,
-		platform, owner, repo, prNum, artifacts)
+		platform, owner, repo, prNum, artifacts, false)
 	if status != http.StatusOK || resp == nil {
 		return "", fmt.Errorf("建审查任务失败（HTTP %d）", status)
 	}

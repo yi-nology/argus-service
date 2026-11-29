@@ -111,7 +111,7 @@ func decideFixApproval(s *Service, ctx context.Context, req *argus.FixApprovalDe
 		msg = strPtr("票非 pending，幂等拒绝（当前状态=" + t.Status + "）")
 	}
 	if s.Audit != nil {
-		s.Audit.Log("fixapproval.decide", "id", id, "decision", decision,
+		s.audit(ctx, "fixapproval.decide", "id", id, "decision", decision,
 			"changed", changed, "token_fp", TokenFPFromContext(ctx),
 			"repo", t.Platform+":"+t.Owner+"/"+t.Repo)
 	}

@@ -779,6 +779,57 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /controlplane/tasks/dry-run:
+    post:
+      summary: "TaskDryRunService.SetTaskDryRun"
+      operationId: "TaskDryRunService_SetTaskDryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ControlPlaneSetDryRunRequest"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ControlPlaneSetDryRunResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /audit:
+    get:
+      summary: "AuditService.ListAudits"
+      operationId: "AuditService_ListAudits"
+      parameters:
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListAuditsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /merges/eligibility:
     get:
       summary: "MergeService.MergeEligibility"
@@ -1751,6 +1802,17 @@ components:
       type: object
     AskReviewResponse:
       type: object
+    ControlPlaneAuditEntry:
+      type: object
+    ListAuditsRequest:
+      type: object
+    ListAuditsResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/ControlPlaneAuditEntry"
     AuthLoginRequest:
       type: object
     AuthLoginResponse:
@@ -1876,6 +1938,10 @@ components:
     ControlPlaneCancelTaskRequest:
       type: object
     ControlPlaneCancelTaskResponse:
+      type: object
+    ControlPlaneSetDryRunRequest:
+      type: object
+    ControlPlaneSetDryRunResponse:
       type: object
     ControlPlaneRevokeShareRequest:
       type: object
@@ -2107,6 +2173,8 @@ components:
           type: object
           additionalProperties:
             type: string
+        dry_run:
+          type: boolean
     CreateTaskResponse:
       type: object
       required: [taskId, status]
@@ -2168,6 +2236,10 @@ components:
         updatedAt:
           type: integer
           format: int64
+        artifacts:
+          type: object
+          additionalProperties:
+            type: string
     ListTasksRequest:
       type: object
       properties:

@@ -174,7 +174,7 @@ func TestInitHooksRecordMetrics(t *testing.T) {
 	}
 
 	if got := deltaCounter(t, llmTokens.WithLabelValues("hook-stage", "hook-model", "hooktenant"), func() {
-		plugin.HookLLMTokens("hooktenant", "hook-stage", "hook-model", 123)
+		plugin.HookLLMTokens("hooktenant", "hook-stage", "hook-model", 80, 43)
 	}); got != 123 {
 		t.Errorf("HookLLMTokens delta = %v, want 123", got)
 	}

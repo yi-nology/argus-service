@@ -26,6 +26,7 @@ include "findings.thrift"
 include "repo_settings.thrift"
 include "webhook.thrift"
 include "controlplane.thrift"
+include "audit.thrift"
 include "merge.thrift"
 include "fix_approval.thrift"
 include "fix_push.thrift"
@@ -141,6 +142,25 @@ service ControlPlaneService {
     controlplane.ControlPlaneCancelTaskResponse CancelTask(
         1: controlplane.ControlPlaneCancelTaskRequest request)
         (api.post="/controlplane/tasks/cancel")
+}
+
+// —— G6 评测模式控制面（dry-run 置/清；admin-only）——
+// 独立 service 块：hz update 对既有 service 新方法不补路由（上方注释实锤），
+// 新 service 块全量生成（MergeService/ShareService 先例）。
+service TaskDryRunService {
+    // 置/清任务评测模式：pending/running 可切、终态拒绝（storage 语义）。
+    // dry_run=true = 分析照跑、结果照存，不回帖不施加外部副作用。
+    controlplane.ControlPlaneSetDryRunResponse SetTaskDryRun(
+        1: controlplane.ControlPlaneSetDryRunRequest request)
+        (api.post="/controlplane/tasks/dry-run")
+}
+
+// —— G11 控制面审计查询面（admin-only，只读）——
+// 独立 service 块（hz 对既有 service 新方法不补路由，新 service 块全量生成）。
+service AuditService {
+    // 按动作/时间过滤回看持久化审计行（created_at 倒序；limit 缺省 50 上限 200）。
+    audit.ListAuditsResponse ListAudits(1: audit.ListAuditsRequest request)
+        (api.get="/audit")
 }
 
 // —— 受控合并（T2 合并资格门；admin-only，preview→confirm 两阶段）——
