@@ -92,6 +92,7 @@ func buildReport(r *Runner, task *storage.Task, pr *plugin.PRContext, out *plugi
 		TaskID:  task.ID,
 		HeadSHA: pr.HeadSHA,
 		Version: r.Version,
+		Kind:    task.Kind,
 		Meta:    r.Cfg.ReportMeta,
 		Plugins: out.PluginsRun,
 		Elapsed: out.Elapsed,
