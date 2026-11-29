@@ -17,6 +17,9 @@ import (
 	"github.com/oekit/pkg/errors"
 )
 
+// errWallClock 墙钟预算到点的内部标记（经 context.Cause 传递）。
+var errWallClock = errors.New("osbsandbox: 作业超出墙钟预算")
+
 // osbCommandBody execd 命令请求体。argv 与 command 二选一——本实现只用 argv
 // （与 backend.Job.Args 的 exec 形态对齐，不经 shell）。
 type osbCommandBody struct {

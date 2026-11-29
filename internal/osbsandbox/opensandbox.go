@@ -75,13 +75,6 @@ var osbKeepAliveEntrypoint = []string{"tail", "-f", "/dev/null"}
 // 修复对象是 OpenSandbox 服务侧（服务不可达 / 参数被拒 / 配额不足）。
 var ErrOpenSandboxCall = errors.New("osbsandbox: opensandbox 调用失败")
 
-// ErrMountDenied 挂载被 MountPolicy 拒绝（来源不在白名单 / 读写档未放开 /
-// 形态不合法）。属于「作业声明违反安全策略」：创建阶段响亮拒绝，不降级执行。
-var ErrMountDenied = errors.New("osbsandbox: 挂载被安全策略拒绝")
-
-// errWallClock 墙钟预算到点的内部标记（经 context.Cause 传递）。
-var errWallClock = errors.New("osbsandbox: 作业超出墙钟预算")
-
 // OpenSandbox OpenSandbox 后端参考实现。
 //
 // 自报与兑现（判据按此判，实现按此兑现，缺一即登记门禁意义的说谎）：

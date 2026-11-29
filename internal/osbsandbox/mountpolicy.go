@@ -10,8 +10,14 @@ import (
 	"path"
 	"strings"
 
+	"github.com/oekit/pkg/errors"
+
 	"github.com/yi-nology/goagent-kernel/backend"
 )
+
+// ErrMountDenied 挂载被 MountPolicy 拒绝（来源不在白名单 / 读写档未放开 /
+// 形态不合法）。属于「作业声明违反安全策略」：创建阶段响亮拒绝，不降级执行。
+var ErrMountDenied = errors.New("osbsandbox: 挂载被安全策略拒绝")
 
 // MountPolicy 挂载白名单（issue #187）。
 //
