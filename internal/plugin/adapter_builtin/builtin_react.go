@@ -2,6 +2,7 @@ package adapter_builtin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -81,6 +82,13 @@ func (r *Reviewer) Invoke(ctx context.Context, task plugin.Task) (plugin.Result,
 // 任务预算（v3.36.0，旁路消耗会计入 Remaining）；预算耗尽可能在下一步 Generate
 // 侧短路，ReAct 循环本身不中途打断。
 func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Result, error) {
+	// 无 LLM（OPENAI_* 空）：占位桩 RawModel 为 nil——NewEinoChat(nil) 进
+	// RunReAct 必 nil panic（dispatcher 兜住但 ERROR 噪声；实测 correctness/
+	// security duration_ms=0 瞬炸）。返回明确错误走 Invoke 既有降级链：
+	// 单轮 GenerateJSON 同样撞占位桩错误 → 插件干净失败「LLM 未配置」。
+	if r.reviewerReactModel() == nil {
+		return plugin.Result{}, errors.New("LLM 未配置（OPENAI_*），ReAct 不可用")
+	}
 	tools, strategy, err := r.toolsHook(ctx, task, task.Budget)
 	if err != nil {
 		return plugin.Result{}, fmt.Errorf("工具表构造失败: %w", err)
