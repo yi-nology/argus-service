@@ -459,3 +459,59 @@ CREATE TABLE IF NOT EXISTS `sessions` (
     INDEX `idx_sessions_user` (`user_id`),
     INDEX `idx_sessions_expires` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 追平业界新增面（报告 §3.3 G4 / §4 D4）：出站订阅、出站投递账本、入站载荷留痕。
+CREATE TABLE IF NOT EXISTS `webhook_subscriptions` (
+    `tenant_id`   VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`          VARCHAR(40)  NOT NULL,
+    `name`        VARCHAR(128) DEFAULT NULL,
+    `url`         VARCHAR(512) NOT NULL,
+    `secret`      VARCHAR(128) DEFAULT NULL,
+    `event_types` VARCHAR(255) NOT NULL DEFAULT '*',
+    `status`      VARCHAR(16)  NOT NULL DEFAULT 'active',
+    `created_by`  VARCHAR(64)  DEFAULT NULL,
+    `created_at`  DATETIME(3)  DEFAULT NULL,
+    `updated_at`  DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    INDEX `idx_webhook_subs_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `webhook_out_deliveries` (
+    `tenant_id`       VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`              VARCHAR(40)  NOT NULL,
+    `subscription_id` VARCHAR(40)  DEFAULT NULL,
+    `event_key`       VARCHAR(128) NOT NULL,
+    `event_type`      VARCHAR(48)  DEFAULT NULL,
+    `payload`         TEXT         DEFAULT NULL,
+    `status`          VARCHAR(16)  NOT NULL DEFAULT 'pending',
+    `attempts`        INT          NOT NULL DEFAULT 0,
+    `next_at`         DATETIME(3)  DEFAULT NULL,
+    `last_error`      VARCHAR(512) DEFAULT NULL,
+    `created_at`      DATETIME(3)  DEFAULT NULL,
+    `updated_at`      DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE INDEX `idx_out_delivery` (`event_key`),
+    INDEX `idx_webhook_out_sub` (`subscription_id`),
+    INDEX `idx_webhook_out_next` (`next_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `webhook_inbound_payloads` (
+    `tenant_id`    VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`           VARCHAR(40)  NOT NULL,
+    `platform`     VARCHAR(16)  DEFAULT NULL,
+    `event_id`     VARCHAR(128) DEFAULT NULL,
+    `event_type`   VARCHAR(48)  DEFAULT NULL,
+    `payload`      TEXT         DEFAULT NULL,
+    `signature_ok` TINYINT(1)   NOT NULL DEFAULT 0,
+    `task_id`      VARCHAR(40)  DEFAULT NULL,
+    `outcome`      VARCHAR(32)  DEFAULT NULL,
+    `reason`       VARCHAR(255) DEFAULT NULL,
+    `replay_of`    VARCHAR(40)  DEFAULT NULL,
+    `received_at`  DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    INDEX `idx_webhook_in_tenant` (`tenant_id`),
+    INDEX `idx_webhook_in_platform` (`platform`),
+    INDEX `idx_webhook_in_event` (`event_id`),
+    INDEX `idx_webhook_in_task` (`task_id`),
+    INDEX `idx_webhook_in_recv` (`received_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

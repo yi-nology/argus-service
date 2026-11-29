@@ -103,6 +103,9 @@ func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, pl
 		obs.IncrWebhookRejected(ctx, "no_secret")
 		s.log().Warn("argus.webhook.rejected_no_secret", "platform", platform,
 			"hint", "ARGUS_"+strings.ToUpper(platform)+"_SECRET 未配置，webhook 拒绝服务（fail-closed）")
+		// 入站留痕（D4）：拒绝路径同样留痕——「为什么没建任务」要能查。
+		s.recordInbound(ctx, platform, "", "", string(c.Request.Body()), false,
+			"", "rejected", "no_secret", "")
 		return ctxOut, nil, "", whResp(whError, "平台 webhook secret 未配置，拒绝服务（配置 "+"ARGUS_"+strings.ToUpper(platform)+"_SECRET 后恢复）"), http.StatusServiceUnavailable, false
 	}
 
@@ -160,11 +163,17 @@ func webhookAdmission(s *Service, ctx context.Context, c *app.RequestContext, pl
 			// platform，无法区分「某仓 secret 漂移」与「扫描器打端点」。
 			s.log().Warn("argus.webhook.signature_rejected", "platform", platform,
 				"delivery", delivery, "remote", c.RemoteAddr().String())
+			// 入站留痕（D4）：签名被拒的载荷正是最需要排查的场景，照记。
+			s.recordInbound(ctx, platform, delivery, string(c.GetHeader("X-Gitea-Event")),
+				string(rawBody), false, "", "rejected", "signature", "")
 			return ctxOut, nil, delivery, whResp(whError, "签名校验失败"), http.StatusUnauthorized, false
 		}
 		obs.IncrWebhookRejected(ctx, "parse")
 		return ctxOut, nil, delivery, whResp(whError, "事件解析失败: "+err.Error()), http.StatusBadRequest, false
 	}
+
+	// 入站留痕（D4）：签名通过、事件解析成功，载荷落库供后续重放/排查。
+	s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody), true, "", "accepted", "", "")
 
 	// 仓库坐标闸（#82，顺序在幂等预查之前——未登记坐标连去重回执都不给）：
 	// ① 全局白名单：ARGUS_REPO_ALLOWLIST 非空时，清单外坐标一律 skipped

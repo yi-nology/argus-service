@@ -38,6 +38,9 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	// 租户注入（#84/#88）：任务执行全程（记忆索引/知识检索/副作用/计费）按
 	// 任务归属租户走存储谓词与命名空间——ctx 是唯一的贯穿载体。
 	ctx = tenant.NewContext(ctx, task.TenantID)
+	// 任务级 trace 根（D2）：HTTP 的 X-Trace-Id 是请求级，串不起跨重试的整次
+	// 审查。首次执行时铸一次并落库，此后复用——失败重试仍能并回同一条主线。
+	ctx = ensureTaskTrace(ctx, r, task)
 	// 按仓旋钮单次加载（v3.187.0）：repo_settings 覆盖 → 全局默认，预算闸/
 	// 任务预算/diff 上限三处消费全程共用（runner_knobs.go）。
 	knobs := r.loadTaskKnobs(ctx, task)
@@ -212,6 +215,18 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 	// Git push，分钟级窗口）——不可逆评论发出前再收一次口。
 	if err := r.checkCancelled(ctx, task); err != nil {
 		return err
+	}
+
+	// 评测模式（G6）：分析照跑、结果照存（findings/报告/指标全不受影响），
+	// 但**不回帖、不施加任何外部副作用**——这是「先看结论再决定要不要发」
+	// 的安全形态，也是 eval harness 的 dry-run 面。与 replyThrottled 同款
+	// 走 finalizeAndAnnounce + 空 Result，任务终态照常 done。
+	if task.DryRun {
+		r.Log.Info("argus.runner.dry_run_skip_post", "task", task.ID,
+			"reason", "评测模式：只分析不回帖，无外部副作用")
+		r.Audit.Log("task.dry_run", "task", task.ID, "repo", task.Owner+"/"+task.Repo)
+		r.recordReplyOutcome(ctx, task, "dry_run", filterStats)
+		return r.finalizeAndAnnounce(ctx, task, pr, out, &poster.Result{}, rep, diff, start)
 	}
 
 	// 仓级回复频次门控（v8.4.0）：窗口内跳过整轮回帖——任务照常 done、

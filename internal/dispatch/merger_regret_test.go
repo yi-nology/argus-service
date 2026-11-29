@@ -20,6 +20,13 @@ type fakePrintStore struct {
 	prior      map[string]*domain.PrintState
 	suppressed map[string]bool
 	getErr     error
+	// stalenessCalls 记录增量重审对齐调用（G1），供测试断言。
+	stalenessCalls [][]string
+}
+
+func (f *fakePrintStore) MarkPrintsStale(_ context.Context, _, _, _, _, _ string, seen []string) error {
+	f.stalenessCalls = append(f.stalenessCalls, seen)
+	return nil
 }
 
 func (f *fakePrintStore) GetPrintState(_ context.Context, _, _, _, _, fp string) (*domain.PrintState, error) {

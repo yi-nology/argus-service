@@ -59,10 +59,17 @@ func TestBreaker(t *testing.T) {
 // fakeStore Merger 测试桩。
 type fakeStore struct {
 	prints map[string]string // fp → status
+	// stalenessCalls 记录增量重审对齐调用（G1），供测试断言。
+	stalenessCalls [][]string
 }
 
 func (f *fakeStore) GetPrintState(_ context.Context, _, _, _, _, _ string) (*domain.PrintState, error) {
 	return nil, nil
+}
+
+func (f *fakeStore) MarkPrintsStale(_ context.Context, _, _, _, _, _ string, seen []string) error {
+	f.stalenessCalls = append(f.stalenessCalls, seen)
+	return nil
 }
 
 func (f *fakeStore) UpsertPrint(_ context.Context, _, _, _, _, fp string, _ domain.Finding, _ string, _ time.Time) (bool, error) {

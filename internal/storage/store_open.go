@@ -143,7 +143,9 @@ func autoMigrateModels() []any {
 	return []any{&Task{}, &FindingPrint{}, &PrintAlias{}, &ReviewTarget{}, &LeaderLease{},
 		&QASession{}, &PatternSignal{}, &SchemaMigration{}, &CommentDelivery{}, &RepoSetting{},
 		&OutboxEvent{}, &UsageEvent{}, &BudgetReservation{}, &FPCaseBucket{},
-		&SideEffectReleaseAudit{}, &TenantRepo{}, &ShareRevocation{}, &MergeOp{}, &FixApprovalTicket{}, &User{}, &Invite{}, &Session{}}
+		&SideEffectReleaseAudit{}, &TenantRepo{}, &ShareRevocation{}, &MergeOp{}, &FixApprovalTicket{}, &User{}, &Invite{}, &Session{},
+		// 追平业界新增面（报告 §3.3 G4 / §4 D4）。
+		&WebhookSubscription{}, &WebhookOutDelivery{}, &WebhookInboundPayload{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

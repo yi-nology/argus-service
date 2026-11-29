@@ -120,6 +120,10 @@ func taskStages(s *Service, ctx context.Context, taskID string) (map[string]any,
 	return map[string]any{
 		"task_id": task.ID, "status": task.Status, "verdict": task.Verdict,
 		"stages": stages,
+		// 任务级 trace 根（D2）：跨重试稳定，排障时拿它串整次审查的全部日志。
+		"trace_id": task.TraceID,
+		// 评测模式（G6）：控制台要能区分「这是真回帖了」还是「只分析没发」。
+		"dry_run": task.DryRun,
 	}, true
 }
 

@@ -66,8 +66,15 @@ type Task struct {
 	FailReason string `gorm:"column:fail_reason;type:text"`
 	TokensUsed int    `gorm:"column:tokens_used"`
 	// SummaryCommentID 最近一次成功回帖的总结评论 ID（任务结束回填，供观测）。
-	SummaryCommentID int64  `gorm:"column:summary_comment_id"`
-	ArtifactsJSON    string `gorm:"column:artifacts_json;type:text"`
+	SummaryCommentID int64 `gorm:"column:summary_comment_id"`
+	// DryRun 评测模式（G6）：分析照跑、结果照存，但不回帖、不施加任何外部副作用
+	//（评论/推送/合并/贴标全跳过）。供质量评测与「先看结论再决定要不要发」使用。
+	DryRun bool `gorm:"column:dry_run;not null;default:false"`
+	// TraceID 任务级 trace 根（D2）：一个任务跨多次请求/worker 执行，HTTP 的
+	// X-Trace-Id 是请求级、串不起来；这里在任务开跑时生成一次，全程写进日志
+	// 字段与阶段 span，回答「这一次审查从头到尾经历了什么」。
+	TraceID       string `gorm:"column:trace_id;size:40;index"`
+	ArtifactsJSON string `gorm:"column:artifacts_json;type:text"`
 	// DeletedAt 软删除（#109a）：prune 第一阶置位（同时清 event_id 释放幂等
 	// 唯一键——软删行不占 idx_tasks_event_id，重投递可重建任务）；grace 窗口后
 	// 第二阶硬删。常规查询经 storage 谓词回调自动排除本列非空行
@@ -152,6 +159,23 @@ type FindingPrint struct {
 	Status   string `gorm:"column:status;size:16;not null;default:open"` // open | suppressed
 	// Plugin 产出该意见的插件名（f.By；多插件合并时取首个）。学习环 suppress 信号归属用。
 	Plugin string `gorm:"column:plugin;size:64"`
+
+	// AnchorSHA 增量重审（G1）：最近一次复现该意见的审查轮 head SHA。
+	// 与 Staleness 配合回答「这条意见是针对哪个提交报的」。
+	AnchorSHA string `gorm:"column:anchor_sha;size:64"`
+	// Staleness 增量重审（G1）：意见的新鲜度，与 Status（治理：是否还上报）正交。
+	//   open  = 最近一轮审查复现了它（新鲜）
+	//   stale = 历史报过、本轮未复现——可能已修复，也可能不在本轮 diff 范围内，
+	//           语义是「待人工确认」而非「已解决」（确定性判定，不猜修复与否）。
+	// 只跟踪 status=open 的行：suppressed 行已被 Merger 剔除、不会再进本轮清单，
+	// 跟它会让「每轮都标 stale」变成噪音。
+	Staleness string `gorm:"column:staleness;size:16;not null;default:open"`
+	// Resolution 建议采纳回流（G3）：该意见的处置归因。
+	//   ""         = 未处置
+	//   addressed  = 已修复（后续提交里复现消失且改到该文件 → 归因「采纳/修复」）
+	//   ignored    = 明确忽略（人工标记）
+	// 与 Status（治理）/Staleness（新鲜度）三者正交。
+	Resolution string `gorm:"column:resolution;size:16;not null;default:''"`
 
 	FirstTaskID string    `gorm:"column:first_task_id;size:40"`
 	LastTaskID  string    `gorm:"column:last_task_id;size:40"`

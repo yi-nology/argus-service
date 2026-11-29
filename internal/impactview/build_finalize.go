@@ -159,12 +159,7 @@ func finalize(s *Snapshot) {
 
 // containsNote Notes 精确子串判重（体积守卫循环内只记一次）。
 func containsNote(notes []string, sub string) bool {
-	for _, n := range notes {
-		if strings.Contains(n, sub) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, sub) })
 }
 
 // hasNode 节点存在性（小集合线性扫，够用）。

@@ -132,7 +132,17 @@ type PrintState struct {
 	// Comment 入库原文（任何展示标注之前）——模式记账键（PatternKey 由评语
 	// 派生）的权威来源；下游 regret 记账用它对齐 PatternPosted 的键。
 	Comment string
+	// Staleness 增量重审（G1）：open=本轮复现 / stale=本轮未复现。
+	Staleness string
 }
+
+// 意见新鲜度词表（G1 增量重审）。与 Status（治理：是否还上报）正交。
+const (
+	// PrintStaleOpen 本轮复现，新鲜。
+	PrintStaleOpen = "open"
+	// PrintStaleStale 历史报过、本轮未复现——待人工确认，不等于已修复。
+	PrintStaleStale = "stale"
+)
 
 // Fingerprint 意见指纹 v2（file + line + 规范化 comment 的 SHA256 前 16 位）。
 // v3.7.0 起行号入指纹：同文件两处不同位置的同模板意见不再共享跨轮统计

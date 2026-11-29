@@ -176,18 +176,18 @@ func (g *Guard) Run(ctx context.Context, req Request) (*acpx.RunResult, error) {
 	egressEnv, err := g.egress.Env(nil)
 	if err != nil {
 		g.log.Warn("argus.acpxsandbox.egress_denied", "mode", g.egress.Mode.String(), "error", err.Error())
-		return nil, fmt.Errorf("%w：出站策略拒绝（%s）: %v", ErrRefused, g.egress.Mode, err)
+		return nil, fmt.Errorf("%w：出站策略拒绝（%s）: %w", ErrRefused, g.egress.Mode, err)
 	}
 	if verr := g.egress.Verify(envToMap(egressEnv)); verr != nil {
 		g.log.Warn("argus.acpxsandbox.egress_not_delivered", "mode", g.egress.Mode.String(), "error", verr.Error())
-		return nil, fmt.Errorf("%w：出口 env 未兑现（%s）: %v", ErrRefused, g.egress.Mode, verr)
+		return nil, fmt.Errorf("%w：出口 env 未兑现（%s）: %w", ErrRefused, g.egress.Mode, verr)
 	}
 	env := execpolicy.SanitizeEnv(mergeEnv(req.Env, egressEnv))
 
 	// ③ preset + gatecheck：审批 × 档位 × 出口，任一层不通过即不执行。
 	dec, err := g.Check(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("%w：%v", ErrRefused, err)
+		return nil, fmt.Errorf("%w：%w", ErrRefused, err)
 	}
 	if dec.Outcome != gatecheck.OutcomeProceed || dec.Provider == nil {
 		g.log.Warn("argus.acpxsandbox.refused", "profile", string(g.profile),

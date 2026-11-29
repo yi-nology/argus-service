@@ -70,6 +70,8 @@ type PrintRepoSummary struct {
 	Total      int64 `json:"total"`
 	Open       int64 `json:"open"`
 	Suppressed int64 `json:"suppressed"`
+	// Stale 增量重审（G1）：status=open 且本轮未复现（待人工确认）的条数。
+	Stale int64 `json:"stale"`
 	// BySeverity 严重度分布（键=critical|high|medium|low，空/未知归 other）。
 	BySeverity map[string]int64 `json:"by_severity,omitempty"`
 	// TopFiles 噪声最高的文件（按出现次数降序，最多 10 条）。
