@@ -177,11 +177,35 @@ modules:
     requires: []
     owner: argus
     managed: true
-  - id: obs
-    roots: [internal/obs]
-    requires: [ext:github.com/oekit/metrics, ext:github.com/prometheus/client_golang, ext:github.com/prometheus/client_model, plugin, storage, tenant]
+  - id: errcode
+    roots: [internal/errcode]
+    requires: [ext:github.com/oekit/pkg]
     owner: argus
     managed: true
+    notes: API 错误码表（D3）：名字↔整数码双轨，只增不改不删；信封 code 用整数码
+  - id: openapigen
+    roots: [scripts/openapi-gen]
+    requires: []
+    owner: argus
+    managed: true
+    notes: OpenAPI 生成工具（D7，离线跑）；不得被 internal/** 反向 import
+  - id: obs
+    roots: [internal/obs]
+    requires: [ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/metrics, ext:github.com/prometheus/client_golang, ext:github.com/prometheus/client_model, plugin, storage, tenant]
+    owner: argus
+    managed: true
+  - id: platformcheck
+    roots: [internal/platformcheck]
+    requires: [domain, effect, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, plugin, tenant]
+    owner: argus
+    managed: true
+    notes: G2 审查意见注解化（Checks API）：check run + annotations 三级降级（checks → commit status → 仅保留评论回帖）
+  - id: platformlabel
+    roots: [internal/platformlabel]
+    requires: [ext:github.com/yi-nology/go-git-platform]
+    owner: argus
+    managed: true
+    notes: commit 级批准贴标（G8）：argus/approved 跟提交走，head 变更即摘
   - id: ocrdeleg
     roots: [internal/ocrdeleg]
     requires: [execx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, gitdeepen, plugin]
@@ -270,7 +294,7 @@ modules:
     managed: true
   - id: runner
     roots: [internal/runner]
-    requires: [argusctx, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reporttmpl, reportview, reposettings, requirement, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop]
+    requires: [argusctx, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reporttmpl, reportview, reposettings, requirement, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck]
     owner: argus
     managed: true
   - id: sastscan
@@ -285,7 +309,7 @@ modules:
     managed: true
   - id: service
     roots: [internal/service]
-    requires: [acpxsandbox, argusctx, commentcmd, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/kitx, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/time/rate, health, impactview, memorykernel, obs, outbound, plugin, progress, qa, qconsole, reporttmpl, reposettings, semsearch, storage, tenant, writing]
+    requires: [acpxsandbox, argusctx, commentcmd, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/kitx, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/time/rate, health, impactview, memorykernel, obs, outbound, plugin, progress, qa, qconsole, reporttmpl, reposettings, semsearch, storage, tenant, writing, errcode, learning]
     owner: argus
     managed: true
     notes: 控制面裁决参数直接使用 kernel sideeffect.Resolution（存储契约入参），不引入 kernel controlplane 类型
@@ -319,6 +343,12 @@ modules:
     requires: [ext:github.com/cloudwego/eino, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx]
     owner: argus
     managed: true
+  - id: webhookout
+    roots: [internal/webhookout]
+    requires: [domain, outbound, service, storage, tenant, ext:github.com/cloudwego/hertz, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/middleware]
+    owner: argus
+    managed: true
+    notes: G4 出站 webhook——订阅管理/事件发布/签名投递/重试死信；SSRF 复用 outbound 半可信档，裸 goroutine 走 async.GoSafe
 
 dependency_direction:
   enabled: true
@@ -500,6 +530,7 @@ thresholds:
     - internal/effect
     - internal/evalq
     - internal/egress
+    - internal/errcode
     - internal/execpolicy
     - internal/execx
     - internal/fixverifier
@@ -518,6 +549,8 @@ thresholds:
     - internal/ocrdeleg
     - internal/ocrshim
     - internal/outbound
+    - internal/platformcheck
+    - internal/platformlabel
     - internal/plugin
     - internal/langfuseobs
     - internal/plugin/adapter_acpx
@@ -541,9 +574,11 @@ thresholds:
     - internal/storage
     - internal/tenant
     - internal/toolpool
+    - internal/webhookout
     - internal/worker
     - internal/workflow/requirement
     - internal/writing
+    - scripts/openapi-gen
 
 # 执行沙箱后端的档位声明（#37）：后端自报的隔离档位必须有人签字。
 sandbox_providers:

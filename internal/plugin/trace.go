@@ -5,6 +5,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/yi-nology/argus/internal/domain"
@@ -92,12 +93,7 @@ func BuildTraceChain(spec *RequirementSpec, report *ComplianceReport, changed []
 
 // containsStem files 中是否有路径含 stem。
 func containsStem(files []string, stem string) bool {
-	for _, f := range files {
-		if strings.Contains(f, stem) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(files, func(f string) bool { return strings.Contains(f, stem) })
 }
 
 // TraceChainOf 从 Artifacts JSON 反解（渲染/出口消费面）；缺位返回 nil。

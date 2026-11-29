@@ -35,7 +35,6 @@ func raceDial(ctx context.Context, network, port string, ips []netip.Addr,
 	// 容量=参与者数：参与者写结果永不阻塞，收尾协程可按剩余数精确收口。
 	results := make(chan dialOutcome, len(ips))
 	for _, ip := range ips {
-		ip := ip
 		addr := net.JoinHostPort(ip.String(), port)
 		async.GoSafe(func() {
 			// 每个参与者必须写一次结果（panic 也一样）：否则调用方按人数收口时

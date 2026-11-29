@@ -72,3 +72,10 @@ func (s *Store) RecordPrintRegret(ctx context.Context, platform, owner, repo, nu
 func (s *Store) RestorePrint(ctx context.Context, platform, owner, repo string, number int, prefix string) (bool, error) {
 	return restorePrint(s, ctx, platform, owner, repo, number, prefix)
 }
+
+// MarkPrintsStale 增量重审（G1）：一轮审查收尾时对齐意见新鲜度。
+// seen 复现 → staleness=open + anchor_sha=headSHA；其余 status=open 行 → stale。
+// 语义是「本轮复现/未复现」，不判定已修复（详见 markPrintsStale 注释）。
+func (s *Store) MarkPrintsStale(ctx context.Context, platform, owner, repo, number, headSHA string, seen []string) error {
+	return markPrintsStale(s, ctx, platform, owner, repo, number, headSHA, seen)
+}

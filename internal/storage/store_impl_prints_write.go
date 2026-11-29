@@ -34,7 +34,6 @@ func upsertPrints(s *Store, ctx context.Context, platform, owner, repo, number, 
 	}
 	_ = s.withWrite(func() error {
 		for i, it := range items {
-			it := it
 			var prior *domain.PrintState
 			var suppressed bool
 			err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -245,4 +244,59 @@ func restorePrint(s *Store, ctx context.Context, platform, owner, repo string, n
 		return restoreFamily(tx, platform, owner, repo, strconv.Itoa(number))
 	})
 	return matched, err
+}
+
+// markPrintsStale 的包级实现（转发壳见原文件）。
+//
+// 增量重审（G1）：一轮审查收尾时对齐意见新鲜度。
+//   - seen 里复现的指纹 → staleness=open + anchor_sha=headSHA（"这条是针对该提交报的"）
+//   - 其余 status=open 的历史行 → staleness=stale（"本轮未复现，待人工确认"）
+//
+// 语义边界（刻意保守）：
+//  1. 只判定「复现/未复现」，**不判定「已修复」**——未复现也可能是不在本轮 diff
+//     范围内，交给人工确认，避免把活着的 bug 标成已解决。
+//  2. 只作用于 status=open 的行：suppressed 行已被 Merger 剔除、永不进 seen，
+//     跟它会把每一轮都写成噪音。
+//  3. 当前是 PR 级对齐（本轮没报 = stale）。按「只让 diff 内文件的意见失效」做
+//     文件级细化是下一步，需要把本轮 diff 文件集传进 Merger。
+func markPrintsStale(s *Store, ctx context.Context, platform, owner, repo, number, headSHA string, seen []string) error {
+	return s.withWrite(func() error {
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// seen 可能是别名指纹（措辞漂移后报告展示别名短码）；行里存的是规范
+			// 指纹，先解析再比对，否则复现行会被误标 stale。
+			resolved := make([]string, 0, len(seen))
+			uniq := make(map[string]struct{}, len(seen))
+			for _, fp := range seen {
+				if fp == "" {
+					continue
+				}
+				canon := resolveAliasFP(tx, platform, owner, repo, number, fp)
+				if _, dup := uniq[canon]; dup {
+					continue
+				}
+				uniq[canon] = struct{}{}
+				resolved = append(resolved, canon)
+			}
+			// GORM 链式复用会污染同一 builder（第二次 Where 累加上一次的条件，
+			// IN 与 NOT IN 并存 = 永不命中）——每次取新 builder。
+			openRows := func() *gorm.DB {
+				return tx.Model(&FindingPrint{}).
+					Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND status = ?",
+						platform, owner, repo, number, "open")
+			}
+			if len(resolved) > 0 {
+				if err := openRows().Where("print IN ?", resolved).
+					Updates(map[string]any{
+						"staleness":  domain.PrintStaleOpen,
+						"anchor_sha": headSHA,
+					}).Error; err != nil {
+					return err
+				}
+				return openRows().Where("print NOT IN ?", resolved).
+					Updates(map[string]any{"staleness": domain.PrintStaleStale}).Error
+			}
+			// 本轮零意见：全部历史 open 行都是「本轮未复现」。
+			return openRows().Updates(map[string]any{"staleness": domain.PrintStaleStale}).Error
+		})
+	})
 }

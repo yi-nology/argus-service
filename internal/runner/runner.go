@@ -7,6 +7,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"github.com/yi-nology/argus/internal/platformcheck"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -83,6 +84,9 @@ type Runner struct {
 	Effects *effect.Runner
 	// PushEffects 分支推送副作用闸（C1；5min TTL）。nil = 惰性装配。
 	PushEffects *effect.Runner
+	// Checks 平台检查面（G2）：审查结论以 check run/commit status 注解化。
+	// nil = 跳过（只回帖，与旧行为一致）；降级链在 platformcheck 内部。
+	Checks *platformcheck.Poster
 
 	// LLMLimiter 全局 LLM 请求限速器（nil = 不限速）。
 	LLMLimiter ratelimit.Limiter

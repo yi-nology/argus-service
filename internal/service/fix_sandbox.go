@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/oagentkit/tools/acpx"
-	"github.com/oekit/kitx/uidgen"
+	"github.com/oekit/authx/uidgen"
 
 	"github.com/yi-nology/argus/internal/acpxsandbox"
 	"github.com/yi-nology/argus/internal/execx"
@@ -108,7 +108,7 @@ func cloneFixSandbox(ctx context.Context, src, workRoot string) (string, func(),
 		Timeout:   2 * time.Minute,
 		MaxStdout: 1 << 20,
 	}); err != nil || code != 0 {
-		return "", nil, fmt.Errorf("修复沙箱克隆失败（exit=%d）: %v", code, err)
+		return "", nil, fmt.Errorf("修复沙箱克隆失败（exit=%d）: %w", code, err)
 	}
 	return dst, func() { _ = os.RemoveAll(dst) }, nil
 }

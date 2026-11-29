@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yi-nology/argus/internal/webhookout"
 	"io"
 	"net/http"
 	"os"
@@ -118,9 +119,12 @@ func runServe() int {
 			"hint", "ARGUS_APITOKEN 未配置：🔒 路由（/tasks /agents）将拒绝服务，webhook 不受影响；配置后立即恢复")
 	}
 
-	// ---- 生命周期（oekit bootstrap v0.4.2）：SIGINT/SIGTERM → ctx 取消 →
-	// 资源逆序关闭（http → worker → store）→ 后台 goroutine 排水（30s 超时）。
-	// ShutdownTimeout 须覆盖 http 排水（~5s）+ worker 两阶段停机（60s grace + ≤10s 硬取消）+ 关库。
+	// ---- 生命周期（oekit bootstrap）：SIGINT/SIGTERM → ctx 取消 →
+	// 资源逆序关闭（http → 评论排水 → worker 两阶段 → 选主让位 → 关库）。
+	// ShutdownTimeout 覆盖 close 阶段共享预算（http 排水等无独立预算的 closer）；
+	// worker/评论/选主/关库/otel-flush 走 AddResourceTimeout 独立预算（bootstrap
+	// v0.7.15 红利：不与 close 阶段共享、不被此值封顶，单资源挂死不吞兄弟资源
+	// 的关停窗口），总时长上界 = 各资源预算之和。
 	boot, bootErr := oekitbootstrap.New(
 		oekitbootstrap.WithServiceName("argus"),
 		oekitbootstrap.WithShutdownTimeout(90*time.Second),
@@ -165,6 +169,15 @@ func runApp(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) error 
 		return err
 	}
 	resetRunningOnBoot(ctx, store, log)
+	if err := initPprof(app, cfg, log); err != nil {
+		return err
+	}
+	// 慢阶段采样（D5）：超阈值留痕（带任务 trace 根），指标仍走
+	// argus_stage_duration_seconds，两者不重复记账。
+	obs.InitSlowStage(log, 0)
+	// 出站 webhook（G4）：注册默认发布口 + 起投递重试环（至少一次 + 退避 + 死信）。
+	webhookout.SetDefault(webhookout.NewBus(store, log))
+	webhookout.StartRetryLoop(ctx, store, log)
 	// ---- 后台子系统组装与启动（v3.63.0 收口进 bootstrap：选主/worker 池/
 	// 运维 ticker/dream/health/poller 全部构造收敛于 bootstrap.StartSubsystems，
 	// 组合根单点闭环——main 只剩进程生命周期）----
@@ -173,6 +186,18 @@ func runApp(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) error 
 	// bootstrap 语义：userFn 返回 = 主动关机。此处阻塞直到停机第一阶段取消 ctx，
 	// 否则进程装配完成即退出（SIGTERM 由 bootstrap 的 signal 监听承接）。
 	<-ctx.Done()
+	return nil
+}
+
+// initPprof 按需性能剖析（D1）：ARGUS_PPROF_ADDR 非空时起**独立监听**的
+// /debug/pprof 端口——业务卡死时主 HTTP 面往往已经不响应，诊断面必须能独活。
+// 默认关闭；ARGUS_PPROF_TOKEN 非空时挂 Bearer（与 /metrics 的加严姿态一致）。
+func initPprof(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) error {
+	shutdown, err := obs.StartPprof(log, obs.PprofConfig{Addr: cfg.PprofAddr, Token: cfg.PprofToken})
+	if err != nil {
+		return fmt.Errorf("pprof 启动失败: %w", err)
+	}
+	app.AddResourceTimeout("pprof", 5*time.Second, shutdown)
 	return nil
 }
 
@@ -201,7 +226,7 @@ func initOTel(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) erro
 	// 不应把已完成的主任务（如迁移 Job）一票否决成失败——Langfuse 停机期间
 	// 迁移假失败阻断部署链即此形态。失败 loud 留痕可告警；数据面资源（store）
 	// 关闭错误仍如实上抛，不受影响。
-	app.AddResource("otel-flush", func(ctx context.Context) error {
+	app.AddResourceTimeout("otel-flush", 5*time.Second, func(ctx context.Context) error {
 		if serr := prov.Shutdown(ctx); serr != nil {
 			log.Error("argus.boot.otel_flush_failed", "error", serr.Error())
 		}
@@ -217,7 +242,7 @@ func openStore(app *oekitbootstrap.App, cfg *config.Config) (*storage.Store, err
 	if err != nil {
 		return nil, err
 	}
-	app.AddResource("store", func(context.Context) error { return store.Close() })
+	app.AddResourceTimeout("store", 5*time.Second, func(context.Context) error { return store.Close() })
 	return store, nil
 }
 
@@ -269,7 +294,7 @@ func startHTTP(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger,
 	svc := sys.Service
 	// 评论链路停机排水（v3.8.0）：HTTP 已停（不再进新事件）后等在途 Q&A 收尾，
 	// 此前进程退出直接杀在途 ReAct——用户永无回复。放 worker 停机之前。
-	app.AddResource("comments", func(context.Context) error {
+	app.AddResourceTimeout("comments", 30*time.Second, func(context.Context) error {
 		svc.DrainComments(30 * time.Second)
 		return nil
 	})
@@ -396,6 +421,11 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 		// A2A 协议端点：豁免声明在栈级 WithSkipPrefixes("/.well-known/")
 		c.JSON(http.StatusOK, mcpserver.AgentCardPlaceholder("argus", version))
 	})
+	// 追平业界新增的手挂面（G4/D4/G5）：出站订阅管理、入站载荷重放、学习环透明面。
+	webhookout.RegisterRoutes(h, svc)
+	service.RegisterLearningsRoutes(h, svc)
+	service.RegisterWebhookInboundRoutes(h, svc)
+	service.RegisterTelemetryRoutes(h, svc)
 	// register(h)（IDL 生成路由）与 customizedRegister（/events）勿在此重复注册
 	//（http_ready 日志在 runApp 的 RunServer 之后统一打）
 }

@@ -136,10 +136,17 @@ func ReportTaskDurationByRepo(ctx context.Context, platform, repo, kind string, 
 	}
 }
 
+// HookSlowStage 慢阶段采样（D5）：超阈值时由 obs 留痕（带任务 trace 根）。
+// 与 HookStageDuration 分开——指标恒记，日志只记慢的，两者职责不同。
+var HookSlowStage func(ctx context.Context, traceID, stage string, d time.Duration)
+
 // ReportStageDuration 供 runner 记阶段耗时。
 func ReportStageDuration(ctx context.Context, stage string, d time.Duration) {
 	if HookStageDuration != nil {
 		HookStageDuration(ctxTenant(ctx), stage, d)
+	}
+	if HookSlowStage != nil {
+		HookSlowStage(ctx, TaskTraceIDFromContext(ctx), stage, d)
 	}
 }
 

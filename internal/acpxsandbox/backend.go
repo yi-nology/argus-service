@@ -71,7 +71,7 @@ func (b *Backend) Capable(budget sandbox.Budget) bool {
 // 调用方才能区分「该改作业」与「该换后端」。
 func (b *Backend) Exec(ctx context.Context, j kernelbackend.Job) (kernelbackend.Result, error) {
 	if err := j.Validate(); err != nil {
-		return kernelbackend.Result{}, fmt.Errorf("%w: %v", kernelbackend.ErrBadSpec, err)
+		return kernelbackend.Result{}, fmt.Errorf("%w: %w", kernelbackend.ErrBadSpec, err)
 	}
 	if b.agent == nil {
 		return kernelbackend.Result{}, fmt.Errorf("%w: 后端未装配 agent", kernelbackend.ErrBadBackend)

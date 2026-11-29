@@ -4,6 +4,7 @@ package impactview
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -231,12 +232,7 @@ func resolveCInclude(relFile, inc string, files map[string]bool) string {
 }
 
 func containsStr(hay []string, needle string) bool {
-	for _, h := range hay {
-		if h == needle {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(hay, needle)
 }
 
 func appendUnique(xs []string, x string) []string {

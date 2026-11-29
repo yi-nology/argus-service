@@ -23,6 +23,7 @@ import (
 
 	"github.com/oagentkit/guardx/fence"
 	"github.com/oagentkit/rag"
+	"github.com/oagentkit/rag/milvus"
 	"github.com/oagentkit/textx/textutil"
 	"github.com/oekit/logx"
 
@@ -266,7 +267,7 @@ func (d *Dream) exportRepo(ctx context.Context, r learning.RepoRef, at time.Time
 		clear := fmt.Sprintf("## %s/%s 审查模式状态\n\n生成时间：%s。本仓库当前没有样本充足且低置信的审查模式。\n",
 			r.Owner, r.Repo, at.Format(time.RFC3339))
 		key := dreamKnowledgeKey(r)
-		if ms, ok := d.Knowledge.(*rag.MilvusStore); ok && ms != nil {
+		if ms, ok := d.Knowledge.(*milvus.Store); ok && ms != nil {
 			if err := ms.Index(ctx, key, clear); err != nil {
 				d.warn("argus.dream.milvus_clear_failed", "error", err.Error())
 			}
@@ -291,7 +292,7 @@ func (d *Dream) exportRepo(ctx context.Context, r learning.RepoRef, at time.Time
 	// 成功时同样写本地副本（深挖修复）：本地 markdown 是 Milvus 不可用时的降级
 	// 载体，长期不写会陈旧误导（幂等覆盖，成本一次文件写）。
 	key := dreamKnowledgeKey(r)
-	if ms, ok := d.Knowledge.(*rag.MilvusStore); ok && ms != nil {
+	if ms, ok := d.Knowledge.(*milvus.Store); ok && ms != nil {
 		if err := ms.Index(ctx, key, body); err != nil {
 			d.warn("argus.dream.milvus_failed", "error", err.Error())
 		}

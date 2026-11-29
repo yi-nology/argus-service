@@ -189,7 +189,7 @@ func ensureMigrationApplied(s *Store, ctx context.Context, version string, fn fu
 		if HookMigrationLeaseLost != nil {
 			HookMigrationLeaseLost()
 		}
-		return 0, fmt.Errorf("迁移 %s marker 落库前终检续约失败（fencing，ok=%v err=%v），结果作废待重试", version, ok, lerr)
+		return 0, fmt.Errorf("迁移 %s marker 落库前终检续约失败（fencing，ok=%v err=%w），结果作废待重试", version, ok, lerr)
 	}
 	if err := s.db.WithContext(fctx).Create(&SchemaMigration{Version: version, AppliedAt: time.Now()}).Error; err != nil {
 		return applied, err
@@ -201,7 +201,7 @@ func ensureMigrationApplied(s *Store, ctx context.Context, version string, fn fu
 // 对账按完整身份裁决（Runner.Reconcile→ensureIdentity）需要载荷字节重算
 // 哈希；历史行 NULL = 载荷从未落库，身份面退化为 Resource+RetrySafety
 // （见 ensureIdentity 双 nil 跳过分支——仍强于按 Key 裁决）。幂等：已有列跳过。
-func (s *Store) migrateSideEffectPayload(_ context.Context) (int, error) {
+func (s *Store) migrateSideEffectPayload(ctx context.Context) (int, error) {
 	if s.db.Migrator().HasColumn(&sideEffectRow{}, "payload") {
 		return 0, nil
 	}
@@ -209,7 +209,7 @@ func (s *Store) migrateSideEffectPayload(_ context.Context) (int, error) {
 	if s.dialect == DialectPostgres {
 		ddl = "ALTER TABLE side_effects ADD COLUMN payload BYTEA NULL"
 	}
-	if err := s.db.Exec(ddl).Error; err != nil {
+	if err := s.db.WithContext(ctx).Exec(ddl).Error; err != nil {
 		return 0, fmt.Errorf("storage: side_effects 补 payload 列失败: %w", err)
 	}
 	return 0, nil
