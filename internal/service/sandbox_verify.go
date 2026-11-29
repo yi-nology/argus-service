@@ -5,6 +5,12 @@
 // （如 `docker run --rm -v {dir}:/w -w /w golang:1.24 go test ./...`），
 // 网络/文件系统/资源限制等隔离责任全部在包装命令侧，与 cli 插件供应链同构。
 // 未配置包装命令时整段功能不存在（回帖保持「未经编译验证」声明）。
+//
+// OpenSandbox 档（ARGUS_OSB_VERIFY_IMAGE 装配后）：验证命令**直接在沙箱里跑**
+// （镜像 + 同路径挂载 + 出站策略由 OpenSandbox 兑现），Cmd 从此是「沙箱内直接
+// 执行的验证命令」而不是 docker run 包装——两档互斥，别叠着用（包装命令套进
+// 沙箱 = docker-in-docker）。沙箱路径 fail-closed：服务不可达也报失败，不静默
+// 退回本地跑（声明了隔离就不许「声明与执行脱节」）。
 
 package service
 
@@ -17,10 +23,14 @@ import (
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
+	"github.com/oagentkit/guardx/sandbox"
 	"github.com/oagentkit/textx/textutil"
 	"github.com/oekit/pkg/pathx"
 
+	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
+
 	"github.com/yi-nology/argus/internal/execx"
+	"github.com/yi-nology/argus/internal/osbsandbox"
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
@@ -165,6 +175,10 @@ func VerifyGenerated(ctx context.Context, cfg VerifyConfig, dir string,
 // v0.10.14 深度结合：进程纪律单源 procx（进程组托管/超时宽限/输出上限）。
 func runVerifyCmd(ctx context.Context, cfg VerifyConfig, dir string) (bool, string) {
 	cmdline := plugin.ResolveShellTemplate(cfg.Cmd, dir)
+	// OpenSandbox 档：部署声明了验证镜像 ⇒ 隔离责任整体交给沙箱（见文件头）。
+	if s, ok := osbsandbox.Current(); ok && s.VerifyImage != "" {
+		return runVerifyCmdOSB(ctx, s, cmdline, dir, cfg.verifyTimeoutResolved())
+	}
 	stdout, stderr, code, err := execx.ProcessRun(ctx, execx.ProcessRequest{
 		Argv:    []string{"sh", "-c", cmdline},
 		Dir:     dir,
@@ -179,6 +193,33 @@ func runVerifyCmd(ctx context.Context, cfg VerifyConfig, dir string) (bool, stri
 		return false, combined + "\n" + err.Error()
 	case code != 0:
 		return false, combined + fmt.Sprintf("\nexit status %d", code)
+	}
+	return true, combined
+}
+
+// runVerifyCmdOSB 确定性验证的 OpenSandbox 路径。
+//
+// 挂载取**同路径**（Source=Target=dir）：cmdline 里的 {dir} 插值是宿主绝对路径，
+// 沙箱内按同路径挂载 ⇒ 命令语义零改写。挂载白名单与读写档由 ARGUS_OSB_MOUNT_*
+// 装配面判（缺省拒绝一切挂载——没声明就别放行）。基础设施故障（服务不可达、
+// 挂载被拒）与作业失败都落 (false, 原文)：fail-closed，不静默退回本地。
+func runVerifyCmdOSB(ctx context.Context, s osbsandbox.Settings, cmdline, dir string, timeout time.Duration) (bool, string) {
+	res, err := s.NewBackend().Exec(ctx, kernelbackend.Job{
+		Image:   s.VerifyImage,
+		Args:    []string{"sh", "-c", cmdline},
+		WorkDir: dir,
+		Mounts:  []kernelbackend.Mount{{Source: dir, Target: dir}},
+		Budget:  sandbox.Budget{WallClock: timeout},
+	})
+	if err != nil {
+		return false, "openSandbox 验证执行失败（fail-closed，不回退本地）: " + err.Error()
+	}
+	combined := strings.TrimSpace(res.Stdout)
+	if res.Stderr != "" {
+		combined = strings.TrimSpace(combined + "\n" + res.Stderr)
+	}
+	if !res.OK {
+		return false, combined + fmt.Sprintf("\nexit status %d", res.ExitCode)
 	}
 	return true, combined
 }

@@ -25,7 +25,7 @@ require (
 	github.com/oagentkit/textx/gotyped v0.13.0
 	github.com/oagentkit/toolgate v0.17.5
 	github.com/oagentkit/toolname v0.2.1
-	github.com/oagentkit/tools v0.17.0
+	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
 	github.com/oekit/authx v0.14.0
 	github.com/oekit/bootstrap v0.7.15
 	github.com/oekit/concurrency v0.40.0
@@ -36,7 +36,7 @@ require (
 	github.com/oekit/logx v0.12.1
 	github.com/oekit/metrics v0.4.3
 	github.com/oekit/middleware v0.23.1
-	github.com/oekit/pkg v0.61.5
+	github.com/oekit/pkg v0.62.1-0.20261129034106-f160c9b6abd2
 	github.com/oekit/tracing v0.4.9
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
