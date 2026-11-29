@@ -484,6 +484,8 @@ github.com/oagentkit/toolname v0.2.1 h1:NN7kCLLOpPgZEoaNXRwUSD9xf/6Huxg6D/c7yqxx
 github.com/oagentkit/toolname v0.2.1/go.mod h1:3/bguO314dsrjqWVQwpiARwkVCUqurSk/Q7HLpYW0jY=
 github.com/oagentkit/tools v0.17.0 h1:OHDC6RXwyOFtBPiHpN9tINGiTFemitvw1TbD8hFe2r8=
 github.com/oagentkit/tools v0.17.0/go.mod h1:Q+BxF99YjD1a/2JwjSNt0W4z14XE8wo7ISH6O7qnHq8=
+github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d h1:3oz+rfQrNd6UrOtiZZsXU5Rcrj09kVma96fapd4gvuI=
+github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d/go.mod h1:3iDGTVHw4o8LNAJoPhm0Ldq7AEc4ifAadG6f2YGv07g=
 github.com/oekit/authx v0.14.0 h1:rEeLkBXq+j15q18BZmdmi7PBDhIsFWW0U9JQm5YHRTo=
 github.com/oekit/authx v0.14.0/go.mod h1:kKqC0k3A+mdI92D1cGDW4y/g4X0dhB0Bl66OKKPoZGY=
 github.com/oekit/bootstrap v0.7.15 h1:HYNdT+Ois9RuDXY0YFVdJbZXdA4V0yWAmiCb3nPC8yE=
@@ -508,6 +510,8 @@ github.com/oekit/middleware v0.23.1 h1:kDpotPh9Cvzz+hCxDBUkXTbLAk0hkWZrPGQhJpu4C
 github.com/oekit/middleware v0.23.1/go.mod h1:G3DKX/P2gvnGNHAeGcIV/c0DA5YEeBtNER5SHq86mkY=
 github.com/oekit/pkg v0.61.5 h1:gkHqNb0kSZOEu6CC1cs7iYLFv6kzWWDvNLz/jaI501o=
 github.com/oekit/pkg v0.61.5/go.mod h1:Cr6sJpBX2a0gAIgLa32+NY69h/UZtuN6L1ZdXtP9upo=
+github.com/oekit/pkg v0.62.1-0.20261129034106-f160c9b6abd2 h1:wcpwfP3sxctil1tjfr6/Wj5xSsQCVXmtiKv97UfRD+U=
+github.com/oekit/pkg v0.62.1-0.20261129034106-f160c9b6abd2/go.mod h1:Cr6sJpBX2a0gAIgLa32+NY69h/UZtuN6L1ZdXtP9upo=
 github.com/oekit/registry v0.8.3 h1:+8g7Lcbdoa2nxySgR4mwkXLJ693yhAe/t4da7ZswjkU=
 github.com/oekit/registry v0.8.3/go.mod h1:cA1Yv3pStBccHPoYHoRpUrTEts0OJRsGCSF7o+nr4i4=
 github.com/oekit/tracing v0.4.9 h1:Np7/y9jO2IG/SliUulYrr0ksCzGpLcaKYqF4zFnXqBo=

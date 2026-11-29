@@ -11,6 +11,10 @@
 //	ARGUS_OSB_ISOLATION     container | vm（缺省 container；vm = Firecracker 部署由宿主签字）
 //	ARGUS_OSB_EGRESS_DENY   true ⇒ 每沙箱下发 deny-all 出站策略并读回校验
 //	ARGUS_OSB_VERIFY_IMAGE  确定性验证的沙箱镜像（空 = 验证仍走本地 execx）
+//	ARGUS_OSB_AGENT_IMAGE   agent 执行面的缺省沙箱镜像（空 = agent 仍走本地
+//	                         acpx 子进程；镜像须含 agent CLI）
+//	ARGUS_OSB_AGENT_IMAGE_MAP 按 agent 名覆盖镜像（逗号分隔 "claude=img:tag,
+//	                         codex=img:tag"；键 = argv[0] 基名）
 //	ARGUS_OSB_MOUNT_ALLOW   挂载白名单（逗号分隔的宿主绝对路径前缀；空 = 拒绝一切挂载）
 //	ARGUS_OSB_MOUNT_WRITABLE true ⇒ 允许读写挂载（缺省只读，可写是暴露面）
 //
@@ -41,6 +45,8 @@ type Settings struct {
 	Isolation   backend.Isolation
 	EgressDeny  bool
 	VerifyImage string
+	AgentImage  string            // agent 执行面缺省沙箱镜像（空 = agent 不进沙箱）
+	AgentImages map[string]string // 按 argv[0] 基名覆盖镜像
 	Mounts      MountPolicy
 }
 
@@ -59,6 +65,8 @@ func ConfigureFromEnv(log Logger) {
 		APIKey:      strings.TrimSpace(os.Getenv(envAPIKey)),
 		EgressDeny:  strings.TrimSpace(os.Getenv(envEgressDeny)) == "true",
 		VerifyImage: strings.TrimSpace(os.Getenv(envVerifyImage)),
+		AgentImage:  strings.TrimSpace(os.Getenv(envAgentImage)),
+		AgentImages: parseImageMap(os.Getenv(envAgentImageMap)),
 	}
 	s := &settings{cfg: cfg, log: log}
 	if cfg.Endpoint == "" {
@@ -145,12 +153,30 @@ func splitList(s string) []string {
 	return out
 }
 
+// parseImageMap 解析 "name=img,name2=img2" 形态的镜像覆盖表（空段跳过）。
+func parseImageMap(s string) map[string]string {
+	var out map[string]string
+	for _, kv := range strings.Split(s, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(kv), "=")
+		if !ok || k == "" || v == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[k] = v
+	}
+	return out
+}
+
 const (
-	envEndpoint    = "ARGUS_OSB_ENDPOINT"
-	envAPIKey      = "ARGUS_OSB_API_KEY"
-	envIsolation   = "ARGUS_OSB_ISOLATION"
-	envEgressDeny  = "ARGUS_OSB_EGRESS_DENY"
-	envVerifyImage = "ARGUS_OSB_VERIFY_IMAGE"
-	envMountAllow  = "ARGUS_OSB_MOUNT_ALLOW"
-	envMountWrite  = "ARGUS_OSB_MOUNT_WRITABLE"
+	envEndpoint      = "ARGUS_OSB_ENDPOINT"
+	envAPIKey        = "ARGUS_OSB_API_KEY"
+	envIsolation     = "ARGUS_OSB_ISOLATION"
+	envEgressDeny    = "ARGUS_OSB_EGRESS_DENY"
+	envVerifyImage   = "ARGUS_OSB_VERIFY_IMAGE"
+	envAgentImage    = "ARGUS_OSB_AGENT_IMAGE"
+	envAgentImageMap = "ARGUS_OSB_AGENT_IMAGE_MAP"
+	envMountAllow    = "ARGUS_OSB_MOUNT_ALLOW"
+	envMountWrite    = "ARGUS_OSB_MOUNT_WRITABLE"
 )
