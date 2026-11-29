@@ -163,9 +163,15 @@ func newBuiltinAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManif
 		}
 		return p, true, nil
 	}
-	if d.Model == nil {
+	if d.Model == nil && d.ReviewerLLM == nil {
+		// 与 CLI/Remote 同款不可用桩（可观测：/agents 能看到它以及为何没启用）。
+		// 此前此处只告警「将不可用」却仍 llm.NewClient(nil, …) 造坏客户端——
+		// 插件注册后每次执行都 nil panic（被 dispatcher 兜住但 ERROR 噪声 +
+		// 白烧一轮），与 runner 侧 noLLM 同根（实测任务 t-f9d61adee31b4dc911281341）。
 		d.Log.Warn("argus.bootstrap.builtin_no_llm", "plugin", decl.Name,
 			"reason", "未配置 OPENAI_*，插件将不可用")
+		return &unavailablePlugin{manifest: manifest,
+			reason: "未配置 OPENAI_*，builtin 插件不可用"}, false, nil
 	}
 	reviewerName := d.Cfg.LLM.Model
 	if d.ReviewerName != "" { // P6 阶段覆盖：R4 Reviewer 专用模型
