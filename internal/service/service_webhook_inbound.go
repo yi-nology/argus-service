@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	mw "github.com/oekit/middleware"
@@ -28,8 +29,83 @@ import (
 // 不该把一个 50MB 的推送事件整个塞进库。ARGUS_WEBHOOK_PAYLOAD_CAP 可调。
 const webhookPayloadCap = 256 * 1024
 
+// webhookInbound 入站 webhook 的框架无关输入（D4 完整重放的可复现形态）：
+// live 路径从 *app.RequestContext 构造；重放路径从留痕行（载荷 + 头）重建。
+// 方法/路径/头/远端地址进解析与审计，Body 是事件原文。
+type webhookInbound struct {
+	Method  string
+	Path    string
+	Body    []byte
+	Headers http.Header
+	Remote  string
+}
+
+// webhookInboundFromRequest Hertz 请求 → 框架无关输入（live 路径唯一构造点）。
+func webhookInboundFromRequest(c *app.RequestContext) *webhookInbound {
+	in := &webhookInbound{
+		Method:  string(c.Method()),
+		Path:    string(c.URI().Path()),
+		Body:    append([]byte(nil), c.Request.Body()...),
+		Headers: make(http.Header, 8),
+		Remote:  c.RemoteAddr().String(),
+	}
+	c.Request.Header.VisitAll(func(k, v []byte) {
+		in.Headers.Add(string(k), string(v))
+	})
+	return in
+}
+
+// redactedInboundHeaders 留痕头白名单外的凭证类头（剔除后才落库——留痕是
+// 排查/重放面，不是凭证库；小写匹配）。
+var redactedInboundHeaders = map[string]bool{
+	"authorization":       true,
+	"proxy-authorization": true,
+	"cookie":              true,
+	"set-cookie":          true,
+	"x-api-key":           true,
+}
+
+// encodeInboundHeaders 头 → 留痕 JSON（凭证类头剔除）。重放时签名头
+// （X-Hub-Signature-* 等）必须在——body 未变，签名可原样复验。
+func encodeInboundHeaders(h http.Header) string {
+	if len(h) == 0 {
+		return ""
+	}
+	out := make(map[string][]string, len(h))
+	for k, vs := range h {
+		if redactedInboundHeaders[strings.ToLower(k)] {
+			continue
+		}
+		out[k] = append([]string(nil), vs...)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// decodeInboundHeaders 留痕 JSON → http.Header（重放重建面）。
+func decodeInboundHeaders(s string) http.Header {
+	if s == "" {
+		return http.Header{}
+	}
+	var m map[string][]string
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return http.Header{}
+	}
+	h := make(http.Header, len(m))
+	for k, vs := range m {
+		for _, v := range vs {
+			h.Add(k, v)
+		}
+	}
+	return h
+}
+
 // recordInbound 留痕一条入站载荷（D4）。best-effort：任何失败只告警。
-func (s *Service) recordInbound(ctx context.Context, platform, eventID, eventType, payload string,
+// headersJSON 为凭证类头已剔除的请求头（完整重放的重建面）。
+func (s *Service) recordInbound(ctx context.Context, platform, eventID, eventType, payload, headersJSON string,
 	sigOK bool, taskID, outcome, reason, replayOf string) {
 	// nil 安全：留痕是 best-effort 观测面，绝不能把 webhook 主链路带崩
 	//（Service 在测试夹具/最小装配下 Store 可能为 nil）。
@@ -42,6 +118,7 @@ func (s *Service) recordInbound(ctx context.Context, platform, eventID, eventTyp
 		EventID:     eventID,
 		EventType:   eventType,
 		Payload:     truncateRunes(payload, s.webhookPayloadCap()),
+		HeadersJSON: headersJSON,
 		SignatureOK: sigOK,
 		TaskID:      taskID,
 		Outcome:     outcome,
@@ -96,33 +173,41 @@ func (s *Service) GetInboundPayload(ctx context.Context, id string) (*storage.We
 	return s.Store.GetWebhookInboundPayload(ctx, id)
 }
 
-// ReplayInboundPayload 重放一条历史载荷（D4）：原样重投处理入口。
+// ReplayInboundPayload 重放一条历史载荷（D4 完整重放）：从留痕行重建框架
+// 无关输入（载荷 + 头），原样重投 processWebhook——与 live 同一条处理入口，
+// 签名/解析/幂等/限速闸一视同仁（body 未变 ⇒ 存档签名可原样复验）。
 // 返回派生任务 ID 与是否被幂等拦下（duplicate）——重放的价值是重跑解析/
 // 验证修好的代码，不是再建一个任务。
-//
-// 重放走的是「重新构造请求 + 重新解析」而不是「重新走签名」：原始签名基于
-// 原始 body 与时间戳，重放时签名仍会过（body 未变）；但平台方案各不相同，
-// 这里以「载荷可复现」为准，不承诺签名层完全等价（已在文档注明）。
 func (s *Service) ReplayInboundPayload(ctx context.Context, id string) (taskID string, duplicate bool, err error) {
 	row, err := s.Store.GetWebhookInboundPayload(ctx, id)
 	if err != nil {
 		return "", false, err
 	}
-	// 重放血缘：记录一条「这次重放」的行，指向原行。
-	defer func() {
-		s.recordInbound(ctx, row.Platform, row.EventID, row.EventType, row.Payload,
-			row.SignatureOK, taskID, "replayed", "replay of "+id, id)
-	}()
 	// 幂等：EventID 已派生过任务时不再新建（这是期望行为，不是失败）。
 	if row.TaskID != "" {
 		return row.TaskID, true, nil
 	}
-	// 未派生过任务的载荷重放 = 再走一次事件分发。当前实现返回「无可派生」
-	// 并留痕——完整重放需要把载荷重新喂给 webhookAdmission，那条路径依赖
-	// Hertz 的 RequestContext（签名头、远端地址），纯服务层无法无损重建。
-	// 因此 D4 的重放先交付「留痕 + 可查 + 血缘 + 幂等判定」，完整重放进
-	// 下一步（需要一个能吃 []byte 的处理入口）。
-	return "", false, nil
+	in := &webhookInbound{
+		Method:  "POST",
+		Path:    "/" + row.Platform + "/webhook",
+		Body:    []byte(row.Payload),
+		Headers: decodeInboundHeaders(row.HeadersJSON),
+		Remote:  "replay:" + id,
+	}
+	resp, _ := s.processWebhook(ctx, in, row.Platform)
+	// 派生任务：created 路径 TaskId 有值；duplicate 走幂等回执同样带既有任务。
+	if resp != nil && resp.TaskId != nil && *resp.TaskId != "" {
+		taskID = *resp.TaskId
+		duplicate = resp.Status == "duplicate"
+	}
+	// 重放血缘：记录一条「这次重放」的行，指向原行（outcome 记实际响应态）。
+	outcome := "replayed"
+	if resp != nil && resp.Status != "" {
+		outcome = "replayed:" + resp.Status
+	}
+	s.recordInbound(ctx, row.Platform, row.EventID, row.EventType, row.Payload, row.HeadersJSON,
+		row.SignatureOK, taskID, outcome, "replay of "+id, id)
+	return taskID, duplicate, nil
 }
 
 // RegisterWebhookInboundRoutes 入站载荷读侧路由（D4）：

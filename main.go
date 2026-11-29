@@ -421,10 +421,11 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 		// A2A 协议端点：豁免声明在栈级 WithSkipPrefixes("/.well-known/")
 		c.JSON(http.StatusOK, mcpserver.AgentCardPlaceholder("argus", version))
 	})
-	// 追平业界新增的手挂面（G4/D4/G5）：出站订阅管理、入站载荷重放、学习环透明面。
+	// 追平业界新增的手挂面（G4/D4/G5/G3）：出站订阅管理、入站载荷重放、学习环透明面、人工归因。
 	webhookout.RegisterRoutes(h, svc)
 	service.RegisterLearningsRoutes(h, svc)
 	service.RegisterWebhookInboundRoutes(h, svc)
+	service.RegisterFindingsAttributionRoutes(h, svc)
 	service.RegisterTelemetryRoutes(h, svc)
 	// register(h)（IDL 生成路由）与 customizedRegister（/events）勿在此重复注册
 	//（http_ready 日志在 runApp 的 RunServer 之后统一打）
