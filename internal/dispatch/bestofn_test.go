@@ -242,3 +242,43 @@ func TestConfidenceAnnotation(t *testing.T) {
 		t.Fatalf("低信心应有百分比标注: %q", ann)
 	}
 }
+
+// TestDispatcher_RunReviewNTaskOverride G7 任务级采样覆盖（实测断链回归钉）：
+// task.ReviewN（effort 档派生）>0 时覆盖 manifest 缺省——effort=low 关采样、
+// strict 开采样；0 = 落 manifest 缺省。
+func TestDispatcher_RunReviewNTaskOverride(t *testing.T) {
+	d := NewDispatcher(NewRegistry(), logx.Nop())
+	finding := domain.Finding{File: "a.go", Line: 3, Severity: plugin.SeverityMedium, Comment: "同题发现"}
+
+	// manifest 缺省 1（不采样），任务级 3 → 覆盖开采样（2/3 复现）。
+	p := &seqPlugin{manifest: plugin.AgentManifest{Name: "expert", ReviewN: 1}, outputs: []plugin.Result{
+		{Findings: []domain.Finding{finding}},
+		{Findings: []domain.Finding{finding}},
+		{Findings: []domain.Finding{}},
+	}}
+	_ = d.reg.Register(sampleReg("expert", 1, p))
+	sel := d.Select(&plugin.PRContext{Platform: "gitea"}, nil, []string{plugin.SkillCodeReview}, nil)
+	outcomes := d.Run(context.Background(), plugin.Task{ReviewN: 3}, sel, nil)
+	if len(outcomes) != 1 || outcomes[0].Result == nil {
+		t.Fatalf("应单 Outcome 成功: %+v", outcomes)
+	}
+	if fs := outcomes[0].Result.Findings; len(fs) != 1 || fs[0].Samples != "2/3" {
+		t.Fatalf("任务级 3 应覆盖 manifest 1 开采样（2/3）: %+v", fs)
+	}
+
+	// manifest 缺省 3，任务级 1 → 覆盖关采样（无复现计数标）。独立
+	// dispatcher 防 Select 把两半的插件全捞成多 Outcome。
+	d2 := NewDispatcher(NewRegistry(), logx.Nop())
+	p2 := &seqPlugin{manifest: plugin.AgentManifest{Name: "expert2", ReviewN: 3}, outputs: []plugin.Result{
+		{Findings: []domain.Finding{finding}},
+	}}
+	_ = d2.reg.Register(sampleReg("expert2", 3, p2))
+	sel2 := d2.Select(&plugin.PRContext{Platform: "gitea"}, nil, []string{plugin.SkillCodeReview}, nil)
+	outcomes2 := d2.Run(context.Background(), plugin.Task{ReviewN: 1}, sel2, nil)
+	if len(outcomes2) != 1 || outcomes2[0].Result == nil {
+		t.Fatalf("应单 Outcome 成功: %+v", outcomes2)
+	}
+	if fs := outcomes2[0].Result.Findings; len(fs) != 1 || fs[0].Samples != "" {
+		t.Fatalf("任务级 1 应覆盖 manifest 3 关采样（无 Samples 标）: %+v", fs)
+	}
+}

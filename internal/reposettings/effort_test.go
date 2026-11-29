@@ -74,3 +74,25 @@ func TestParseEffort(t *testing.T) {
 		t.Fatalf("错误信息应点名 effort，got %v", err)
 	}
 }
+
+// TestIsZeroCoversEffort 回归钉（实测 bug）：IsZero 曾漏 Effort——
+// {"effort":"strict"} 被 upsert 判「空覆盖无意义」拒收，G7 旋钮从 API
+// 根本写不进去。IsZero 字段清单与 Settings 逐一对应，加字段必须同步。
+func TestIsZeroCoversEffort(t *testing.T) {
+	if (&Settings{Effort: effortStrp("strict")}).IsZero() {
+		t.Fatal("仅设置 effort 不应判零覆盖（曾漏网致 G7 旋钮不可写）")
+	}
+	for _, s := range []*Settings{
+		nil,
+		{},
+		{Effort: effortStrp("")}, // 指针在场（值空）——Parse 会拦非法词表，这里只钉 IsZero 语义
+	} {
+		// 注意：{Effort: &""} 指针非 nil，IsZero 应判非零（未设置语义只看指针）。
+		if s != nil && s.Effort != nil {
+			continue
+		}
+		if !s.IsZero() {
+			t.Fatalf("%+v 应判零覆盖", s)
+		}
+	}
+}

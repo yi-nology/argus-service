@@ -31,6 +31,10 @@ type taskKnobs struct {
 	severityFloor string
 	// ocrDelegateEnabled OCR 按仓开关（AND 部署 ARGUS_OCR_BIN；false=跳过 delegate）。
 	ocrDelegateEnabled bool
+	// effort 审查深度分档（G7；空 = 未设置，采样数落插件 manifest 缺省）。
+	// 预算倍率在 loadTaskKnobs 生效（low×0.5/strict×2；adaptive 预算侧见该处
+	// 注释）；采样数在 buildPluginTask 按 diff 解析后生效（adaptive 体量自选）。
+	effort string
 }
 
 // loadTaskKnobs 加载并合并：无覆盖行 / 读失败 / 落库值损坏 一律降级全局默认。

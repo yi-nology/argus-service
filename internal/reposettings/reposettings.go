@@ -172,11 +172,14 @@ func Parse(data []byte) (*Settings, error) {
 func (s *Settings) Normalize() ([]byte, error) { return json.Marshal(s) }
 
 // IsZero 全部字段未设置（调用方应拒收——空覆盖无意义，语义等同 DELETE）。
+// 字段清单与 Settings 逐一对应——加字段必须同步本函数（Effort 曾漏网：
+// {"effort":"strict"} 被判空覆盖，G7 旋钮从 API 根本写不进去）。
 func (s *Settings) IsZero() bool {
 	return s == nil || (s.MonthlyTokenBudget == nil && s.TaskTokenBudget == nil &&
 		s.MaxDiffChars == nil && s.ReportTemplate == nil &&
 		s.CommentThrottleMinutes == nil && s.FindingsCap == nil &&
-		s.SeverityFloor == nil && s.OCRDelegateEnabled == nil)
+		s.SeverityFloor == nil && s.OCRDelegateEnabled == nil &&
+		s.Effort == nil)
 }
 
 // MonthlyTokenBudgetOr 生效值：未设置落 def（调用方传全局缺省）。nil receiver
