@@ -157,7 +157,12 @@ func (d *Dispatcher) executeSelection(ctx context.Context, o *Outcome, reg *Regi
 	// best-of-N 路径（v3.10.0）：N 份采样并发执行、逐采样独立超时，
 	// 聚合后按一次插件执行配对熔断（Allow 一次 → Success/Failure/Abandon
 	// 恰好其一）；部分成功照常产结果，降级注记随 plugin.Result.Notes 透出。
-	if n := ClampReviewN(reg.Manifest.ReviewN); n > 1 {
+	// G7：任务级 ReviewN（effort 档派生）覆盖 manifest 缺省——用户旋钮优先。
+	n := reg.Manifest.ReviewN
+	if task.ReviewN > 0 {
+		n = task.ReviewN
+	}
+	if n = ClampReviewN(n); n > 1 {
 		d.runSampledSelection(ctx, o, reg, task, n, timeout, brk, gen, hook)
 		return
 	}

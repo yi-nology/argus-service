@@ -349,6 +349,17 @@ func loadTaskKnobs(r *Runner, ctx context.Context, task *storage.Task) taskKnobs
 	k.severityFloor = rs.SeverityFloorOr("")
 	k.ocrDelegateEnabled = rs.OCRDelegateEnabledOr(true)
 	k.reportTemplate = rs.ReportTemplateOr("")
+	// G7 effort 分档：预算倍率在此生效（low×0.5/strict×2）。adaptive 预算侧
+	// 恒基准——预算先闸后建（budgetGate 在 prepareContext 之前），diff 体量
+	// 此刻不可得；adaptive 的升档（strict 语义）在 buildPluginTask 按 diff
+	// 解析后只作用于采样数。effort 仅显式设置时进 taskKnobs（空 = 未设置，
+	// 采样数落 manifest 缺省——不与插件声明的 reviewN 抢覆盖）。
+	if rs.Effort != nil {
+		k.effort = rs.EffortOf()
+		if scale := reposettings.EffortBudgetScale(k.effort); scale != 1 {
+			k.taskTokenBudget = int(float64(k.taskTokenBudget) * scale)
+		}
+	}
 	if k.reportTemplate != "" && !reporttmpl.IsValid(k.reportTemplate) {
 		r.Log.Warn("argus.runner.knobs_template_invalid", "task", task.ID,
 			"repo", task.Owner+"/"+task.Repo, "value", k.reportTemplate)
