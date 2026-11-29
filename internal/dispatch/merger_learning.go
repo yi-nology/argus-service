@@ -14,17 +14,35 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
+// consumableLowPatterns G5 降噪消费取数单源（learning.FilterConsumable 注释
+// 的接线面：本包两处 + runner reviewHints 各自取数后过滤）：审阅增强读侧 +
+// 消费过滤——rejected 不参与降噪。store 无审阅维度（只实现 domain.PatternStore
+// 的旧测试面）时回落未过滤读侧：该面上不存在 rejected（审阅列都没有），语义等价。
+func (m *Merger) consumableLowPatterns(ctx context.Context, pr plugin.PRContext,
+	minSamples int, maxConfidence float64, limit int) ([]learning.PatternState, error) {
+	if rs, ok := m.patterns.(learning.ReviewedPatternStore); ok {
+		reviewed, err := rs.ListLowConfidenceReviews(ctx, pr.Platform, pr.Owner, pr.Repo,
+			minSamples, maxConfidence, limit)
+		if err != nil {
+			return nil, err
+		}
+		return learning.FilterConsumable(reviewed), nil
+	}
+	return m.patterns.ListLowConfidencePatterns(ctx, pr.Platform, pr.Owner, pr.Repo,
+		minSamples, maxConfidence, limit)
+}
+
 // applyLearning 学习环闸门与标注（顺序不变量：HardFloor 丢弃 → PatternPosted 记账
 // → SoftFloor 标注 → 展示标注，错账史见 v3.9.0/v3.9.1）。
 func (m *Merger) applyLearning(ctx context.Context, pr plugin.PRContext, at time.Time,
 	out *plugin.MergedFindings, pendings []mergePending) {
 	// 学习环：一次性拉本仓库低置信模式（HardFloor），供丢弃与标注共用；
 	// 建 key 索引后循环内 O(1) 查表（原 matchLowPattern 为 O(n·m) 线扫 + 每条
-	// finding 重算 PatternKey，意见多的 PR 在热路径上）。
+	// finding 重算 PatternKey，意见多的 PR 在热路径上）。G5：取数过消费过滤
+	//（rejected 不参与降噪）。
 	var lowIdx map[string]*learning.PatternState
 	if m.learn.Enabled && m.patterns != nil {
-		ps, err := m.patterns.ListLowConfidencePatterns(ctx, pr.Platform, pr.Owner, pr.Repo,
-			m.learn.MinSamples, m.learn.SoftFloor, 0)
+		ps, err := m.consumableLowPatterns(ctx, pr, m.learn.MinSamples, m.learn.SoftFloor, 0)
 		if err != nil {
 			m.log.Warn("argus.merger.pattern_list_failed", "error", err.Error())
 		} else {

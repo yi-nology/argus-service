@@ -29,7 +29,7 @@ func TestMergeGroupsSameLocationAcrossPlugins(t *testing.T) {
 				{File: "main.go", Line: 19, Severity: plugin.SeverityMedium,
 					Comment: "参数长度未校验，短参数将触发 slice bounds out of range"},
 			}}},
-		}, time.Now())
+		}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestMergeKeepsDistinctLocationsSeparate(t *testing.T) {
 			{Name: "security", Result: &plugin.Result{Findings: []domain.Finding{
 				{File: "a.go", Line: 32, Severity: plugin.SeverityLow, Comment: "问题甲的变体"},
 			}}},
-		}, time.Now())
+		}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

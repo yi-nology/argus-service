@@ -23,3 +23,27 @@ func TestGuidelinesPrompt_PrevFindings(t *testing.T) {
 		t.Fatalf("应回指路径纪律: %q", out)
 	}
 }
+
+// guidelinesPrompt 全工件段：仓库指引 / 高误报模式 / OCR·码图·影响面循环段
+// 都只在对应工件存在时注入——此前只有 PrevFindings 段有测试，其余段零覆盖。
+func TestGuidelinesPrompt_AllArtifactSections(t *testing.T) {
+	task := plugin.Task{Artifacts: map[string]string{
+		plugin.ArtifactReviewGuidelines: "GUIDE-TEXT",
+		plugin.ArtifactReviewHints:      "HINT-TEXT",
+		plugin.ArtifactOCRTriage:        "OCR-TRIAGE",
+		plugin.ArtifactOCRRules:         "OCR-RULES",
+		plugin.ArtifactCodegraphTouched: "CODEGRAPH",
+		plugin.ArtifactRelatedContracts: "CONTRACTS",
+		plugin.ArtifactImpactSummary:    "IMPACT",
+	}}
+	out := guidelinesPrompt(task)
+	for _, want := range []string{
+		"GUIDE-TEXT", "HINT-TEXT", "OCR-TRIAGE", "OCR-RULES",
+		"CODEGRAPH", "CONTRACTS", "IMPACT",
+		"仓库自定义审查指引", "历史高误报模式",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("缺段/内容 %q:\n%s", want, out)
+		}
+	}
+}

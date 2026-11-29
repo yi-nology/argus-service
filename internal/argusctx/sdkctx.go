@@ -288,6 +288,16 @@ func (s *SDKCtx) GitHubAppToken(ctx context.Context) string {
 	return tok
 }
 
+// RawToken 平台原始 token（PAT / GitHub App，App 优先回落 PAT——与 rawTokenFor
+// 同判据的导出面）：check-runs 裸 HTTP 面（platformcheck Checks 等）用。
+// 空串 = 该平台无凭证。
+func (s *SDKCtx) RawToken(platform string) string {
+	if s == nil || s.rawTokenFor == nil {
+		return ""
+	}
+	return s.rawTokenFor(platform)
+}
+
 // IsRepoGone 判定「仓库不存在/无权」（平台 SDK 的 ErrNotFound 哨兵或 404
 // status）：轮询清单/启动 ensure 的配置卫生面用——已删仓库不应每轮白烧 API。
 func IsRepoGone(err error) bool {

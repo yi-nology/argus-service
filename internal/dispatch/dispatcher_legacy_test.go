@@ -117,7 +117,7 @@ func TestMerger(t *testing.T) {
 		},
 	}
 	merged, err := m.Merge(context.Background(), plugin.PRContext{Platform: "gitea", Owner: "o", Repo: "r", Number: "1"},
-		"task-1", outcomes, time.Now())
+		"task-1", outcomes, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

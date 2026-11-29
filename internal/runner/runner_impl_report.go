@@ -9,6 +9,7 @@ import (
 
 	"github.com/oagentkit/llm"
 	"github.com/oagentkit/textx/textutil"
+	"github.com/yi-nology/argus/internal/learning"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reportview"
@@ -20,12 +21,15 @@ func reviewHints(r *Runner, ctx context.Context, pr *plugin.PRContext) string {
 	if pr == nil || !r.Learning.Enabled || r.Store == nil {
 		return ""
 	}
-	list, err := r.Store.ListLowConfidencePatterns(ctx, pr.Platform, pr.Owner, pr.Repo,
+	// G5：消费过滤（rejected 不参与降噪）——审阅增强读侧 + FilterConsumable。
+	reviewed, err := r.Store.ListLowConfidenceReviews(ctx, pr.Platform, pr.Owner, pr.Repo,
 		r.Learning.MinSamples, r.Learning.InjectFloor, r.Learning.InjectTopN)
-	if err != nil || len(list) == 0 {
-		if err != nil {
-			r.Log.Warn("argus.regret.hints_failed", "error", err.Error())
-		}
+	if err != nil {
+		r.Log.Warn("argus.regret.hints_failed", "error", err.Error())
+		return ""
+	}
+	list := learning.FilterConsumable(reviewed)
+	if len(list) == 0 {
 		return ""
 	}
 	var b strings.Builder
