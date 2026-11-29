@@ -106,7 +106,13 @@ func finishTask(r *Runner, ctx context.Context, w terminalWrite) (fenced bool, e
 	// 审查不回帖，订阅方按需轮询 findings；词表可扩，本次不扩 wire 契约）。
 	// 失败/取消路径 ctx 可能已死：与终态写同款 WithoutCancel。
 	if !w.Task.DryRun {
-		w.Task.Status = status // 终态回填内存视图（FinishTaskFenced 只写库不动结构）
+		// 终态回填内存视图（FinishTaskFenced 只写库不动结构）——webhook 载荷
+		// 从内存 task 组装，不回填则 verdict/fail_reason 恒空（实测缺陷）。
+		w.Task.Status = status
+		w.Task.Verdict = w.Verdict
+		if w.Cause == causeFailed && w.FailReason != "" {
+			w.Task.FailReason = w.FailReason
+		}
 		switch status {
 		case storage.StatusDone:
 			webhookout.NotifyTaskDone(context.WithoutCancel(ctx), w.Task)

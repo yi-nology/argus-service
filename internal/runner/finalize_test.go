@@ -343,3 +343,51 @@ func TestFinishTaskWebhookNotify(t *testing.T) {
 		})
 	}
 }
+
+// TestFinishTaskWebhookPayloadBackfill G4 载荷回填（实测缺陷回归钉）：
+// FinishTaskFenced 只写库不动内存结构——taskPayload 从内存 task 组装，须在
+// Notify 前回填 verdict/fail_reason，否则订阅方收到的载荷两字段恒空。
+func TestFinishTaskWebhookPayloadBackfill(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "wh.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	store.RunnerID = "runner-a"
+
+	b := webhookout.NewBus(store, logx.Nop())
+	webhookout.SetDefault(b)
+	t.Cleanup(func() { webhookout.SetDefault(nil) })
+	ctx := context.Background()
+	if err := store.CreateWebhookSubscription(ctx, &storage.WebhookSubscription{
+		ID: "s1", URL: "https://example.invalid/a", EventTypes: "*", Status: "active",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r := &Runner{Store: store, Bus: oagentprogress.NewBus[progress.Event](), Log: logx.Nop()}
+	task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "o", "r", "8")
+	if err := store.CreateTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	q := &worker.StoreQueue{Store: store}
+	if _, ok, err := q.ClaimNextPending(ctx); err != nil || !ok {
+		t.Fatalf("claim: ok=%v err=%v", ok, err)
+	}
+	if _, ferr := finishTask(r, ctx, terminalWrite{
+		Task: task, Cause: causeFailed, Verdict: "", FailReason: "boom 上游炸了", Announce: true,
+	}); ferr != nil {
+		t.Fatalf("finishTask: %v", ferr)
+	}
+	delivs, err := store.ListWebhookDeliveries(ctx, "", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(delivs) != 1 {
+		t.Fatalf("应 1 条 task.failed 投递: %+v", delivs)
+	}
+	payload := delivs[0].Payload
+	if !strings.Contains(payload, "boom 上游炸了") {
+		t.Fatalf("载荷应含 fail_reason（回填前恒空）: %s", payload)
+	}
+}
