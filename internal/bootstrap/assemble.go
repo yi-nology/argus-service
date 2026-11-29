@@ -26,6 +26,7 @@ import (
 	"github.com/yi-nology/argus/internal/execpolicy"
 	"github.com/yi-nology/argus/internal/memorykernel"
 	"github.com/yi-nology/argus/internal/notify"
+	"github.com/yi-nology/argus/internal/osbsandbox"
 	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/poster"
 	"github.com/yi-nology/argus/internal/progress"
@@ -79,6 +80,9 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 	// acpx 执行沙箱的出站声明（#37）：ARGUS_ACPX_EGRESS_MODE=unrestricted|proxy|denied
 	// + PROXY/ALLOW/BYPASS。受限档缺强制后端时 agent 会在 Run 前被拒（fail closed）。
 	acpxsandbox.ConfigureFromEnv(log)
+	// OpenSandbox 远端沙箱执行面（ARGUS_OSB_*）：未配置端点时一切执行路径
+	// 保持原样；配置了验证镜像后确定性验证整体走沙箱（internal/osbsandbox）。
+	osbsandbox.ConfigureFromEnv(log)
 	sys := &System{}
 
 	// ---- L5 上下文：SDK 封装 + workcopy 实例隔离池 ----

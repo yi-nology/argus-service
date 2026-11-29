@@ -2,11 +2,19 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
+
+	"github.com/yi-nology/argus/internal/osbsandbox"
 )
 
 func TestExtractGoTestFiles(t *testing.T) {
@@ -112,4 +120,112 @@ func mustReadFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestRunVerifyCmdOSB OpenSandbox 档：同路径挂载 + fail-closed（服务不可达不回退本地）。
+func TestRunVerifyCmdOSB(t *testing.T) {
+	var mu sync.Mutex
+	var gotMount string
+	var gotArgv []string
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sandboxes":
+			var body struct {
+				Volumes []struct {
+					Host struct {
+						Path string `json:"path"`
+					} `json:"host"`
+				} `json:"volumes"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			if len(body.Volumes) > 0 {
+				gotMount = body.Volumes[0].Host.Path
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"id":"sb-1","status":{"state":"Running"}}`))
+		case r.URL.Path == "/v1/sandboxes/sb-1/endpoints/44772":
+			_, _ = w.Write([]byte(`{"endpoint":"` + srv.URL + `"}`))
+		case r.URL.Path == "/ping":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/command":
+			var body struct {
+				Argv []string `json:"argv"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			gotArgv = body.Argv
+			mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(`{"type":"stdout","text":"sandbox-ok\n"}` + "\n\n" +
+				`{"type":"execution_complete","exit_code":0}` + "\n\n"))
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/sandboxes":
+			_, _ = w.Write([]byte(`{"items":[],"pagination":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	osbsandbox.Configure(osbsandbox.Settings{
+		Endpoint:    srv.URL,
+		Isolation:   kernelbackend.IsolationContainer,
+		VerifyImage: "verify:latest",
+		Mounts:      osbsandbox.MountPolicy{AllowedSources: []string{dir}, AllowWritable: true},
+	}, nil)
+	t.Cleanup(func() { osbsandbox.Configure(osbsandbox.Settings{}, nil) })
+
+	ok, out := runVerifyCmd(context.Background(), VerifyConfig{Cmd: `echo hi`, Timeout: 10 * time.Second}, dir)
+	if !ok || !strings.Contains(out, "sandbox-ok") {
+		t.Fatalf("沙箱路径应成功：%v / %q", ok, out)
+	}
+	mu.Lock()
+	if len(gotArgv) != 3 || gotArgv[0] != "sh" || gotArgv[2] != "echo hi" {
+		t.Fatalf("argv 映射不符：%v", gotArgv)
+	}
+	if gotMount != dir {
+		t.Fatalf("同路径挂载不符：%q != %q", gotMount, dir)
+	}
+	mu.Unlock() // 提前解琐：下面的 fail-closed 面不碰记录
+
+	// fail-closed：服务不可达 ⇒ false，绝不静默回退本地跑（声明与执行不许脱节）。
+	osbsandbox.Configure(osbsandbox.Settings{
+		Endpoint:    "http://127.0.0.1:1", // 必拒
+		Isolation:   kernelbackend.IsolationContainer,
+		VerifyImage: "verify:latest",
+	}, nil)
+	ok, out = runVerifyCmd(context.Background(), VerifyConfig{Cmd: `echo local-fallback`, Timeout: 5 * time.Second}, dir)
+	if ok || strings.Contains(out, "local-fallback") {
+		t.Fatalf("服务不可达必须 fail-closed，不许回退本地：%v / %q", ok, out)
+	}
+}
+
+// TestRunVerifyCmdOSBReal 真服务验收（GAK_OSB_E2E_* 门控，缺省显式 skip）：
+// 验证路径的 volumes 同路径挂载是 fake 证不了的线上形态，以真服务为准。
+func TestRunVerifyCmdOSBReal(t *testing.T) {
+	endpoint := os.Getenv("GAK_OSB_E2E_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("未设 GAK_OSB_E2E_ENDPOINT：真服务验收需要 OpenSandbox 服务端")
+	}
+	dir := t.TempDir()
+	mustWriteFile(t, filepath.Join(dir, "marker.txt"), "ok\n")
+	osbsandbox.Configure(osbsandbox.Settings{
+		Endpoint:    endpoint,
+		APIKey:      os.Getenv("GAK_OSB_E2E_API_KEY"),
+		Isolation:   kernelbackend.IsolationContainer,
+		VerifyImage: "alpine:3.20",
+		Mounts:      osbsandbox.MountPolicy{AllowedSources: []string{dir}, AllowWritable: true},
+	}, nil)
+	t.Cleanup(func() { osbsandbox.Configure(osbsandbox.Settings{}, nil) })
+
+	ok, out := runVerifyCmd(context.Background(),
+		VerifyConfig{Cmd: `test -f {dir}/marker.txt && echo verified`, Timeout: 2 * time.Minute}, dir)
+	if !ok || !strings.Contains(out, "verified") {
+		t.Fatalf("真服务验证路径失败：%v / %q", ok, out)
+	}
 }
