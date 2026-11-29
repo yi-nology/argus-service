@@ -70,6 +70,9 @@ type WebhookInboundPayload struct {
 	EventType string `json:"event_type,omitempty" gorm:"column:event_type;size:48"`
 	// Payload 载荷原文（截断到 ARGUS_WEBHOOK_PAYLOAD_CAP，缺省 256KB）。
 	Payload string `json:"payload,omitempty" gorm:"column:payload;type:text"`
+	// HeadersJSON 入站请求头（D4 完整重放的重建面）：JSON 编码的 header 名→值列表。
+	// 存前剔除凭证类头（Authorization/Cookie 等）——留痕是排查/重放面，不是凭证库。
+	HeadersJSON string `json:"headers_json,omitempty" gorm:"column:headers_json;type:text"`
 	// SignatureOK 签名校验结果（false 也留痕——正是最需要排查的场景）。
 	SignatureOK bool `json:"signature_ok" gorm:"column:signature_ok;not null;default:false"`
 	// TaskID 该载荷派生出的任务（未派生为空）。
