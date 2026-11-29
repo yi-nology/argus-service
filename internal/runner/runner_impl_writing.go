@@ -63,7 +63,7 @@ func runWriting(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.P
 	// 报告正文：任务头 + 写作产物（与审查报告同 header 格式，TaskAPI 可查）。
 	rep := reportview.Report{
 		TaskID: task.ID, HeadSHA: pr.HeadSHA, Version: r.Version,
-		ShowCompliance: false,
+		Kind: task.Kind, ShowCompliance: false,
 	}
 	body := reportview.Render(rep)
 	body += "\n## ✍️ 写作产物（" + task.Kind + "）\n\n" + strings.TrimSpace(out.Summary)

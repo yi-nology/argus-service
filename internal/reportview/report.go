@@ -53,9 +53,13 @@ type ScopeView struct {
 
 // Report 报告输入（由 workflow/poster 组装，渲染函数不做业务判断）。
 type Report struct {
-	TaskID    string
-	HeadSHA   string
-	Version   string
+	TaskID  string
+	HeadSHA string
+	Version string
+	// Kind 任务 kind（domain.TaskKind* 词表）——报告标题按 kind 取（此前写死
+	// 「需求复核报告」，code_review/visual_check/写作面全被套需求壳）。空 =
+	// 回退需求复核标题（装配失误不炸报告面）。
+	Kind      string
 	ReqSource string // "issue #12" | "PR 描述" | ""（空渲染"未关联需求"）
 	// Template 报告契约模板键（v6.10.0：standard|analyst|minimal，词单源
 	// reporttmpl——runner 经 reporttmpl.Resolve 裁决后写入）。空/未知值回退
@@ -140,14 +144,34 @@ func Render(r Report) string {
 	}
 }
 
+// reportTitle 报告标题按任务 kind 取（domain.TaskKind* 词表单源；未识别/空
+// 回退需求复核——装配失误不炸报告面）。compliance 段的「需求源」后缀由
+// renderCompliance 续写（标题行不带尾换行的相邻写契约保持不变）。
+func reportTitle(kind string) string {
+	switch kind {
+	case "code_review":
+		return "## 📋 Argus 代码审查报告"
+	case "visual_check":
+		return "## 📋 Argus 视觉检查报告"
+	case "ci_analysis":
+		return "## 📋 Argus CI 失败归因报告"
+	case "describe", "changelog", "diff_preview":
+		return "## ✍️ Argus 写作产物"
+	default: // requirement_compliance / 空 / 未知
+		return "## 📋 Argus 需求复核报告"
+	}
+}
+
 // renderStandard 标准模板（v6.10.0 前唯一形态，行为逐字节保留）。
 func renderStandard(r Report) string {
 	var b strings.Builder
 	b.WriteString(ReportHeaderHTML(r.TaskID, r.HeadSHA, r.Version))
-	b.WriteString("\n## 📋 Argus 需求复核报告")
+	b.WriteString("\n" + reportTitle(r.Kind))
 
 	if r.ShowCompliance {
-		renderCompliance(&b, r)
+		renderCompliance(&b, r) // 续写「（需求源: …）」并收行
+	} else {
+		b.WriteString("\n")
 	}
 
 	if len(r.Findings) > 0 {
