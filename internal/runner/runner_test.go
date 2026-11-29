@@ -38,7 +38,7 @@ func TestBuildWorkflowClientWiring(t *testing.T) {
 		LLMLimiter: ratelimit.NewTokenBucketFloat(5, 5),
 		Log:        logx.Nop(),
 	}
-	wf := r.buildWorkflow(nil)
+	wf := buildWorkflow(r, context.Background(), nil)
 	c, ok := wf.LLM.(*llm.Client)
 	if !ok {
 		t.Fatalf("无 Generator 时应装配 Client, got %T", wf.LLM)
@@ -63,7 +63,7 @@ func TestBuildWorkflowStageRouter(t *testing.T) {
 		StageLLMs: map[string]llm.Generator{"R1": gen},
 		Log:       logx.Nop(),
 	}
-	wf := r.buildWorkflow(nil)
+	wf := buildWorkflow(r, context.Background(), nil)
 	if _, ok := wf.LLM.(*llm.StageRouter); !ok {
 		t.Fatalf("配置 StageLLMs 应装配 StageRouter, got %T", wf.LLM)
 	}

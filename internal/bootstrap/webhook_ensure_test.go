@@ -61,7 +61,7 @@ func TestEnsureWebhooksCreatesAndPatchesSecret(t *testing.T) {
 		},
 	}
 	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
-	ensureWebhooks(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets)
+	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets, nil)
 
 	if f.createN != 1 {
 		t.Fatalf("应创建 1 次，got %d", f.createN)
@@ -90,7 +90,7 @@ func TestEnsureWebhooksMatchRotatesSecret(t *testing.T) {
 		},
 	}
 	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
-	ensureWebhooks(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets)
+	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets, nil)
 
 	if f.createN != 0 {
 		t.Fatalf("match 不应新建: createN=%d", f.createN)
@@ -117,7 +117,7 @@ func TestEnsureWebhooksConflictNotFailed(t *testing.T) {
 		},
 	}
 	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
-	sum := ensureWebhooks(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets)
+	sum := ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets, nil)
 
 	if f.createN != 0 || f.updateN != 1 {
 		t.Fatalf("conflict 应走 patch 路径且零新建: create=%d update=%d", f.createN, f.updateN)
@@ -140,8 +140,8 @@ func TestEnsureWebhooksSkipsNoSecret(t *testing.T) {
 			"gitea": {Token: "t"},
 		},
 	}
-	ensureWebhooks(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
-		[]poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}})
+	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
+		[]poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}, nil)
 	if f.createN != 0 || f.updateN != 0 {
 		t.Fatalf("缺 secret 应跳过，got create=%d update=%d", f.createN, f.updateN)
 	}

@@ -143,7 +143,7 @@ func TestInvokeMalformedJSON(t *testing.T) {
 }
 
 func TestNewUnknownAgent(t *testing.T) {
-	if _, err := New(plugin.AgentManifest{Name: "x"}, "no-such-agent", nil,
+	if _, err := NewWithOptions(plugin.AgentManifest{Name: "x"}, Options{Agent: "no-such-agent"}, nil,
 		logx.Nop()); err == nil {
 		t.Fatal("未注册 agent 应报错")
 	}
@@ -152,7 +152,7 @@ func TestNewUnknownAgent(t *testing.T) {
 func TestNewBinaryMissing(t *testing.T) {
 	// 隔离 PATH 为空目录：保证任何 agent 的 CLI 都不存在（不依赖本机安装状态）
 	t.Setenv("PATH", t.TempDir())
-	_, err := New(plugin.AgentManifest{Name: "x"}, "mimo", nil, logx.Nop())
+	_, err := NewWithOptions(plugin.AgentManifest{Name: "x"}, Options{Agent: "mimo"}, nil, logx.Nop())
 	if !errors.Is(err, ErrBinaryMissing) {
 		t.Fatalf("应返回 ErrBinaryMissing，得到 %v", err)
 	}
