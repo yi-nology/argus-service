@@ -63,11 +63,8 @@ type platformsBody struct {
 }
 
 func (b platformsBody) toInput() PlatformAccountInput {
-	return PlatformAccountInput{
-		Key: b.Key, Name: b.Name, BaseURL: b.BaseURL,
-		Token: b.Token, WriteToken: b.WriteToken, Secret: b.Secret,
-		TokenStyle: b.TokenStyle, SkipTLS: b.SkipTLS, IsDefault: b.IsDefault,
-	}
+	// 字段同构（同名同序同型），直接转换（staticcheck S1016）。
+	return PlatformAccountInput(b)
 }
 
 // platformsListHandler GET /platforms：全量账户（掩码视图，无凭据明文）。
