@@ -79,6 +79,9 @@ func RenderDoc(spec *Spec) string {
 	renderLearningsSchemas(e)
 	// D8 客户端遥测手挂路由 schema（与 service_telemetry_routes.go 对齐）。
 	renderTelemetrySchema(e)
+	// v8.11.0 平台账户管理面 schema（与 service_impl_platforms.go 对齐；
+	// 凭据只进不出——读侧 has_* 布尔）。
+	renderPlatformsSchemas(e)
 	e.pop()
 	return e.String()
 }

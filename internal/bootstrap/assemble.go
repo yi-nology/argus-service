@@ -197,7 +197,7 @@ func initSDKAndWorkcopy(cfg *config.Config, log logx.Logger, instanceID string) 
 	}
 	wc := workcopy.NewPool(wcRoot, log)
 	wc.CredentialOf = func(platform string) (string, string, bool) {
-		pc, ok := cfg.Platforms[platform]
+		pc, ok := cfg.Platform(platform)
 		// GitHub App 认证时，优先用 installation token（TokenSource 临期懒续期，
 		// v5.3.2；取值失败回落 PAT 与未启用路径同形）
 		if platform == "github" && sdk.HasGitHubApp() {
@@ -214,7 +214,7 @@ func initSDKAndWorkcopy(cfg *config.Config, log logx.Logger, instanceID string) 
 		return base, pc.WriteTokenOf(), ok
 	}
 	wc.InsecureTLSOf = func(platform string) bool {
-		return cfg.Platforms[platform].SkipTLS
+		return cfg.PlatformSkipTLS(platform)
 	}
 	// 租户工作副本池（#81）：TenantProfiles 配了平台凭证覆盖的租户各建独立池
 	//（<实例根>/t-<tenant>）——目录与凭证按租户分桶。CredentialOf 租户感知：
@@ -247,7 +247,7 @@ func initSDKAndWorkcopy(cfg *config.Config, log logx.Logger, instanceID string) 
 				return base, pc.WriteTokenOf(), true
 			}
 			// 未覆盖平台回落全局凭证（租户池里审查他平台仓的兼容形态）。
-			pc, ok := cfg.Platforms[platform]
+			pc, ok := cfg.Platform(platform)
 			base := service.GitHostBase(platform, pc.BaseURL)
 			if base == "" {
 				return "", "", false
@@ -258,7 +258,7 @@ func initSDKAndWorkcopy(cfg *config.Config, log logx.Logger, instanceID string) 
 			if pc, ok := prof.Platforms[platform]; ok {
 				return pc.SkipTLS
 			}
-			return cfg.Platforms[platform].SkipTLS
+			return cfg.PlatformSkipTLS(platform)
 		}
 		tenantPools[tid] = tp
 	}

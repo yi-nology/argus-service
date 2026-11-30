@@ -59,7 +59,7 @@ func validRepoSettingsPlatform(s *Service, platform string) bool {
 	if platform == "" {
 		return false
 	}
-	_, ok := s.Cfg.Platforms[platform]
+	_, ok := s.Cfg.Platform(platform)
 	return ok
 }
 

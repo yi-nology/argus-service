@@ -27,6 +27,7 @@ var purgeTargets = []string{
 	"budget_reservations", "event_outbox", "comment_deliveries",
 	"fp_case_buckets", "side_effect_release_audits",
 	"side_effects", "side_effect_fences",
+	"platform_accounts",
 }
 
 // purgeTenant 的包级实现（转发壳见原文件）。

@@ -109,7 +109,7 @@ func ensureWebhooksTenant(ctx context.Context, sdk webhookSDK, cfg *config.Confi
 			sum.failed++
 			continue
 		}
-		pc := cfg.Platforms[t.Platform]
+		pc, _ := cfg.Platform(t.Platform)
 		if pc.Token == "" {
 			log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
 				"repo", t.Owner+"/"+t.Repo, "reason", "平台未配 token")
