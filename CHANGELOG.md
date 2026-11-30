@@ -3,6 +3,24 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v8.10.2] — 2026-11-30
+
+### fix(console): /auth/me 回填 user_id + /console/options 增 deployed_platforms（表单默认平台接线修复）
+
+
+### fix(console): /auth/me 回填 user_id + /console/options 增 deployed_platforms——表单默认平台两处接线修复
+
+- authMe：IDL optional user_id 此前从未接线（「我的权限」恒显「—」）——
+- best-effort 按 username 回查 users 表回填（静态 token 留空）
+- consoleOptions：platforms 仍是 SDK 注册全集（防漂移契约钉不动），新增
+- deployed_platforms=本部署装配且有凭证的平台（requirePlatform 同判据）——
+- 前端表单默认值此前取全集首个（gitea），在仅装配 GitLab 的部署上创建/
+- 查询必被平台准入拒绝
+- 前端配套 defaultPlatform()（v9.0.1）消费 deployed_platforms
+
+### chore(deploy): 43 清单镜像对齐 v8.10.1 在役实态（后端双副本+迁移 Job 先行）
+
+
 ## [v8.10.1] — 2026-11-30
 
 ### fix(fixpush): 修复 CR 目标分支按原 MR 状态解析——merged/closed 回落原 target（缺陷⑥）
