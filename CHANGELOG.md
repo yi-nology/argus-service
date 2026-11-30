@@ -3,6 +3,219 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v8.9.1] — 2026-11-30
+
+### fix(effect): 裁决器资源解析剥租户前缀——StripTenant 单源（43 实弹第五缺陷）
+
+- 编码器（pushEffectResource/prEffectResource）经 tenant.Key 连 default 租户
+- 都产出 "<tid>/branch:..."/"<tid>/pr:..."，但 push/comment 两个裁决器只认
+- 无前缀词头——对账器每分钟对 fix:push:*:confirm 报 unknown key type 空转，
+- uncertain 行永不裁决、confirm 永远被闸死（v8.8.6 在役 43 实弹复现）。
+- merge 裁决器与 ParseResourceTenant 早有正确剥前缀逻辑，本次抽 StripTenant
+- 单源收编三处；回环钉补编码器真实形态（default/ 前缀）到 push/comment
+- 解析表与 encoders-parse-back 测试。
+
+### fix(adapter_builtin): ReAct 空模型守卫——占位桩 RawModel nil 不再瞬炸 (#127)
+
+- #125 的占位桩让单轮路径干净失败，但 ReAct 路径 `NewEinoChat(r.reviewerReactModel())`
+- 拿到 nil 模型进 RunReAct 必 panic（dispatcher 兜住但 ERROR 噪声；实测
+- correctness/security duration_ms=0 瞬炸）。入口守卫返回明确错误 → Invoke
+- 既有降级链 → 单轮撞占位桩错误 → 插件干净失败「LLM 未配置」。
+
+### fix(bootstrap): builtin 无 LLM 用共享占位桩——不再造坏客户端每次执行 panic (#125)
+
+- 与 runner 侧 noLLM 同根第二处：OPENAI_* 未配时 newBuiltinAgent 仍
+- llm.NewClient(nil, …) 造出 Model=nil 的坏客户端——插件注册后每次执行都
+- nil panic（dispatcher 兜住但 ERROR 噪声 + 白烧一轮；实测任务
+- t-f9d61adee31b4dc911281341 日志 correctness/security 双 panic）。
+- 设计钉（TestBuildRegistryDisablesUnavailableVariants）：无 LLM 的 builtin
+- 仍应注册（运行期不可用由配置层告警）——故不改停用语义，改客户端为共享占位
+- 桩 internal/llmnoop（Generate/GenerateJSON 返回明确错误、RawModel nil、
+- UsedTokens 0；runner 工作流阶段同源换用）。插件照常注册，运行期返回
+- 「LLM 未配置」而非 panic。
+- 验证：干净树 go build 绿；bootstrap 包全测绿（含构造路径覆盖钉
+- TestNewBuiltinAgentModelPaths——无 LLM 走桩 / 有模型走完整构造）；
+- 覆盖率 55.9% 与 main 同水位（ratchet 容差内）。
+
+### feat(webhook,findings): D4 完整重放 + G3 人工归因入口——留痕可复现与人比推断权威 (#126)
+
+- D4 完整重放（#120 留痕/读侧/血缘/幂等已交付后的最后一块）：
+- webhookAdmission 拆出框架无关入参 webhookInbound（Method/Path/Body/Headers/
+- Remote）——live 从 Hertz 构造，重放从留痕行重建，签名/解析/幂等/限速闸
+- 对两条路径一视同仁（body 未变 ⇒ 存档签名原样复验）。
+- 留痕行加 headers_json（凭证类头 Authorization/Cookie 等剔除后落库——留痕
+- 是排查面不是凭证库）；重放经 processWebhook 走完整派发（installation/
+- comment/ pipeline / CR 过滤 / 建任务），返回派生任务与 duplicate 判定。
+- webhookInbound 类型与头编解码挪入 service_webhook_inbound.go（inbound
+- 生命周期单源；service_impl_webhook.go 回到 400 行阈值内）。
+- G3 人工归因入口（MarkPrintIgnored/MarkPrintAddressedManual 此前零 API 挂载）：
+- POST /findings/:fp/ignore 与 /findings/:fp/addressed（手挂面，与 G4/D4/G5
+- 同档）：短码解析入库意见 → 置 resolution=ignored/addressed——人工结论覆盖
+- 自动保守推断（人比推断权威）。
+- 写面纪律与 /findings/suppress 同族：admin scope 二次判定 + 仓库授权
+- （fail-closed）+ 入参形态校验（fp hex 短码 / number 纯数字）+ 审计留痕。
+- 矩阵不入行（TestAuthzMatrixCoversIDL：矩阵行只对 IDL 路由，手挂面方法内
+- 收口——learnings/webhook 同款）。
+- 测试：头编解码（凭证剔除/重放头保留）/ 完整重放端到端（真 SDK 签名复验 →
+- 解析 → 建任务 → 血缘行 → 二次重放 duplicate 短路）/ 归因写库 + 授权矩阵 +
+- 手挂路由端到端（Bearer 注入 scope）。门禁 make verify exit=0。
+
+### fix(runner): 无 LLM 不再造坏客户端 panic + 克隆主机平台感知派生 (#124)
+
+- 失败任务 t-f9d61adee31b4dc911281341（dry_run 重跑）实弹揭出两处引擎真 bug：
+- 1. **无 LLM 必 panic**：OPENAI_* 未配时 BuildModels 返回空栈（Generate=nil），
+- runner else 分支仍 llm.NewClient(nil, …) 造出 Model=nil 的坏客户端——R2
+- 摘要 Generate 一调就 nil 指针 panic（栈进 oagentkit 内部，task_panic 不可
+- 读）。无 LLM 部署是合法形态（仅 cli 插件可工作，boot 告警在案）——改占位
+- noLLM{}：Generate/GenerateJSON 返回明确错误（R2 走既有降级、R1/R3 诚实
+- 失败），RawModel 返回 nil，UsedTokens 返回 0。
+- 2. **克隆主机空/错**：workcopy/repomap/对账探针三路用平台 BaseURL 拼克隆
+- URL——GitHub 的 API 子域 ≠ git 主机且公网缺省 BaseURL 为空，直拼出
+- https:///owner/repo.git（克隆必挂）或 api.github.com（API 主机）。单源
+- GitHostBase：github 公网缺省 github.com、api.github.com 归一 github.com；
+- 其余平台透传（路径式 API 同主机）；无公网缺省且未配 → ""（fail-closed，
+- probeCloneURL 原判据保留）。CredentialOf 两处（默认池/租户池）与
+- cloneForMap 接线，主机不可派生时干净跳过。
+- 验证：go build ./internal/... 绿；service/bootstrap/runner/workflow 四包
+- 测试全绿；新增 TestGitHostBase/TestCloneURLPlatformAware 钉住派生矩阵。
+
+### refactor: 方向C S2——runtime 接线三件套 + G2-G5 产品面接线收口 (#123)
+
+- * refactor(loopadapt): S2 三大件接线——FanoutEmitter 同步扇出 + Session/RunID + 配置分层映射
+- 方向C S2 编排重写的核心接缝：把 runtime v0.9.0 的 Session/trace/配置分层
+- 接进 ReAct 运行编排（三条线共用的 RunReAct 单源），并解掉迁移期记档的
+- 「NewEmbedded 事件面异步转发 vs 流式必须同步有序」阻塞。
+- FanoutEmitter（tracewiring.go）：Publish 内联一级转发宿主事件面（流式
+- 增量/终稿快照的同步有序语义不变）+ 二级喂 trace.Collector（八问投影
+- 即时可见）。异步 observe 路径（bus.Subscribe + goroutine 转发）满则丢
+- 事件，同步扇出严格更优——同步流式与八问不再二选一。
+- generateOnly：只为 trace 开观测面时把模型钉回 Generate 分支（agentloop
+- 按「观测面非 nil」挂 OnDelta、eino 适配按 OnDelta 非 nil 走 Stream——
+- 不钉回去会把宿主「DeltaSink nil ⇒ 非流式」的旧 DisableStreaming 回滚
+- 开关翻掉）。无损依据：trace.Handle 只投影 round/tool/session 状态事件，
+- content_delta 八问不消费。
+- Session 接线：ReActStats 增 SessionID/RunID 运行身份（回喂重试 = 同会话
+- 两个 run，RunCount 可见重试成本）；三调用点 collector 就地取八问，
+- 最慢工具留痕（builtin/qa/r3）。
+- 配置分层：ReActSpec 即会话配置层——与 runtime.SessionOptions 同构映射
+- （SessionPrefix→ID / System / MaxRounds→Budget / Tools 空表语义）；
+- ApprovalGate 为宿主注入面（NeedsApproval 工具无闸时 agentloop 装配期
+- fail-closed，runtime 硬保证；当前三线工具表全 SafeReadOnly，闸随副作用
+- 工具生效）。
+- 原 spec.Trace（工具轨迹装饰）改名 ToolTrace——与八问 Collector 区分；
+- 三调用点局部 trace 闭包同步改名 toolTrace（防遮蔽 trace 包名）。
+- 语义边界：Emitter nil ⇔ 模型走 Generate 的开关语义逐字保留（有测试钉）；
+- fanout 一级事件面的错误照常上抛（agentloop 记 EmitFailed），二级投影不受
+- 影响。七用例覆盖：同步扇出/错误透出/流式开关守恒/非流式八问/流式双路/
+- 重试两会话 run/事件形态。
+- * test(worker): 钉死 TestScopedHeartbeatUnblocksStaleRecovery——真根因是阈值小于调度抖动
+- v8.9.0 发版 tag 上 n=2 假红（本地 5/5 过、CI 历史红绿交替、发版提交纯文档）。
+- 探针实测 heartbeat_at 是纳秒级精度——「SQLite 时间列是秒级精度」的旧注释是误导，
+- 真根因：staleAfter=100ms 小于 touch→reset 之间被调度挂起的抖动，进程被抢占
+- >100ms 时刚续期的 alive 也被判过期，两行全复位。
+- 改法（对齐 budget_reserve_test 的 CreateTask 直写心跳先例 + heartbeat_scope_test
+- 的 backdate 思路）：mkRunningPair 直接构造 running 行并把心跳回拨 2h，阈值 1h
+- ——fresh/stale 两侧各留 1h 余量，调度抖动免疫，零真实等待（50 连跑 1.9s，比旧
+- 单次 1.58s 还快）。两组行各占一号（在飞唯一约束 P1-03）。
+- 验证：-count=50 绿；整包 -race -count=10 绿；CPU 负载 + -cpu=1 下 30 连跑绿；
+- storage 心跳/复位测试 -count=10 绿；gofmt/vet 干净。
+- * feat(gap): G2-G5 接线收口——Checks 装配 / 归因改动集 / 终态 webhook / 降噪消费过滤
+- #120 的 G 产品面落地后四根线还悬着，S2 第二批全部接上（24 文件 +361/-58）：
+- 1. G2 Checks 注解化装配（bootstrap）：platformcheck.Poster 进 runner——GitHub
+- Checks 走裸 HTTP（sdk.RawToken 导出面：App 优先回落 PAT 单源），CommitStatus
+- 走 provider 断言赋值；非 GitHub 平台断言不中即沿三级降级链落 comments-only。
+- 2. G3 归因改动集穿透：verdict.attributedFiles 按增量 diffprep 口径取「本轮真改」
+- （!AlreadyReviewed），Merge→alignStaleness→alignResolution→ReconcileAfterRound
+- 全线穿参。AlreadyReviewed 文件不得算改动（会被误归成「已修复」）；无增量证据
+- 走保守退化（nil=只按本轮 findings 文件集归因）——漏归因可接受、误归因不可。
+- 3. G4 出站 webhook 终态接线（finishTask 七路终态唯一漏斗）：task.done/failed
+- 随终态落库后发；DryRun（G6）零外部副作用不发、stale 不入词表；失败/取消路径
+- ctx 可能已死，与终态写同款 WithoutCancel。
+- 4. G5 降噪消费过滤（merger_learning.consumableLowPatterns 单源）：rejected 不
+- 参与降噪——ReviewedPatternStore 走审阅读侧+FilterConsumable，旧 PatternStore
+- 无审阅维度语义等价回落。
+- 另：builtin_react/qa_react/workflow_r3 结构体字面量 gofmt 对齐；docgen 重生成
+- 依赖矩阵（bootstrap 新引 platformcheck、runner 新引 webhookout）。
+- 验证：触碰 8 包全测绿；go build ./... / gofmt / vet / staticcheck / make arch /
+- make docs-check / make modcheck 全绿。
+- * feat(orchestration): S2 G 系列编排钩子挂载——platformcheck/webhookout/learning 过滤/G3 归因改动集
+- 方向C S2 编排重写的第二段：把 #120 已建成未接线的四个 G 系列功能挂上
+- 生产调用点（features exist ≠ features work——这四个此前是零调用的死面）。
+- G2 platformcheck：buildRunner 装配 Poster（Checks=NewGitHubChecks，
+- token 走 RawToken 新导出面 App 优先回落 PAT 单源；Status=provider.
+- CommitStatusManager 断言直赋）。调用点 runner finalizeAndAnnounce 早已
+- 就位（r.Checks 未装配时整段静默跳过）——本次补上装配即全链贯通。
+- G4 webhookout 三挂点（事件随真实业务动作发，去重键幂等）：
+- ① 任务终态：finishTask 七路唯一漏斗发 task.done/task.failed（Without
+- Cancel 与终态写同款）；stale 不发（词表无 task.stale，不扩 wire 契约，
+- 词表注释留了扩展路径）；
+- ② finding.created：finalizeAndAnnounce 按报告集发射（学习环抑制的不发
+- ——意见没上报告面）；
+- ③ approval.pending：fixApprovalsReady 捕获 EnsureFixApprovals 的 pending
+- 计数（此前被丢弃）。
+- DryRun 全部不发（G6 零外部副作用语义，webhook 是出站面）。
+- G5 FilterConsumable 三点接线（rejected 不再参与降噪）：merger_learning
+- lowIdx / merger_annotate 低置信标注 / runner reviewHints R4 注入——取数
+- 换 ListLowConfidenceReviews + FilterConsumable（单源过滤策略在
+- learning 包）；store 无审阅维度回落未过滤面（该面不存在 rejected，语义
+- 等价）。dream 知识导出面不在 FilterConsumable 文档的接线清单内，未动。
+- G3 changedFiles 穿透：Merger.Merge 增 changedFiles 参数 → alignStaleness
+- → alignResolution → ReconcileAfterRound。归因改动集口径（attributedFiles）
+- 钉死误归因红线：只传真改（!AlreadyReviewed——没被重审 ≠ 被修好），
+- 且须增量对比有证明（存在 AlreadyReviewed 标记）；全量 diffprep 区分不了
+- 改动区间，保守退化 nil（漏归因可接受、误归因不可接受）。
+- 语义边界：stale 终态与失败后落库的意见不出 webhook（前者词表无项、后者
+- 未上报告面）；G5 的 dream 导出未接（非降噪消费面）；G6 的 verifyFixes 在
+- DryRun 门之前执行是既有形态（fix-push 环），本次只守住 webhook 出站面。
+- 测试：终态通知矩阵（done/failed/stale/dryRun 四态）/ attributedFiles 四口径
+- / G5 rejected 过滤 + approved 对照 / 最慢工具留痕分支（两段脚本模型）。
+- * test(gap): adapter_builtin 六个未测分支补钉——覆盖率 92.0%→100.0%
+- 覆盖率 ratchet 在 CI 压线红（adapter_builtin 0.898 vs 基线 0.904，差0.001 越过
+- 0.005 容差）；本地实测 92.0%（macOS/arm64 与 Linux/amd64 存在 ~2pp 测量漂移，
+- 漂移根因未定）。与其赌环境，把真实测试缺口补掉——六个分支全平台都零覆盖：
+- 1. guidelinesPrompt 的仓库指引/高误报/OCR·码图·影响面三段（此前仅 PrevFindings
+- 段有测试）——TestGuidelinesPrompt_AllArtifactSections
+- 2. Manifest() 与 reviewerReactModel 双 nil 回落——TestManifestAndReactModelNilFallbacks
+- 3. skill 解析失败 continue 跳过（不拖垮同批其余 skill）
+- 4. 无 toolsHook 时 Invoke 直连单轮（ReAct 降级路径已有测，直连零覆盖）
+- 5. invokeSingle 任务预算注入分支（BudgetInjector.WithBudget 换绑）
+- 补后本地 100.0%，全量 covergate global 0.715→0.716——CI 侧即便仍有 2pp 平台
+- 漂移也远高于基线，ratchet 不再压线。
+- * test(gap): 补测拆出 builtin_react_branches_test.go——440 行超 400 阈值被 arch 门禁拦
+- 追加测试把 builtin_react_test.go 顶到 440 行，撞超长文件阈值（arch 红）。
+- 按房规拆独立文件：主文件回到 375 行，分支补测自立门户，覆盖率维持 100%。
+
+### test(worker): 钉死 TestScopedHeartbeatUnblocksStaleRecovery——真根因是阈值小于调度抖动
+
+- v8.9.0 发版 tag 上 n=2 假红（本地 5/5 过、CI 历史红绿交替、发版提交纯文档）。
+- 探针实测 heartbeat_at 是纳秒级精度——「SQLite 时间列是秒级精度」的旧注释是误导，
+- 真根因：staleAfter=100ms 小于 touch→reset 之间被调度挂起的抖动，进程被抢占
+- >100ms 时刚续期的 alive 也被判过期，两行全复位。
+- 改法（对齐 budget_reserve_test 的 CreateTask 直写心跳先例 + heartbeat_scope_test
+- 的 backdate 思路）：mkRunningPair 直接构造 running 行并把心跳回拨 2h，阈值 1h
+- ——fresh/stale 两侧各留 1h 余量，调度抖动免疫，零真实等待（50 连跑 1.9s，比旧
+- 单次 1.58s 还快）。两组行各占一号（在飞唯一约束 P1-03）。
+- 验证：-count=50 绿；整包 -race -count=10 绿；CPU 负载 + -cpu=1 下 30 连跑绿；
+- storage 心跳/复位测试 -count=10 绿；gofmt/vet 干净。
+
+### docs(plan): 方向C S1 实施计划——runtime v0.9.0 升级+接缝探针三用例+废弃代码预扫清偿（D1-D6 verdict 表+rule-5 长尾规程）
+
+
+### docs(spec): 方向 C 补删除纪律——替换即删除+S1 废弃代码预扫清偿（用户要求深度优化+删废弃代码）
+
+
+### docs(spec): 方向 C 设计稿——argus 重定向为 kernel+runtime 之上审查运行时
+
+- 产品身份：1 次 PR 审查 = 1 Session，R1-R5 六阶段为 Run，trace 四层读模型一一对应
+- 依赖锚点：runtime v0.8.0→v0.9.0 tag 三大件全吃（Session/Trace/配置分层）+ cluster 红利；kernel v0.80.0 不动
+- 核心重构：runner 自管编排→NewSession+session.Run；R5 发帖设 Approve 门禁 fail-closed；repo 级模型覆盖收编 SessionOptions 分层
+- 三体系重推导：多副本→pgstore 持久化+副本恢复；对账→checkpoint+sideeffect 幂等键；权限→Session 边界 fail-closed；多租户不变式保留
+- 节奏：大爆炸+门禁切换（43 冻结 v8.8.6）；S1→S2→S4→S3→S5，S4 先于 S3 刻意（产品面投影重推导后读模型）
+- 不做：containerbackend 真后端/双轨对拍/@main pseudo
+
+### chore(deps): goagent-kernel v0.40.0 → v0.41.0（guardx v0.28.0）
+
+
 ## [v8.9.0] — 2026-11-29
 
 ### refactor: 方向C S1——runtime v0.9.0 升级 + 接缝探针 + 废弃代码清偿 (#122)
