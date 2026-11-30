@@ -3,6 +3,39 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v8.11.0] — 2026-12-01
+
+### feat(platforms): 平台账户管理面——/platforms CRUD + 连接测试 + 热生效
+
+- 参考 git-ferry 平台管理语义：git 托管平台的实例地址与凭据可在管理面配置
+- （替代纯 env 装载的运维盲区），凭据 write-only（读接口只回 has_* 布尔）。
+- 存储：platform_accounts 表（租户归属 + 先查后写 upsert；凭据留空=保持原值）
+- API：GET/POST/PUT/DELETE /platforms + POST /platforms/:key/test（admin
+- canManage；TestConnection 能力面实测，错误体 logredact 脱敏）
+- 热生效：写后 cfg.SetPlatform + SDKCtx.UpsertProvider（免重启；webhook/
+- API/poller/clone 下一请求即走新凭证）；启动期 LoadPlatformAccounts 先于
+- SDK 装配并入
+- 零平台冷启动合法（Validate 硬错误降级 WarnOnly platforms_empty）——
+- 管理面可热添加账户
+- cfg.Platforms 运行时读点全量迁移到 RWMutex 访问器（拷贝替换，race 静默）
+- is_default 前置 deployed_platforms（新建审查表单缺省即取它）
+- openapi 收录（custom 段 + PlatformAccountView/Input/TestData schema）
+- 测试：存储 CRUD/凭据保持、服务面 admin 门/零投影/词表校验、config 访问器
+- 并发（-race）
+
+## [v8.10.3] — 2026-12-01
+
+### fix(budget): 出站审计壳穿透 BudgetInjector——报告尾 tokens 恒 0 修复
+
+- egressAuditGen 未实现 WithBudget，buildWorkflow 的 llm.BudgetInjector
+- 断言静默失败，预算从未绑入生成链：报告尾/task_done/统计面 tokens 全部
+- 恒 0（v8.10.2 实测四任务全 0，usage_events 另账却有实销计量）。
+- egressAuditGen 补 WithBudget/BoundBudget 穿透（壳不吞绑定，返回仍为壳）
+- 编译期断言作回归锚点（接口漂移在编译期拦截）
+- 补三例单测（穿透/无注入器/nil inner）
+- admitComment 解析失败补 Info 留痕（同 self_skipped 教训：静默丢弃
+- 曾让 webhook 载荷缺 issue.pull_request 的整类排查无从下手）
+
 ## [v8.10.2] — 2026-11-30
 
 ### fix(console): /auth/me 回填 user_id + /console/options 增 deployed_platforms（表单默认平台接线修复）

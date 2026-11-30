@@ -53,12 +53,31 @@ func (s *Service) ConsoleOptions(ctx context.Context) (map[string]any, int) {
 	}, http.StatusOK
 }
 
-// deployedPlatforms 本部署装配且有凭证的平台名（SupportedPlatforms 序，稳定序）。
+// deployedPlatforms 本部署装配且有凭证的平台名（SupportedPlatforms 序，稳定序；
+// 管理面标记 is_default 的平台排首位——新建审查表单缺省取 deployed_platforms[0]）。
 func deployedPlatforms(s *Service) []string {
-	out := make([]string, 0, len(s.Cfg.Platforms))
+	out := make([]string, 0, len(s.Cfg.PlatformKeys()))
+	def := ""
 	for _, name := range config.SupportedPlatforms {
 		if _, _, ok := s.requirePlatform(name); ok {
 			out = append(out, name)
+		}
+	}
+	// is_default 前置（仅管理面账户可标记；env 装配无此语义）。
+	if rows, err := s.Store.ListPlatformAccounts(context.Background()); err == nil {
+		for _, r := range rows {
+			if r.IsDefault && r.Key != "" {
+				def = r.Key
+				break
+			}
+		}
+	}
+	if def != "" {
+		for i, n := range out {
+			if n == def {
+				out = append(append([]string{def}, out[:i]...), out[i+1:]...)
+				break
+			}
 		}
 	}
 	return out

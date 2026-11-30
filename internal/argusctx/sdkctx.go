@@ -85,7 +85,7 @@ func NewSDKCtx(cfg *config.Config, log logx.Logger) (*SDKCtx, error) {
 				return tok
 			}
 		}
-		if pc, ok := cfg.Platforms[platform]; ok {
+		if pc, ok := cfg.Platform(platform); ok {
 			return pc.Token
 		}
 		return ""
@@ -121,7 +121,7 @@ func NewSDKCtx(cfg *config.Config, log logx.Logger) (*SDKCtx, error) {
 			s.tenantProvs[tid+"/"+pname] = p
 		}
 	}
-	for name, pc := range cfg.Platforms {
+	for name, pc := range cfg.PlatformSnapshot() {
 		// GitHub App 认证：三者全配时优先于 PAT
 		if name == "github" && pc.GitHubAppEnabled() {
 			s.initGitHubApp(name, pc, retry, log)
@@ -213,10 +213,55 @@ func buildGitHubAppProvider(name string, pc config.PlatformConfig,
 
 // RegisterProvider 测试/e2e 注入口：覆盖某平台的 provider（fake 后端）。
 func (s *SDKCtx) RegisterProvider(platform string, p provider.Provider) {
+	s.provsMu.Lock()
+	defer s.provsMu.Unlock()
 	if s.provs == nil {
 		s.provs = map[string]provider.Provider{}
 	}
 	s.provs[strings.ToLower(platform)] = p
+}
+
+// UpsertProvider 平台账户热更新入口（v8.11.0 管理面 /platforms 写后调用）：
+// 按新配置重建客户端并原子换入——免重启生效（webhook/API/poller/clone 下一
+// 请求即走新凭证）。GitHub App 三件套全配走 App 链（含 TokenSource 懒续期）。
+func (s *SDKCtx) UpsertProvider(name string, pc config.PlatformConfig) error {
+	name = strings.ToLower(name)
+	retry := &provider.RetryConfig{
+		MaxRetries: 1, BaseDelay: 500 * time.Millisecond, MaxDelay: 5 * time.Second,
+	}
+	if name == "github" && pc.GitHubAppEnabled() {
+		p, ts, expires, err := buildGitHubAppProvider(name, pc, retry, s.log)
+		if err != nil {
+			return err
+		}
+		s.provsMu.Lock()
+		s.provs[name] = p
+		s.appTokens = ts
+		s.provsMu.Unlock()
+		s.log.Info("argus.sdkctx.platform_ready", "platform", name,
+			"auth", "github_app", "app_id", pc.GitHubAppID,
+			"expires_at", expires.Format(time.RFC3339))
+		return nil
+	}
+	if pc.Token == "" && !pc.GitHubAppEnabled() {
+		return fmt.Errorf("sdkctx: 平台 %q 缺 token", name)
+	}
+	p, err := newProviderFor(name, pc, pc.Token, retry, s.log, nil)
+	if err != nil {
+		return err
+	}
+	s.provsMu.Lock()
+	s.provs[name] = p
+	s.provsMu.Unlock()
+	s.log.Info("argus.sdkctx.platform_ready", "platform", name, "auth", "pat")
+	return nil
+}
+
+// RemoveProvider 移除平台客户端（账户删除后调用；幂等）。
+func (s *SDKCtx) RemoveProvider(name string) {
+	s.provsMu.Lock()
+	defer s.provsMu.Unlock()
+	delete(s.provs, strings.ToLower(name))
 }
 
 // NewSDKCtxStubbed 直接以给定 providers 构造（测试/e2e 打桩用，跳过真实客户端初始化）。

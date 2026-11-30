@@ -2,7 +2,6 @@
 package config
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -21,6 +20,16 @@ func (c *Config) Validate() error {
 		c.WebhookMaxBody = 1 << 20 // 1MB
 	}
 	// TaskTokenBudget=0 合法：按 EffectiveTaskTokenBudget 从模型窗口派生，不强制回填。
+	// 零平台凭证不再是硬错误（v8.11.0）：平台账户可经管理面（/platforms）热添加，
+	// 零 env 冷启动 + UI 配账户是合法运维路径——告警见 WarnOnly 的 platforms_empty。
+	return nil
+}
+
+// WarnOnly 深挖修复：交叉校验的「部分配置」告警——静默降级会让配置漂移无从
+// 排查（与 warnBadEnv 同哲学）。不阻断启动：降级路径本身合法。
+func (c *Config) WarnOnly(log WarnLogger) {
+	// 零平台装配告警（v8.11.0）：审查面不可用但管理面（/platforms）可热添加，
+	// 零 env 冷启动合法——静默启动会让「忘了配凭证」无从排查。
 	enabled := 0
 	for _, p := range c.Platforms {
 		if p.Token != "" || p.GitHubAppEnabled() {
@@ -32,14 +41,10 @@ func (c *Config) Validate() error {
 		for _, p := range SupportedPlatforms {
 			tokenVars = append(tokenVars, "ARGUS_"+strings.ToUpper(p)+"_TOKEN")
 		}
-		return fmt.Errorf("未配置任何 git 平台凭证（%s 至少一项，或配置 GitHub App）", strings.Join(tokenVars, " / "))
+		log.Warn("argus.config.platforms_empty",
+			"hint", "env 与平台账户表均无凭证：审查/轮询面不可用，可在管理面 /platforms 添加账户热生效",
+			"env_vars", strings.Join(tokenVars, "/"))
 	}
-	return nil
-}
-
-// WarnOnly 深挖修复：交叉校验的「部分配置」告警——静默降级会让配置漂移无从
-// 排查（与 warnBadEnv 同哲学）。不阻断启动：降级路径本身合法。
-func (c *Config) WarnOnly(log WarnLogger) {
 	// Milvus 半配：配了地址但 embedding 三件套不全 → 知识飞轮静默关闭
 	if c.MilvusAddr != "" {
 		if missing := c.embeddingMissing(); len(missing) > 0 {

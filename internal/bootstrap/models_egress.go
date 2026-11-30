@@ -65,6 +65,39 @@ func (g egressAuditGen) RawModel() model.BaseChatModel {
 	return g.inner.RawModel()
 }
 
+// WithBudget 预算注入穿透（llm.BudgetInjector）：审计壳不能吞预算绑定——壳不实现
+// 该接口时 buildWorkflow 的断言静默失败，报告尾/task_done/统计面 tokens 恒 0
+// （v8.10.2 实测四任务全 0，usage_events 另账却有实销）。返回仍是审计壳。
+func (g egressAuditGen) WithBudget(b llm.TokenAccountant) llm.Generator {
+	if g.inner == nil {
+		return g
+	}
+	bi, ok := g.inner.(llm.BudgetInjector)
+	if !ok {
+		return g
+	}
+	return egressAuditGen{inner: bi.WithBudget(b), log: g.log}
+}
+
+// BoundBudget 预算累计器穿透（llm.BudgetHolder）：StageRouter 聚合按记账器身份
+// 去重需要透过外壳看到内层绑定；内层无绑定返回 nil。
+func (g egressAuditGen) BoundBudget() llm.TokenAccountant {
+	if g.inner == nil {
+		return nil
+	}
+	if bh, ok := g.inner.(llm.BudgetHolder); ok {
+		return bh.BoundBudget()
+	}
+	return nil
+}
+
+// 编译期回归锚点：审计壳必须满足 BudgetInjector/BudgetHolder——接口漂移或方法
+// 改名时在此拦下，不让「预算绑定静默失败」再次溜进发布。
+var (
+	_ llm.BudgetInjector = egressAuditGen{}
+	_ llm.BudgetHolder   = egressAuditGen{}
+)
+
 // wrapEgressAudit 给 Generate 链挂掩码审计（nil 安全）。
 func wrapEgressAudit(g llm.Generator, log logx.Logger) llm.Generator {
 	if g == nil {

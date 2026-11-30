@@ -1615,6 +1615,131 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /platforms:
+    get:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "get__platforms"
+      description: "平台账户清单（admin canManage；掩码视图，凭据只出 has_* 布尔）"
+      responses:
+        '200':
+          description: "成功（信封 data=PlatformAccountsData）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PlatformAccountsData"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    post:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "post__platforms"
+      description: "新建平台账户（admin canManage；token 必填，write-only 语义）；写后即热生效（免重启）"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountInput"
+      responses:
+        '200':
+          description: "成功（信封 data=PlatformAccountData）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PlatformAccountData"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /platforms/{key}:
+    put:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "put__platforms_key"
+      description: "更新平台账户（admin canManage；凭据留空=保持原值）；写后即热生效"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountInput"
+      responses:
+        '200':
+          description: "成功（信封 data=PlatformAccountData）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PlatformAccountData"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "delete__platforms_key"
+      description: "删除平台账户（admin canManage）；env 同名平台下次重启恢复"
+      responses:
+        '200':
+          description: "成功（信封 data.deleted）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        nullable: true
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /platforms/{key}/test:
+    post:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "post__platforms_key_test"
+      description: "连接测试（admin canManage）：实测连通性 + 能力面（列仓/读写评审/webhook）"
+      responses:
+        '200':
+          description: "测试结果（信封 data=PlatformAccountTestData）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PlatformAccountTestData"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
 components:
   securitySchemes:
     bearerAuth:
@@ -2421,3 +2546,119 @@ components:
         url:
           type: string
           description: "出错页面 URL（截断 ≤512 rune）"
+    PlatformAccountView:
+      type: object
+      description: "平台账户读侧视图（凭据 write-only：只出 has_* 布尔，绝不出明文）"
+      required: [key, name, type, skip_tls, is_default, has_token, has_write_token, has_secret]
+      properties:
+        key:
+          type: string
+          description: "平台键（SupportedPlatforms 词表）"
+        name:
+          type: string
+          description: "展示名"
+        type:
+          type: string
+          description: "平台类型（=key，SDK 派发判据）"
+        base_url:
+          type: string
+          description: "实例地址（GitHub 公网可空）"
+        token_style:
+          type: string
+          description: "认证头风格覆盖（bearer/private/空=平台默认）"
+        skip_tls:
+          type: boolean
+          description: "跳过 TLS 校验"
+        is_default:
+          type: boolean
+          description: "默认平台（新建审查表单缺省取 deployed_platforms[0]）"
+        has_token:
+          type: boolean
+          description: "是否已配访问令牌（明文不出）"
+        has_write_token:
+          type: boolean
+          description: "是否已配写凭证（明文不出）"
+        has_secret:
+          type: boolean
+          description: "是否已配 webhook 签名密钥（明文不出）"
+        last_test_at:
+          type: string
+          description: "最近连接测试时刻（RFC3339）"
+        last_test_result:
+          type: string
+          description: "最近测试结果（ok / err:<msg>）"
+        updated_at:
+          type: string
+          description: "更新时刻（RFC3339）"
+    PlatformAccountInput:
+      type: object
+      description: "平台账户写侧入参（凭据 write-only：留空=保持原值；新建 token 必填）"
+      required: [name]
+      properties:
+        key:
+          type: string
+          description: "平台键（新建必填；PUT 以路径 :key 为准）"
+        name:
+          type: string
+          description: "展示名（必填）"
+        base_url:
+          type: string
+          description: "实例地址"
+        token:
+          type: string
+          description: "访问令牌（write-only；留空=保持原值）"
+        write_token:
+          type: string
+          description: "写凭证（write-only；留空=回落 token）"
+        secret:
+          type: string
+          description: "webhook 签名密钥（write-only；留空=保持原值）"
+        token_style:
+          type: string
+          description: "bearer|private|空"
+        skip_tls:
+          type: boolean
+          description: "跳过 TLS 校验"
+        is_default:
+          type: boolean
+          description: "默认平台"
+    PlatformAccountsData:
+      type: object
+      description: "平台账户清单"
+      properties:
+        platforms:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlatformAccountView"
+        total:
+          type: integer
+    PlatformAccountData:
+      type: object
+      properties:
+        platform:
+          $ref: "#/components/schemas/PlatformAccountView"
+    PlatformAccountTestData:
+      type: object
+      description: "连接测试结果（能力面实测）"
+      properties:
+        connected:
+          type: boolean
+          description: "连通性"
+        message:
+          type: string
+          description: "结果消息（错误体已脱敏）"
+        user_name:
+          type: string
+          description: "令牌身份"
+        can_list_repos:
+          type: boolean
+          description: "可列仓库"
+        can_read_cr:
+          type: boolean
+          description: "可读 PR/MR"
+        can_write_cr:
+          type: boolean
+          description: "可写评审"
+        can_webhook:
+          type: boolean
+          description: "可管理 webhook"
