@@ -5,6 +5,17 @@
 
 ## [v8.9.1] — 2026-11-30
 
+### fix(fixpush): 修复 CR 目标分支按原 MR 状态解析——merged/closed 回落原 target（缺陷⑥）
+
+- 43 实弹 jianmu#63：被审 MR 已 merged、源分支已删（GitLab 合并即删/分叉 MR
+- 源分支永不在本仓），CreateCR target=pr.HeadBranch 撞 400 target_branch
+- 不存在 → 副作用闸标 unknown → pr_skipped。
+- resolveFixCRTarget 放 Prepare（无副作用）：MR open 维持设计形态（目标=
+- 源分支）；merged/closed 回落原 MR 的 target（评审改动落点）；GetCR 失败
+- 保守回落 HeadBranch。
+- findOpenFixCR 去掉 TargetBranch 服务端过滤（回落目标会漏掉自己上一轮开
+- 的 CR → 收敛失效重复开）；两枚新测试 + 查重过滤回归断言。
+
 ### fix(effect): 裁决器资源解析剥租户前缀——StripTenant 单源（43 实弹第五缺陷）
 
 - 编码器（pushEffectResource/prEffectResource）经 tenant.Key 连 default 租户
