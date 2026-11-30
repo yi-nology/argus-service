@@ -3,6 +3,33 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v8.12.0] — 2026-12-01
+
+### opt: 深度优化批——renderCustomPaths 拆分 + 死导出清偿 + spec 补缺
+
+- renderCustomPaths 299 行巨石按 kind 拆 10 渲染函数（custom_ops.go 306 行，
+- 产物逐字节等价；顺修 /platforms/{key} 三路由漏路径参数的 spec 缺口，
+- keyParamItem 泛化带语义描述）
+- PlatformsAuthzMatrix/platformsAuthz 死导出清偿（deadcode -test 归 1，
+- LearningsAuthzMatrix 先例）
+- tech-debt 台账回写（含两条「评估后不做」新裁定：console options 微秒级
+- 查询不缓存 / 前端产物面已健康）
+
+### chore(deps): oekit 全家桶追平最新 + 收收编批
+
+- oekit 11 模块升级：pkg=main@HEAD（v0.65.1-0.20261130，保 #623 Executor 缝
+- 与 tools 伪版本配对）+ authx/bootstrap/concurrency/core/data/gormx/hertz/
+- logx/middleware/tracing 全部 @latest，零代码适配
+- fence_norm 退役：pkg jsonrepair 原生覆盖全部形态（#293 inline 开栏+弃权
+- 规则+三级宽容链），退役探针 10/10 过，6 消费点直连，围栏语义回归上游单源
+- deadcode 清偿 10 项（11→1）：Publisher 接口链/VerifySignature/chaos
+- InjectorFunc+Noop/osbsandbox 两投机选项/StatusOfEvidencePhase/
+- WebhookPayloadGate/LearningsAuthzMatrix/scopeAuthorizer 平行壳；余 1 为
+- GORM 反射钩子假阳性保留
+- 评估不做留档：config strict/auditchain/两级缓存/RetryableWithHeaders/
+- HMACSigner 发侧（tech-debt.md v8.11.0 节）
+- 四门禁全绿（lint/-race 全量/arch/golden）
+
 ## [v8.11.0] — 2026-12-01
 
 ### feat(platforms): 平台账户管理面——/platforms CRUD + 连接测试 + 热生效
