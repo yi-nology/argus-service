@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-
-	"github.com/yi-nology/argus/internal/domain"
 )
 
 // ArtifactTraceChain 追溯链 Artifacts 键。
@@ -108,7 +106,3 @@ func TraceChainOf(artifacts map[string]string) *TraceChain {
 	}
 	return &tc
 }
-
-// StatusOfEvidencePhase 提供给 trace 的 Phase2 状态透传（④环交汇面——
-// 意见级四态与需求级链不合并，见批 F spec §3.3）。
-func StatusOfEvidencePhase(st domain.EvidenceStatus) string { return string(st) }

@@ -99,21 +99,6 @@ func tenantOfSession(sess *storage.Session, _ *storage.User) string {
 	return sess.TenantID
 }
 
-// scopeAuthorizer TokenVerifier 通过后的授权钩子：requiredScope 档位判定。
-// 拒绝返回 (false, nil) → 中间件 403。
-type scopeAuthorizer struct{}
-
-func (scopeAuthorizer) Authorize(_ context.Context, c *app.RequestContext, sub mw.Subject) (bool, error) {
-	need := requiredScope(string(c.Method()), string(c.Path()))
-	have := ""
-	if sub.Claims != nil {
-		if sc, ok := sub.Claims["scope"].(string); ok {
-			have = sc
-		}
-	}
-	return scopeRank[have] >= scopeRank[need], nil
-}
-
 // claimsFrom 把 Subject.Claims 拍平成我们的 ctx 五件套。
 func claimsFrom(sub mw.Subject) (scope, repos, tenantID, fp, username, role string) {
 	if sub.Claims == nil {
@@ -153,9 +138,8 @@ func SessionFromContext(ctx context.Context) (username, role string, ok bool) {
 	return s.Username, s.Role, s.Username != ""
 }
 
-// 编译期契约：tokenVerifier / scopeAuthorizer 必须满足 oekit/middleware 接口
+// 编译期契约：tokenVerifier 必须满足 oekit/middleware 接口
 // （升级红利 #293 的接入面——接口漂移在这里红，不是生产 401 时才现形）。
 var (
 	_ mw.TokenVerifier = tokenVerifier{}
-	_ mw.Authorizer    = scopeAuthorizer{}
 )

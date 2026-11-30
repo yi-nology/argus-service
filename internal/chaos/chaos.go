@@ -132,15 +132,6 @@ type Injector interface {
 	Fault(ctx context.Context, op Op) error
 }
 
-// InjectorFunc 适配器。
-type InjectorFunc func(ctx context.Context, op Op) error
-
-// Fault 实现 Injector。
-func (f InjectorFunc) Fault(ctx context.Context, op Op) error { return f(ctx, op) }
-
-// Noop 恒放行注入器（对照组/恢复后态）。
-func Noop() Injector { return InjectorFunc(func(context.Context, Op) error { return nil }) }
-
 // Script 故障剧本：一个 target 的注入编排。
 type Script struct {
 	// Fault 要注入的故障值（errors.Is 判别用哨兵）。

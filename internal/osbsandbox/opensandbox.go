@@ -124,11 +124,6 @@ func WithOpenSandboxAPIKey(key string) OpenSandboxOption {
 	return func(o *OpenSandbox) { o.apiKey = key }
 }
 
-// WithOpenSandboxID 覆盖后端标识（多套 OpenSandbox 部署并存时区分登记）。
-func WithOpenSandboxID(id string) OpenSandboxOption {
-	return func(o *OpenSandbox) { o.id = id }
-}
-
 // WithOpenSandboxIsolation 声明本部署**能强制**的隔离档位（宿主签字项）。
 //
 // 只接受 IsolationContainer（Docker runtime）与 IsolationVM（Firecracker
@@ -164,18 +159,6 @@ func WithOpenSandboxEgressDeny(enabled bool) OpenSandboxOption {
 // 「连上了」同样无法证明禁网，一律 fail-closed。
 func WithOpenSandboxEgressProbe(argv []string) OpenSandboxOption {
 	return func(o *OpenSandbox) { o.probe = append([]string(nil), argv...) }
-}
-
-// WithOpenSandboxResourceLimits 覆盖 resourceLimits 基底（k8s 资源量词表，
-// 如 {"cpu":"500m","memory":"512Mi"}）。Budget.MaxMemory > 0 时 memory 项
-// 被预算覆盖（预算是作业级承诺，优先于装配基底）。
-func WithOpenSandboxResourceLimits(limits map[string]string) OpenSandboxOption {
-	return func(o *OpenSandbox) {
-		o.limits = make(map[string]string, len(limits))
-		for k, v := range limits {
-			o.limits[k] = v
-		}
-	}
 }
 
 // WithOpenSandboxTimeout 覆盖沙箱 TTL（秒，缺省 3600）。沙箱 TTL 是泄漏

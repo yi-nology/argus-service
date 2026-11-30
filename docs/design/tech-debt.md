@@ -350,4 +350,50 @@ for f in $(find . -name '*.go' ! -name '*_test.go' ! -path './vendor/*' ! -path 
 done | sort -rn | head
 ```
 
+## v8.12.0 升级追平+收编批（2026-12-01，oekit 全家桶）
+
+- **oekit 11 模块追平最新**：pkg 伪版本→**main@HEAD（v0.65.1-0.20261130082217-05a3ef7ac67d）**+
+  authx v0.16.0 / bootstrap v0.8.0 / concurrency v0.42.0 / core v0.21.0 / data v0.25.2 /
+  gormx v0.16.1 / hertz v0.17.0 / logx v0.14.0 / middleware v0.26.0 / tracing v0.5.0
+  （registry/redisx/nns/hlog 传递随动）。零代码适配。
+- **pkg 钉版纪律（重要留档）**：pkg 发布面 v0.65.0 **不含** #623 `procx.Executor`
+  缝（提交 f160c9b6abd2 在未合线分支）；oagentkit/tools 同为分支伪版本
+  （bedd7001a81d，消费该缝）；argus 的 OpenSandbox 远端沙箱
+  （internal/osbsandbox，#121）实现的就是该缝。三 Release（v0.63-0.65）均早于
+  #623 合入 main（2026-11-30 05a3ef7），故 pkg 必须钉 main@HEAD 伪版本——
+  既拿到 v0.63-0.65 主线全部增量，又保住 #623 缝；middleware/hertz/core/
+  concurrency/data/gormx 的 `pkg >= v0.65.0` 要求也一并满足。tools 伪版本保持
+  配对。**升级口诀：pkg 上 main@HEAD 伪版本、tools 分支伪版本、其余全 @latest。**
+  下次 pkg 发版含 Executor 后可回归正式版钉法（探针：`ls pkg@ver/procx/ | grep exec`）。
+- **fence_norm 退役**（v6.3.0 留档触发器兑现：上游修复散文括号误导切片）：
+  pkg jsonrepair 管线已原生覆盖全部形态——#293 inline 开栏（散文+同行 ```json）
+  + 散文提及弃权规则 + 三级宽容链（ExtractJSON→Repair→ParseLenient）。退役回归
+  探针 **10/10**（fence_norm 三语料+v6.3.0 退化形态+acpx 实弹形态+嵌套/多块/
+  截断）直连 pkg Unmarshal 全过 ⇒ fence_norm.go+fence_norm_test.go 删除，
+  5 生产消费点（findingswire/adapter_acpx/workflow r1/r3/reflection）+1 测试
+  消费点（evalq）直连 jsonrepair.Unmarshal。围栏语义回归上游单源。
+- **deadcode 清偿 10 项**（`deadcode -test` 11→1；余 1=GORM 反射钩子
+  `TenantColumn.BeforeCreate` 假阳性，保留）：
+  - `webhookout.Publisher` 接口+`Bus.Publish`+`newEventKey`（接口零消费，
+    真路径是 PublishEvent；Notify 族全走确定性键）
+  - `webhookout.VerifySignature`（测试独活平行验签壳；接收端验签归 215 侧
+    对端服务，上游单源= oekit/pkg webhook 验签族，argus 侧不保留）
+  - `chaos.InjectorFunc`+`Fault`+`Noop`（宿主全用 ScriptedInjector；适配器
+    无人用）
+  - `osbsandbox.WithOpenSandboxID`/`WithOpenSandboxResourceLimits`（投机选项
+    API 零消费；family 其余六选项在役）
+  - `plugin.StatusOfEvidencePhase` / `service.WebhookPayloadGate` /
+    `service.LearningsAuthzMatrix`（「e2e 门禁/文档对账用」注释挂着的零消费
+    导出——新增导出须同步查调用面的老纪律再证一遍）
+  - `service.scopeAuthorizer`（类型+Authorize+编译断言——统一 Authorizer
+    v6.7.0 落地后的平行壳；tokenVerifier 断言保留）
+- **评估后不做（新增裁定，勿重探）**：core/config 严格模式（yaml 装载面，
+  argus 是 env 声明式映射，换装=重写装载层）；pkg/auditchain（跨服务契约，
+  需 215 侧同步）；data 两级缓存（argus 缓存面 TTL-only 无失效事件）；并发
+  RetryableWithHeaders（重试分类归 goagent 韧性 env，argus 无手写分类器）；
+  pkg/webhook HMACSigner 发侧收编（argus Sign 是 215 对端 wire 契约的发出侧，
+  输出形态等价但构造器+header 集形态不对口，净收益≈0）。
+- 门禁：make lint / make test（-race 全量）/ make arch / make eval（golden）
+  全绿；deadcode -test 仅余 GORM 钩子假阳性。
+
 门禁：`make lint && make test && make arch && make eval`（golden 69）。
