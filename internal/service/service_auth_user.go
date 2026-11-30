@@ -114,9 +114,16 @@ func authMe(s *Service, ctx context.Context) (*argus.AuthMeResponse, int) {
 			Permissions: permissionsForScope(scope, ""),
 		}, http.StatusOK
 	}
+	// user_id 回填（IDL optional 字段此前从未接线——控制台「我的权限」恒显
+	// 「—」）。best-effort：静态 token/用户行缺失（如仅 bootstrap 会话）留空。
+	var userID string
+	if u, err := s.Store.Auths().GetUserByUsername(ctx, username); err == nil {
+		userID = u.ID
+	}
 	return &argus.AuthMeResponse{
 		Username: username, Role: role, Scope: storage.RoleToScope(role),
 		Permissions: permissionsForScope(storage.RoleToScope(role), role),
+		UserID:      &userID,
 	}, http.StatusOK
 }
 
