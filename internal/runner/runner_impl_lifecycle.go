@@ -16,6 +16,7 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/poster"
 	"github.com/yi-nology/argus/internal/reportview"
+	"github.com/yi-nology/argus/internal/reposettings"
 	"github.com/yi-nology/argus/internal/sink"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/webhookout"
@@ -66,6 +67,28 @@ func prepareContext(r *Runner, ctx context.Context, task *storage.Task, knobs ta
 	return pr, rc, diff, false, nil
 }
 
+// resolveEffort adaptive 档按 PR 体量自选（reposettings.G7 注释「改动行数 +
+// 路径命中高危即升 strict」）。路径风险词表暂无单源——先按体量判（≥300 改动
+// 行或 ≥20 文件即 strict）；补风险词表后在此叠加路径维度。非 adaptive 原样
+// 返回（low/standard/strict 是确定性档）。
+func resolveEffort(effort string, diff *plugin.DiffContext) string {
+	if effort != "adaptive" {
+		return effort
+	}
+	if diff == nil {
+		return reposettings.EffortDefault
+	}
+	lines, files := 0, 0
+	for _, f := range diff.Files {
+		files++
+		lines += f.Additions + f.Deletions
+	}
+	if lines >= 300 || files >= 20 {
+		return "strict"
+	}
+	return "standard"
+}
+
 // buildPluginTask 的包级实现（转发壳见原文件）。
 func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
 	rc *plugin.RepoConfig, diff *plugin.DiffContext, wf *requirement.Workflow, knobs taskKnobs) plugin.Task {
@@ -76,6 +99,12 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 		PR:        *pr,
 		Diff:      diff,
 		Artifacts: storage.DecodeJSONMap(task.ArtifactsJSON),
+	}
+	// G7 effort → 任务级采样覆盖（0 = 未设置 effort，落 manifest 缺省）。
+	// adaptive 按 diff 体量自选（reposettings.G7 注释「改动行数 + 路径命中
+	// 高危即升 strict」——路径风险词表暂无单源，先按体量判；补词表后在此加）。
+	if knobs.effort != "" {
+		ptask.ReviewN = reposettings.EffortReviewN(resolveEffort(knobs.effort, diff))
 	}
 	if ptask.Artifacts == nil {
 		ptask.Artifacts = map[string]string{}
@@ -228,8 +257,10 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 		}
 		// G4 出站 webhook：单条意见产出（finding.created，去重键=任务+指纹，
 		// 重审回放幂等）。终态收口按报告集发射（学习环抑制的不发——意见没上
-		// 报告面）；ctx 与终态写同款 WithoutCancel（通知不因取消丢失）。
-		if out.Merged != nil {
+		// 报告面）；stale 轮不发（与终态层同则：过期审查不回帖，订阅方按需
+		// 轮询 findings——否则 stale 轮会推一堆从未落地的意见）；ctx 与终态
+		// 写同款 WithoutCancel（通知不因取消丢失）。
+		if out.Merged != nil && cause != causeStale {
 			for _, f := range out.Merged.Findings {
 				webhookout.NotifyFindingCreated(context.WithoutCancel(ctx), task, f)
 			}

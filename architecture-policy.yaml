@@ -208,7 +208,7 @@ modules:
     managed: true
   - id: platformcheck
     roots: [internal/platformcheck]
-    requires: [domain, effect, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, plugin, tenant]
+    requires: [domain, effect, ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, plugin, tenant]
     owner: argus
     managed: true
     notes: G2 审查意见注解化（Checks API）：check run + annotations 三级降级（checks → commit status → 仅保留评论回帖）

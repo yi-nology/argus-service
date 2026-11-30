@@ -264,3 +264,32 @@ func TestRenderTraceSection(t *testing.T) {
 		t.Fatalf("追溯段应渲染（含断链）:\n%s", out)
 	}
 }
+
+// TestReportTitleByKind 报告标题按 kind 取（实测缺陷回归钉：此前写死
+// 「需求复核报告」，code_review/visual_check/写作面全被套需求壳）。
+func TestReportTitleByKind(t *testing.T) {
+	cases := map[string]string{
+		"code_review":            "## 📋 Argus 代码审查报告",
+		"requirement_compliance": "## 📋 Argus 需求复核报告",
+		"visual_check":           "## 📋 Argus 视觉检查报告",
+		"ci_analysis":            "## 📋 Argus CI 失败归因报告",
+		"describe":               "## ✍️ Argus 写作产物",
+		"changelog":              "## ✍️ Argus 写作产物",
+		"":                       "## 📋 Argus 需求复核报告",
+		"bogus-kind":             "## 📋 Argus 需求复核报告",
+	}
+	for kind, want := range cases {
+		rep := Report{TaskID: "t", HeadSHA: "h", Kind: kind}
+		out := Render(rep)
+		if !strings.Contains(out, want) {
+			t.Fatalf("kind=%q 应含标题 %q\n---\n%s", kind, want, out)
+		}
+		// 仅已识别的非需求 kind 不得带需求壳（空/未知按设计回退需求复核）。
+		switch kind {
+		case "code_review", "visual_check", "ci_analysis", "describe", "changelog":
+			if strings.Contains(out, "需求复核报告") {
+				t.Fatalf("kind=%q 不应再出现需求复核标题:\n%s", kind, out)
+			}
+		}
+	}
+}

@@ -294,14 +294,16 @@ func TestAttributedFiles(t *testing.T) {
 			nil,
 		},
 		{
-			"增量模式：只传真改（AlreadyReviewed 的不算）",
+			// 误归因红线同则：AlreadyReviewed 与 RepoExcluded 的文件本轮都没进
+			// 重审——算成改动会把「没被重审」误归成「已修复」，一并排除。
+			"增量模式：只传真改（未进重审的不算——AlreadyReviewed / RepoExcluded）",
 			&plugin.DiffContext{Files: []plugin.DiffFile{
 				{Path: "a.go", AlreadyReviewed: true},
 				{Path: "b.go"},
 				{Path: "c.go", AlreadyReviewed: true},
 				{Path: "d.go", RepoExcluded: true},
 			}},
-			[]string{"b.go", "d.go"},
+			[]string{"b.go"},
 		},
 	}
 	for _, tc := range cases {

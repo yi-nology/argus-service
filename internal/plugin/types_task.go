@@ -21,6 +21,10 @@ type Task struct {
 	// Budget 任务级 token 预算（Dispatcher.Run 注入）。插件内的 LLM 调用应计入，
 	// 否则 R4 审查插件（成本大头）对预算不可见，PruneByBudget/预算门形同虚设。
 	Budget *llm.Budget
+	// ReviewN 任务级 best-of-N 采样覆盖（G7 effort 档派生；0 = 用 manifest 缺省）。
+	// effort 显式设置时覆盖插件声明的 reviewN——用户旋钮（愿不愿多花钱看仔细点）
+	// 优先于插件缺省；dispatcher 经 ClampReviewN 归一。
+	ReviewN int
 	// DeltaSink 非 nil = 允许 ReAct 流式并把增量交给宿主（SSE 观测面）。
 	// nil = 旧整段语义（DisableStreaming）。宿主未开 ARGUS_REACT_STREAM 时恒 nil。
 	DeltaSink func(AgentDelta)

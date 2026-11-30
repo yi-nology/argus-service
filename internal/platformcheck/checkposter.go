@@ -209,8 +209,10 @@ func (p *Poster) PostReviewCheck(ctx context.Context, pr plugin.PRContext, verdi
 
 	run := p.buildRun(pr, verdict, findings, reportURL)
 
-	// ① Checks API（check run + annotations）
-	if p.Checks != nil {
+	// ① Checks API（check run + annotations）——平台判据：GitHub 裸 HTTP 面只对
+	// github 平台发（GHE 同属 github 平台名）；gitea/gitlab 越过它直接落
+	// Status 面/评论面，否则对空主机/错误 API 白打一轮再降级。
+	if p.Checks != nil && pr.Platform == "github" {
 		id, err := p.createCheckRunWithEffect(ctx, pr, run)
 		if err == nil {
 			if p.Log != nil {
