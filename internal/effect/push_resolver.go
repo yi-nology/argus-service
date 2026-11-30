@@ -97,6 +97,7 @@ func parsePushKey(key string) (pushKey, bool) {
 // 定界安全：git refname 不允许 ':'，分支段以**末个** ':' 定界（owner/repo 可含
 // '/'，GitLab subgroup）。ok=false = 不可解析。
 func ParseBranchResource(resource string) (platform, owner, repo, branch string, ok bool) {
+	resource = StripTenant(resource) // 编码器 tenant.Key 形态 "<tid>/branch:..."（含 default）
 	const prefix = "branch:"
 	if !strings.HasPrefix(resource, prefix) {
 		return "", "", "", "", false

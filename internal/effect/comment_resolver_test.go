@@ -57,6 +57,9 @@ func TestParsePRResource(t *testing.T) {
 	}{
 		{"pr:github:owner/repo#42", "github", "owner", "repo", "42", true},
 		{"pr:gitlab:group/sub/repo#9", "gitlab", "group/sub", "repo", "9", true},
+		// 编码器 tenant.Key 形态（prEffectResource 连 default 都带前缀）。
+		{"default/pr:github:owner/repo#42", "github", "owner", "repo", "42", true},
+		{"tenant-a/pr:gitlab:group/sub/repo#9", "gitlab", "group/sub", "repo", "9", true},
 		{"", "", "", "", "", false},
 		{"pr", "", "", "", "", false},
 		{"x:github:o/r#1", "", "", "", "", false},

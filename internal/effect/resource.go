@@ -23,6 +23,17 @@ func ParseResourceRepo(resource string) (platform, owner, repo string, ok bool) 
 	return platform, owner, repo, ok
 }
 
+// StripTenant 剥资源串的租户前缀（tenant.Key 形态 "<tid>/<rest>"：首个 '/' 前
+// 段不含 ':' 才算租户段）。无前缀 legacy 串原样返回。裁决器解析资源前统一过
+// 这里——编码器（pushEffectResource/prEffectResource 等）连 default 租户都带
+// 前缀，漏剥即「unknown key type」空转（2026-11-30 43 实弹：push 裁决器）。
+func StripTenant(resource string) string {
+	if i := strings.IndexByte(resource, '/'); i > 0 && !strings.Contains(resource[:i], ":") {
+		return resource[i+1:]
+	}
+	return resource
+}
+
 // ParseResourceTenant 资源串 → (租户, 三元组)。首个 '/' 前段为租户 ID
 // （tenant.Key 形态 "<tid>/<rest>"）；无 '/' 或无 pr:/branch: 词头 → default。
 func ParseResourceTenant(resource string) (tid, platform, owner, repo string, ok bool) {

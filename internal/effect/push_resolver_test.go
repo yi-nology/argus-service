@@ -83,6 +83,9 @@ func TestParseBranchResource(t *testing.T) {
 		ok  bool
 	}{
 		{pushRes, "gitea", "myorg", "app", "argus/fix/7", true},
+		// 编码器 tenant.Key 形态（连 default 都带前缀）——43 实弹 unknown key type 修复。
+		{"default/branch:gitea:myorg/app:argus/fix/7", "gitea", "myorg", "app", "argus/fix/7", true},
+		{"tenant-a/branch:github:myorg/sub/repo:release/1.0", "github", "myorg", "sub/repo", "release/1.0", true},
 		// subgroup 语义与 splitScopedRepo（ParseResourceRepo 单源）一致：subgroup 归 repo 段。
 		{"branch:github:myorg/sub/repo:release/1.0", "github", "myorg", "sub/repo", "release/1.0", true},
 		{"pr:gitea:myorg/app#7", "", "", "", "", false}, // 他族资源
@@ -127,6 +130,13 @@ func TestPushResolverBranchMode(t *testing.T) {
 	}
 	if res.Applied || !res.ForceRetryable || res.Reason != "fix branch absent on remote" {
 		t.Fatalf("未生效裁决不符: %+v", res)
+	}
+
+	// 编码器真实形态（tenant.Key 带 default 前缀）同样可裁决——43 实弹回归。
+	probe.tipOK = true
+	if res, ok, err = r.Resolve(context.Background(),
+		unc(pushKeyBranch, "default/"+pushRes)); err != nil || !ok || !res.Applied {
+		t.Fatalf("租户前缀资源应可裁决: ok=%v err=%v res=%+v", ok, err, res)
 	}
 
 	// 探测失败 = 判据不足：不裁决，等下一轮。
