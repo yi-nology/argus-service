@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yi-nology/go-git-platform/model"
+
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
@@ -65,6 +67,27 @@ func fixCRCancelled(r *Runner, ctx context.Context, task *storage.Task) error {
 		return errFixAborted
 	}
 	return nil
+}
+
+// resolveFixCRTarget 修复 CR 目标分支（openFixPR Prepare 阶段解析，无副作用）：
+// 被审 MR 仍 open → 用 PR 源分支（设计形态：修复先进评审线）；已 merged/closed
+// → 源分支多半已删（GitLab 合并即删；分叉 MR 源分支永不在本仓），CreateCR 会
+// 400 target_branch 不存在并把副作用闸标 unknown（43 实弹 jianmu#63 缺陷⑥）——
+// 回落原 MR 的 target（评审改动的落点分支）。GetCR 失败保守回落 pr.HeadBranch
+// （走既有失败分类）。
+func resolveFixCRTarget(r *Runner, ctx context.Context, pr *plugin.PRContext) string {
+	if r == nil || r.SDK == nil {
+		return pr.HeadBranch
+	}
+	cr, err := r.SDK.GetCR(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number)
+	if err != nil || cr == nil {
+		return pr.HeadBranch
+	}
+	if (cr.State == model.CRStateMerged || cr.State == model.CRStateClosed) &&
+		cr.TargetBranch != "" && cr.TargetBranch != pr.HeadBranch {
+		return cr.TargetBranch
+	}
+	return pr.HeadBranch
 }
 
 // FixCommitEmail/FixCommitSubjectPrefix 修复提交的身份标记（#62 归属校验单源）：

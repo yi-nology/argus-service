@@ -197,8 +197,11 @@ func findOpenFixCR(r *Runner, ctx context.Context, pr *plugin.PRContext,
 	branch string) *model.ChangeRequest {
 	crs, _, err := r.SDK.ListCRs(ctx, pr.Platform, provider.ListCROptions{
 		Owner: pr.Owner, Repo: pr.Repo,
-		SourceBranch: branch, TargetBranch: pr.HeadBranch,
-		State: model.CRStateOpened,
+		// 不按 TargetBranch 过滤：修复 CR 目标可能是回落的原 MR target
+		// （被审源分支已删时 resolveFixCRTarget 回落），按 HeadBranch 过滤
+		// 会漏掉自己上一轮开的 CR → 收敛失效重复开。
+		SourceBranch: branch,
+		State:        model.CRStateOpened,
 	})
 	if err != nil {
 		r.Log.Warn("argus.runner.fix_cr_dedup_query_failed", "task", pr.Number,
@@ -273,24 +276,29 @@ func openFixPR(r *Runner, ctx context.Context, task *storage.Task,
 	}
 	// C1 副作用闸：修复 PR 创建至多一次。Replayed 时恢复既有 CR 身份继续通知/
 	// 状态回写，不重复开 PR。#63：取消复查放 Prepare（未施加任何副作用即放弃，
-	// 不落未知态）。
+	// 不落未知态）；目标分支同放 Prepare（resolveFixCRTarget——被审源分支已删
+	// 时回落原 MR target，否则 CreateCR 400 会把闸标 unknown）。
 	act := crEffectAction(task.ID, pr.HeadSHA, branch, pr, tenant.FromContext(ctx))
 	outcome, res, err := r.crEffectRunner().DoPrepared(ctx, act,
 		func(ctx context.Context) (any, error) {
 			if cerr := fixCRCancelled(r, ctx, task); cerr != nil {
 				return nil, cerr
 			}
-			return nil, nil
+			return resolveFixCRTarget(r, ctx, pr), nil
 		},
-		func(ctx context.Context, _ any, _ effect.Lease) (effect.Result, error) {
-			cr, err := r.SDK.CreateCR(ctx, pr.Platform, crOpts)
+		func(ctx context.Context, prepared any, _ effect.Lease) (effect.Result, error) {
+			opts := crOpts
+			if t, ok := prepared.(string); ok && t != "" {
+				opts.TargetBranch = t
+			}
+			cr, err := r.SDK.CreateCR(ctx, pr.Platform, opts)
 			// 平台创建面无 Draft 参数（ggp#160 台账：gitlab/gitea/forgejo/tencentcode）→
 			// ErrDraftNotSupported 降级非 Draft 重试——能力诚实：有就用没有回落。
 			if err != nil && errors.Is(err, provider.ErrDraftNotSupported) {
 				r.Log.Warn("argus.runner.fix_draft_unsupported", "task", task.ID,
 					"platform", pr.Platform, "hint", "平台不支持 Draft，降级非 Draft 重试")
-				crOpts.Draft = false
-				cr, err = r.SDK.CreateCR(ctx, pr.Platform, crOpts)
+				opts.Draft = false
+				cr, err = r.SDK.CreateCR(ctx, pr.Platform, opts)
 			}
 			if err != nil {
 				return effect.Result{}, err

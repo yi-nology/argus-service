@@ -30,19 +30,37 @@ type fixPRFake struct {
 	noteErr    error
 	existing   []*model.ChangeRequest // ListCRs 返回（查重收敛用）
 	listErr    error
-	draftFailN int    // 前 N 次 CreateCR 返 ErrDraftNotSupported（Draft 降级测）
-	draftSeen  []bool // 每次 CreateCR 的 Draft 值（断言降级重试）
+	listOpts   []provider.ListCROptions // 捕获查重查询参数（收敛过滤回归）
+	getCR      *model.ChangeRequest     // GetCR 返回（resolveFixCRTarget）
+	getCRErr   error                    // GetCR 错误（缺省=未打桩→回落 HeadBranch）
+	draftFailN int                      // 前 N 次 CreateCR 返 ErrDraftNotSupported（Draft 降级测）
+	draftSeen  []bool                   // 每次 CreateCR 的 Draft 值（断言降级重试）
 }
 
 // ListCRs 查重查询面（Phase 3 按 PR 收敛）：返回配置的既有 CR。
-func (f *fixPRFake) ListCRs(_ context.Context, _ provider.ListCROptions) ([]*model.ChangeRequest, *int, error) {
+func (f *fixPRFake) ListCRs(_ context.Context, opts provider.ListCROptions) ([]*model.ChangeRequest, *int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.listOpts = append(f.listOpts, opts)
 	if f.listErr != nil {
 		return nil, nil, f.listErr
 	}
 	n := len(f.existing)
 	return append([]*model.ChangeRequest(nil), f.existing...), &n, nil
+}
+
+// GetCR 原 PR 查询面（resolveFixCRTarget：merged/closed 回落原 MR target）。
+// 未打桩返回错误 → 解析回落 pr.HeadBranch（存量测试语义不变）。
+func (f *fixPRFake) GetCR(_ context.Context, _, _, _ string) (*model.ChangeRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.getCRErr != nil {
+		return nil, f.getCRErr
+	}
+	if f.getCR == nil {
+		return nil, errors.New("GetCR 未打桩")
+	}
+	return f.getCR, nil
 }
 
 func (f *fixPRFake) CreateCR(_ context.Context, opts provider.CreateCROptions) (*model.ChangeRequest, error) {
@@ -216,4 +234,45 @@ func TestOpenFixPR_NilSDK(t *testing.T) {
 	r := &Runner{Cfg: &config.Config{FixPush: true, FixPushMode: "branch"}, Log: logx.Nop()}
 	r.openFixPR(context.Background(), &storage.Task{ID: "t-x"},
 		fixPRContext(), "argus/fix/t-x", 1)
+}
+
+// 被审 MR 已 merged（源分支已删：GitLab 合并即删/分叉 MR）→ 修复 CR 回落原
+// MR target——否则 CreateCR 400 target_branch 不存在，副作用闸标 unknown
+// （43 实弹 jianmu#63 缺陷⑥）。查重查询同场不得按 HeadBranch 过滤。
+func TestOpenFixPR_MergedSourceFallsBackToCRTarget(t *testing.T) {
+	plat := &fixPRFake{getCR: &model.ChangeRequest{
+		Number: "42", State: model.CRStateMerged,
+		SourceBranch: "feature/login", TargetBranch: "feature",
+	}}
+	r := fixPRRunner(t, plat)
+
+	r.openFixPR(context.Background(), &storage.Task{ID: "t-merged0000000001"},
+		fixPRContext(), "argus/fix/42", 1)
+
+	opts, _ := plat.snapshot()
+	if len(opts) != 1 || opts[0].TargetBranch != "feature" {
+		t.Fatalf("merged MR 应回落原 target=feature: %+v", opts)
+	}
+	for _, lo := range plat.listOpts {
+		if lo.TargetBranch != "" {
+			t.Fatalf("查重不得按 TargetBranch 过滤（回落目标会漏掉自己的 CR）: %+v", lo)
+		}
+	}
+}
+
+// 仍 open 的 MR 维持设计形态：目标=PR 源分支（修复先进评审线）。
+func TestOpenFixPR_OpenMRKeepsSourceTarget(t *testing.T) {
+	plat := &fixPRFake{getCR: &model.ChangeRequest{
+		Number: "42", State: model.CRStateOpened,
+		SourceBranch: "feature/login", TargetBranch: "main",
+	}}
+	r := fixPRRunner(t, plat)
+
+	r.openFixPR(context.Background(), &storage.Task{ID: "t-open00000000001"},
+		fixPRContext(), "argus/fix/42", 1)
+
+	opts, _ := plat.snapshot()
+	if len(opts) != 1 || opts[0].TargetBranch != "feature/login" {
+		t.Fatalf("open MR 应维持 HeadBranch=feature/login: %+v", opts)
+	}
 }
