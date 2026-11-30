@@ -84,7 +84,7 @@ func drainComments(s *Service, timeout time.Duration) {
 // requirePlatform 的包级实现（转发壳见原文件）。
 func requirePlatform(s *Service, platform string) (string, *config.PlatformConfig, bool) {
 	platform = strings.ToLower(platform)
-	pc, ok := s.Cfg.Platforms[platform]
+	pc, ok := s.Cfg.Platform(platform)
 	if !ok {
 		return platform, nil, false
 	}

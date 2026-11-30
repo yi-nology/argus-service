@@ -1,0 +1,139 @@
+// platforms.go —— 平台账户管理面（/platforms）手挂路由的 DTO schema。与
+// internal/service/service_impl_platforms.go 的 JSON 标签逐字段对齐（生成面
+// 手写副本，字段变更需同步两侧——注释即同步提醒）。凭据字段只进不出：
+// 读侧视图是 has_* 布尔，写侧入参才含明文（write-only 语义）。
+
+package main
+
+// renderPlatformsSchemas 平台账户管理面 schema（view 读侧 + input 写侧）。
+func renderPlatformsSchemas(e *emitter) {
+	e.line("PlatformAccountView:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("平台账户读侧视图（凭据 write-only：只出 has_* 布尔，绝不出明文）"))
+	e.line("required: [key, name, type, skip_tls, is_default, has_token, has_write_token, has_secret]")
+	e.line("properties:")
+	e.push()
+	for _, p := range []struct{ name, typ, desc string }{
+		{"key", "string", "平台键（SupportedPlatforms 词表）"},
+		{"name", "string", "展示名"},
+		{"type", "string", "平台类型（=key，SDK 派发判据）"},
+		{"base_url", "string", "实例地址（GitHub 公网可空）"},
+		{"token_style", "string", "认证头风格覆盖（bearer/private/空=平台默认）"},
+		{"skip_tls", "boolean", "跳过 TLS 校验"},
+		{"is_default", "boolean", "默认平台（新建审查表单缺省取 deployed_platforms[0]）"},
+		{"has_token", "boolean", "是否已配访问令牌（明文不出）"},
+		{"has_write_token", "boolean", "是否已配写凭证（明文不出）"},
+		{"has_secret", "boolean", "是否已配 webhook 签名密钥（明文不出）"},
+		{"last_test_at", "string", "最近连接测试时刻（RFC3339）"},
+		{"last_test_result", "string", "最近测试结果（ok / err:<msg>）"},
+		{"updated_at", "string", "更新时刻（RFC3339）"},
+	} {
+		e.line("%s:", p.name)
+		e.push()
+		switch p.typ {
+		case "boolean":
+			e.line("type: boolean")
+		default:
+			e.line("type: %s", p.typ)
+		}
+		e.line("description: %s", q(p.desc))
+		e.pop()
+	}
+	e.pop()
+	e.pop()
+
+	e.line("PlatformAccountInput:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("平台账户写侧入参（凭据 write-only：留空=保持原值；新建 token 必填）"))
+	e.line("required: [name]")
+	e.line("properties:")
+	e.push()
+	for _, p := range []struct{ name, typ, desc string }{
+		{"key", "string", "平台键（新建必填；PUT 以路径 :key 为准）"},
+		{"name", "string", "展示名（必填）"},
+		{"base_url", "string", "实例地址"},
+		{"token", "string", "访问令牌（write-only；留空=保持原值）"},
+		{"write_token", "string", "写凭证（write-only；留空=回落 token）"},
+		{"secret", "string", "webhook 签名密钥（write-only；留空=保持原值）"},
+		{"token_style", "string", "bearer|private|空"},
+		{"skip_tls", "boolean", "跳过 TLS 校验"},
+		{"is_default", "boolean", "默认平台"},
+	} {
+		e.line("%s:", p.name)
+		e.push()
+		switch p.typ {
+		case "boolean":
+			e.line("type: boolean")
+		default:
+			e.line("type: %s", p.typ)
+		}
+		e.line("description: %s", q(p.desc))
+		e.pop()
+	}
+	e.pop()
+	e.pop()
+
+	e.line("PlatformAccountsData:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("平台账户清单"))
+	e.line("properties:")
+	e.push()
+	e.line("platforms:")
+	e.push()
+	e.line("type: array")
+	e.line("items:")
+	e.push()
+	e.line("$ref: %s", q("#/components/schemas/PlatformAccountView"))
+	e.pop()
+	e.pop()
+	e.line("total:")
+	e.push()
+	e.line("type: integer")
+	e.pop()
+	e.pop()
+	e.pop()
+
+	e.line("PlatformAccountData:")
+	e.push()
+	e.line("type: object")
+	e.line("properties:")
+	e.push()
+	e.line("platform:")
+	e.push()
+	e.line("$ref: %s", q("#/components/schemas/PlatformAccountView"))
+	e.pop()
+	e.pop()
+	e.pop()
+
+	e.line("PlatformAccountTestData:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("连接测试结果（能力面实测）"))
+	e.line("properties:")
+	e.push()
+	for _, p := range []struct{ name, typ, desc string }{
+		{"connected", "boolean", "连通性"},
+		{"message", "string", "结果消息（错误体已脱敏）"},
+		{"user_name", "string", "令牌身份"},
+		{"can_list_repos", "boolean", "可列仓库"},
+		{"can_read_cr", "boolean", "可读 PR/MR"},
+		{"can_write_cr", "boolean", "可写评审"},
+		{"can_webhook", "boolean", "可管理 webhook"},
+	} {
+		e.line("%s:", p.name)
+		e.push()
+		switch p.typ {
+		case "boolean":
+			e.line("type: boolean")
+		default:
+			e.line("type: %s", p.typ)
+		}
+		e.line("description: %s", q(p.desc))
+		e.pop()
+	}
+	e.pop()
+	e.pop()
+}

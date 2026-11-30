@@ -20,7 +20,7 @@ func GitAuthEnv(cfg *config.Config, platform string) []string {
 	if cfg == nil {
 		return nil
 	}
-	pc, ok := cfg.Platforms[platform]
+	pc, ok := cfg.Platform(platform)
 	if !ok {
 		return nil
 	}

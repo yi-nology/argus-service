@@ -41,13 +41,13 @@ func repoMapShareVerifier(s *Service) func(*app.RequestContext) bool {
 // repoMapPlatform 的包级实现（转发壳见原文件）。
 func repoMapPlatform(s *Service, explicit string) (string, error) {
 	if explicit != "" {
-		if _, ok := s.Cfg.Platforms[explicit]; !ok {
+		if _, ok := s.Cfg.Platform(explicit); !ok {
 			return "", fmt.Errorf("未知平台 %q", explicit)
 		}
 		return explicit, nil
 	}
 	set := make([]string, 0, 2)
-	for p, pc := range s.Cfg.Platforms {
+	for p, pc := range s.Cfg.PlatformSnapshot() {
 		if pc.Token != "" {
 			set = append(set, p)
 		}
@@ -197,7 +197,7 @@ func repoMapHeadMatches(s *Service, ctx context.Context, dir, platform string) b
 	}
 	var token string
 	if s.Cfg != nil {
-		if pc, ok := s.Cfg.Platforms[platform]; ok {
+		if pc, ok := s.Cfg.Platform(platform); ok {
 			token = pc.Token
 		}
 	}
@@ -219,7 +219,7 @@ func repoMapHeadMatches(s *Service, ctx context.Context, dir, platform string) b
 
 // cloneForMap 的包级实现（转发壳见原文件）。
 func cloneForMap(s *Service, ctx context.Context, platform, owner, repo string) (string, error) {
-	pc, ok := s.Cfg.Platforms[platform]
+	pc, ok := s.Cfg.Platform(platform)
 	if !ok || pc.Token == "" {
 		return "", fmt.Errorf("平台 %s 缺少 clone 凭据", platform)
 	}

@@ -237,7 +237,7 @@ func injectImpactView(r *Runner, ctx context.Context, taskID string, pr *plugin.
 		Graph:        wf.Graph, // v6.0.0：消歧符号图优先解析 L2 调用方（nil = 走既有 codeintel 词法路径）
 		MaxCommits:   r.Cfg.ImpactCoupling,
 		BaseRef:      impactBaseRef(pr),
-		InsecureTLS:  r.Cfg.Platforms[pr.Platform].SkipTLS,
+		InsecureTLS:  r.Cfg.PlatformSkipTLS(pr.Platform),
 		Deepen:       deepen,
 	})
 	if len(snap.Nodes) == 0 {
