@@ -3,6 +3,42 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v8.10.1] — 2026-11-30
+
+### fix(fixpush): 修复 CR 目标分支按原 MR 状态解析——merged/closed 回落原 target（缺陷⑥）
+
+- 43 实弹 jianmu#63：被审 MR 已 merged、源分支已删（GitLab 合并即删/分叉 MR
+- 源分支永不在本仓），CreateCR target=pr.HeadBranch 撞 400 target_branch
+- 不存在 → 副作用闸标 unknown → pr_skipped。
+- resolveFixCRTarget 放 Prepare（无副作用）：MR open 维持设计形态（目标=
+- 源分支）；merged/closed 回落原 MR 的 target（评审改动落点）；GetCR 失败
+- 保守回落 HeadBranch。
+- findOpenFixCR 去掉 TargetBranch 服务端过滤（回落目标会漏掉自己上一轮开
+- 的 CR → 收敛失效重复开）；两枚新测试 + 查重过滤回归断言。
+
+### fix(effect): 裁决器资源解析剥租户前缀——StripTenant 单源（43 实弹第五缺陷）
+
+- 编码器（pushEffectResource/prEffectResource）经 tenant.Key 连 default 租户
+- 都产出 "<tid>/branch:..."/"<tid>/pr:..."，但 push/comment 两个裁决器只认
+- 无前缀词头——对账器每分钟对 fix:push:*:confirm 报 unknown key type 空转，
+- uncertain 行永不裁决、confirm 永远被闸死（v8.8.6 在役 43 实弹复现）。
+- merge 裁决器与 ParseResourceTenant 早有正确剥前缀逻辑，本次抽 StripTenant
+- 单源收编三处；回环钉补编码器真实形态（default/ 前缀）到 push/comment
+- 解析表与 encoders-parse-back 测试。
+
+### docs(report): 回填 confirm 执行记录——pr_created + MR!65 实证（六缺陷连环修全录）
+
+- 验证报告「confirm 执行记录」节：响应/修复分支 tip/MR !65（argus/fix/63 →
+- feature）/fix.push·fix.cr·fixpush.confirm 审计/效果闸行终态，及 v8.8.5→
+- v8.9.1 六缺陷连环修全录。
+
+### release: v8.10.1——confirm 链六缺陷实弹修复批（实证 pr_created + MR!65）
+
+- v8.8.5→v8.9.1 三版连修的 confirm 六缺陷批（stale 守卫 / branch 形态 /
+- detached HEAD refspec / 对账 confirm 键 / 租户前缀 StripTenant / CR 目标
+- 回落）合入 v8.10.x 版本线；43 实弹终态 fix_status=pr_created + 修复 CR
+- !65。版本口径 scripts/sync-version.sh v8.10.1 派生，consistency 绿。
+
 ## [v8.10.0] — 2026-11-30
 
 ### fix(accuracy): 评审自报三处语义缺陷修复——误归因红线 / 去重吞提醒 / 日志回显 (#132)
