@@ -42,10 +42,26 @@ func (s *Service) ConsoleOptions(ctx context.Context) (map[string]any, int) {
 	}
 	return map[string]any{
 		"platforms": config.SupportedPlatforms,
-		"kinds":     consoleKindOptions(),
-		"statuses":  storage.AllTaskStatuses(),
-		"repos":     repos,
+		// deployed_platforms：本部署真实装配面（Cfg.Platforms 有名字且有凭证——
+		// 与 requirePlatform 同判据）。platforms 是 SDK 注册全集（防漂移契约钉），
+		// 前端表单默认值应取本字段首个，否则默认落在未装配平台（如仅装 GitLab
+		// 的部署默认 Gitea）上，创建/查询必然被平台准入拒绝。
+		"deployed_platforms": deployedPlatforms(s),
+		"kinds":              consoleKindOptions(),
+		"statuses":           storage.AllTaskStatuses(),
+		"repos":              repos,
 	}, http.StatusOK
+}
+
+// deployedPlatforms 本部署装配且有凭证的平台名（SupportedPlatforms 序，稳定序）。
+func deployedPlatforms(s *Service) []string {
+	out := make([]string, 0, len(s.Cfg.Platforms))
+	for _, name := range config.SupportedPlatforms {
+		if _, _, ok := s.requirePlatform(name); ok {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // consoleKindOptions 任务类型选项（kindIDLTable 派生，按 IDL 数值升序）。
