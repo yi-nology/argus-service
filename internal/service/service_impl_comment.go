@@ -26,6 +26,10 @@ func admitComment(s *Service, ctx context.Context, ev *model.NormalizedEvent,
 	commentcmd.NormalizeCommentEvent(ev)
 	meta, ok := commentcmd.ParseCommentMeta(ev)
 	if !ok {
+		// 非 PR 评论/解析失败同样留痕（同 self_skipped 教训：静默丢弃让「事件到
+		// 没到、进了哪条路」全靠推断；webhook 合成载荷缺 issue.pull_request 时曾
+		// 整类静默，排查只能翻源码）。
+		s.log().Info("argus.comment.unparsed", "event", ev.Type, "delivery", delivery)
 		return commentcmd.Meta{}, false // 解析失败或非 PR 评论（系统注释/commit/普通 issue）
 	}
 	// bot 自身评论防循环（Info 留痕：静默丢弃曾让评论链路排查无从下手——
