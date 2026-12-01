@@ -32,12 +32,9 @@ func listAgents(s *Service, ctx context.Context, platform, owner, repo string) *
 	}
 	for _, reg := range s.Registry.Snapshot() {
 		m := reg.Manifest
-		effective := reg.Enabled && !func() bool {
-			if v, ok := overrides[m.Name]; ok && !v {
-				return true
-			}
-			return false
-		}()
+		// 生效值（v9.4.0 覆盖层拍板语义，与 dispatch 门同源）：unavailable 恒
+		// false；可用插件覆盖行接管（含开「yaml 停用但可用」），无覆盖行回装配值。
+		effective := effectiveAgentEnabled(reg, overrides)
 		dto := &argus.AgentManifestDTO{
 			Name:          m.Name,
 			Kind:          kindToIDL(m.Kind),

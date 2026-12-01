@@ -8,7 +8,22 @@ import (
 	"strings"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
+
+	"github.com/yi-nology/argus/internal/dispatch"
 )
+
+// effectiveAgentEnabled 插件生效值（v9.4.0 覆盖层，与 dispatch Select 门同源同
+// 语义）：unavailable 恒 false；可用插件覆盖行接管（含开「yaml 停用但可用」），
+// 无覆盖行回装配值。
+func effectiveAgentEnabled(reg *dispatch.Registration, overrides map[string]bool) bool {
+	if reg.Unavailable {
+		return false
+	}
+	if v, ok := overrides[reg.Manifest.Name]; ok {
+		return v
+	}
+	return reg.Enabled
+}
 
 // setAgentEnabled 插件能力开关写路径（v9.4.0）：校验链 → 写覆盖行 → 审计。
 // 返回 (resp, httpStatus)；错误面用 map{"error"}（v8.7.2 可读原因透传先例）。

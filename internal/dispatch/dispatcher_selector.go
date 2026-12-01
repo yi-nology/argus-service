@@ -47,17 +47,17 @@ func (d *Dispatcher) newSelector(ctx context.Context, pr *plugin.PRContext, chan
 	return s
 }
 
-// effectiveEnabled 生效值 = 装配 enabled ∧ 覆盖 enabled（覆盖缺省 true）。
-// 覆盖救不活装配层停用（yaml 显式停用/unavailablePlugin 一致——fail-closed，
-// 运行期必报错的插件不允许从控制台救活）。
+// effectiveEnabled 生效值（v9.4.0 覆盖层）：unavailablePlugin 恒 false（运行期
+// 必报错，覆盖救不活——fail-closed）；可用插件覆盖行一旦写入即**完全接管**生效值
+//（含开「yaml 显式停用但可用」的插件，v9.4.0 拍板语义），无覆盖行回装配值。
 func (s *selector) effectiveEnabled(reg *Registration) bool {
-	if !reg.Enabled {
+	if reg.Unavailable {
 		return false
 	}
-	if v, ok := s.overrides[reg.Manifest.Name]; ok && !v {
-		return false
+	if v, ok := s.overrides[reg.Manifest.Name]; ok {
+		return v
 	}
-	return true
+	return reg.Enabled
 }
 
 // add 入选门：enabled × consensus 排除 × skills 交集 × 去重（保留首个原因）。

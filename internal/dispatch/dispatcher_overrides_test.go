@@ -1,6 +1,6 @@
-// dispatcher_overrides_test.go —— 覆盖层生效语义（v9.4.0 /agents 能力开关）：
-// effective = 装配 ∧ 覆盖；全局停用压过按仓 use（先全局后按仓）；覆盖救不活
-// 装配层停用（yaml 显式停用/unavailablePlugin 一致，fail-closed）。
+// dispatcher_overrides_test.go —— 覆盖层生效语义（v9.4.0 /agents 能力开关，v9.4.0
+// 拍板语义：unavailable 恒不可救活；可用插件覆盖行接管生效值——含开「yaml 停用但
+// 可用」）；全局停用压过按仓 use（先全局后按仓）。
 package dispatch
 
 import (
@@ -11,6 +11,8 @@ import (
 
 	"github.com/yi-nology/argus/internal/plugin"
 )
+
+func withUnavailable(r *Registration) { r.Unavailable = true }
 
 // 装配 enabled + 覆盖停用 → 不入选，且压过按仓 use 白名单（先全局后按仓）。
 func TestSelectOverridesDisableBeatsUse(t *testing.T) {
@@ -29,19 +31,35 @@ func TestSelectOverridesDisableBeatsUse(t *testing.T) {
 	}
 }
 
-// 覆盖救不活装配层停用：unavailablePlugin 形态（Enabled=false）即便覆盖 true
+// 覆盖救不活 unavailablePlugin：Enabled=false + Unavailable=true + 覆盖 true
 // 仍不入选（运行期必报错的插件不允许从控制台救活——fail-closed）。
-func TestSelectOverridesCannotResurrectDisabled(t *testing.T) {
+func TestSelectOverridesCannotResurrectUnavailable(t *testing.T) {
 	d := NewDispatcher(NewRegistry(), logx.Nop()).
 		WithEnabledOverrides(func(context.Context) map[string]bool {
 			return map[string]bool{"ocr": true}
 		})
-	_ = d.reg.Register(reg("ocr", []string{"review"}, withDisabled))
+	_ = d.reg.Register(reg("ocr", []string{"review"}, withDisabled, withUnavailable))
 
 	pr := &plugin.PRContext{Platform: "gitea"}
 	sel := d.SelectCtx(context.Background(), pr, nil, []string{"review"}, nil)
 	if len(sel) != 0 {
-		t.Fatalf("装配停用不可被覆盖救活，got %v", selNames(sel))
+		t.Fatalf("unavailable 不可被覆盖救活，got %v", selNames(sel))
+	}
+}
+
+// 可开「yaml 显式停用但可用」的插件（v9.4.0 拍板语义）：装配 false + 可用 +
+// 覆盖 true → 入选。
+func TestSelectOverridesResurrectYAMLDisabled(t *testing.T) {
+	d := NewDispatcher(NewRegistry(), logx.Nop()).
+		WithEnabledOverrides(func(context.Context) map[string]bool {
+			return map[string]bool{"frontend-visual": true}
+		})
+	_ = d.reg.Register(reg("frontend-visual", []string{"visual"}, withDisabled))
+
+	pr := &plugin.PRContext{Platform: "gitea"}
+	sel := d.SelectCtx(context.Background(), pr, nil, []string{"visual"}, nil)
+	if len(sel) != 1 {
+		t.Fatalf("覆盖应可开 yaml 停用但可用的插件，got %v", selNames(sel))
 	}
 }
 

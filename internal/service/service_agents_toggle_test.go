@@ -33,6 +33,12 @@ func toggleTestService(t *testing.T) *Service {
 		Unavailable:       true,
 		UnavailableReason: "可执行文件不存在: ocr",
 	})
+	// yaml 显式停用但可用（v9.4.0 拍板语义：覆盖层可开）
+	_ = reg.Register(&dispatch.Registration{
+		Manifest: plugin.AgentManifest{Name: "yamloff", Skills: []string{"visual"}},
+		Plugin:   nopAgentPlugin("yamloff"),
+		Enabled:  false,
+	})
 	return &Service{Store: st, Registry: reg, Log: testLogger{}}
 }
 
@@ -97,6 +103,25 @@ func TestSetAgentEnabledWritesOverride(t *testing.T) {
 	if v, ok := ov["security"]; !ok || v {
 		t.Fatalf("覆盖行应 security=false，got %v", ov)
 	}
+}
+
+// 可开「yaml 停用但可用」（v9.4.0 拍板语义）：toggle on → 覆盖行接管生效值。
+func TestSetAgentEnabledResurrectYAMLDisabled(t *testing.T) {
+	s := toggleTestService(t)
+	_, status := s.SetAgentEnabled(adminCtx(), "yamloff", true, "临时启用")
+	if status != 200 {
+		t.Fatalf("yaml 停用但可用的插件应可开，got %d", status)
+	}
+	resp := s.ListAgents(context.Background(), "", "", "")
+	for _, a := range resp.Agents {
+		if a.Name == "yamloff" {
+			if !a.Enabled || a.Override == nil || !*a.Override {
+				t.Fatalf("yamloff 应生效启用并回显 override=true: %+v", a)
+			}
+			return
+		}
+	}
+	t.Fatal("yamloff 未出现在清单")
 }
 
 // ListAgents 联动：覆盖停用 → DTO.Enabled=false + Override=false；unavailable

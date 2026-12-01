@@ -155,6 +155,18 @@ func (d *Dispatcher) RunConsensus(ctx context.Context, task plugin.Task, sq plug
 // 仓库 use/disable 约束）；声明重复的成员名只保留首个。返回成员状态与同序占位
 // outcomes（未注册成员的 SkippedReason 已填）。单成员告警（无互看对象，仍按共识
 // 流程跑——行为正确）；零成员时 outcomes 即最终结果。
+// resolveConsensusEffective 共识成员生效值（v9.4.0 覆盖层，与 Select 门同语义）：
+// unavailable 恒 false；可用插件覆盖行接管，无覆盖行回装配值。
+func resolveConsensusEffective(reg *Registration, overrides map[string]bool) bool {
+	if reg.Unavailable {
+		return false
+	}
+	if v, ok := overrides[reg.Manifest.Name]; ok {
+		return v
+	}
+	return reg.Enabled
+}
+
 func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl, overrides map[string]bool) ([]*consensusMember, []Outcome) {
 	var members []*consensusMember
 	var outcomes []Outcome
@@ -169,8 +181,9 @@ func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl, overrides map[
 		if ok {
 			o.Manifest = reg.Manifest
 		}
-		// 生效值 = 装配 ∧ 覆盖（覆盖救不活装配层停用，与 Select 门同语义）
-		if v, has := overrides[n]; !ok || !reg.Enabled || (has && !v) {
+		// 生效值（v9.4.0 覆盖层，与 Select 门同语义）：unavailable 恒 false；
+		// 可用插件覆盖行接管（含开「yaml 停用但可用」），无覆盖行回装配值。
+		if !ok || !resolveConsensusEffective(reg, overrides) {
 			o.SkippedReason = "未注册或未启用"
 			outcomes = append(outcomes, o)
 			continue
