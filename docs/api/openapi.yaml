@@ -1761,6 +1761,65 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /console/platform-repos:
+    get:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "get__console_platform-repos"
+      description: "平台仓库发现（admin canManage）：平台账户凭据拉平台侧可访问仓库（≤200，投影白名单+排序）；token 仓库约束行过滤"
+      parameters:
+        - name: platform
+          in: query
+          required: true
+          description: "平台键（SupportedPlatforms 词表；须已装配平台账户）"
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "成功（信封 data=PlatformReposData）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PlatformReposData"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /console/platform-repos:register:
+    post:
+      summary: "service.RegisterPlatformsRoutes"
+      operationId: "post__console_platform-repos:register"
+      description: "批量登记 tenant_repos 路由表（admin canManage；登记即独占：同坐标换租户=覆盖）——「先选仓库」下拉随使用增长"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformReposRegisterInput"
+      responses:
+        '200':
+          description: "成功（信封 data={registered, tenant}）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PlatformReposRegisterData"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
 components:
   securitySchemes:
     bearerAuth:
@@ -2683,3 +2742,69 @@ components:
         can_webhook:
           type: boolean
           description: "可管理 webhook"
+    PlatformRepoView:
+      type: object
+      description: "平台侧仓库视图（投影白名单：坐标+元数据位，不透出 clone URL/权限面）"
+      required: [platform, owner, repo, full_name, private, archived]
+      properties:
+        platform:
+          type: string
+          description: "平台键"
+        owner:
+          type: string
+          description: "owner / 组织"
+        repo:
+          type: string
+          description: "仓库名"
+        full_name:
+          type: string
+          description: "平台侧全名（owner/repo）"
+        description:
+          type: string
+          description: "仓库描述"
+        default_branch:
+          type: string
+          description: "默认分支"
+        private:
+          type: boolean
+          description: "是否私有仓"
+        archived:
+          type: boolean
+          description: "是否归档仓"
+      PlatformReposRegisterInput:
+        type: object
+        description: "批量登记 tenant_repos 路由表（登记即独占：同坐标换租户=覆盖）"
+        required: [platform, repos]
+        properties:
+          platform:
+            type: string
+            description: "平台键（SupportedPlatforms 词表）"
+          repos:
+            type: array
+            description: "坐标条目（≤200）"
+            items:
+              type: object
+              required: [owner, repo]
+              properties:
+                owner: {type: string, description: "owner / 组织"}
+                repo: {type: string, description: "仓库名"}
+      PlatformReposData:
+        type: object
+        description: "平台侧可访问仓库清单"
+        properties:
+          platform:
+            type: string
+          repos:
+            type: array
+            items:
+              $ref: "#/components/schemas/PlatformRepoView"
+          total:
+            type: integer
+        PlatformReposRegisterData:
+          type: object
+          description: "登记结果（registered=成功登记条数，tenant=归属租户）"
+          properties:
+            registered:
+              type: integer
+            tenant:
+              type: string

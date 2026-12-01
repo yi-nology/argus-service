@@ -37,6 +37,30 @@ func RegisterPlatformsRoutes(h *server.Hertz, s *Service) {
 	h.PUT("/platforms/:key", auth, platformsUpdateHandler(s))
 	h.DELETE("/platforms/:key", auth, platformsDeleteHandler(s))
 	h.POST("/platforms/:key/test", auth, platformsTestHandler(s))
+	// v9.3.0 仓库发现关联批：平台账户凭据 → 平台侧仓库拉取 + tenant_repos 登记。
+	h.GET("/console/platform-repos", auth, platformReposListHandler(s))
+	h.POST("/console/platform-repos:register", auth, platformReposRegisterHandler(s))
+}
+
+// platformReposListHandler GET /console/platform-repos?platform=gitlab。
+func platformReposListHandler(s *Service) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		data, status := s.ListPlatformRepos(ctx, string(c.Query("platform")))
+		platformsReply(c, status, data)
+	}
+}
+
+// platformReposRegisterHandler POST /console/platform-repos:register。
+func platformReposRegisterHandler(s *Service) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		var in RegisterReposInput
+		if err := json.Unmarshal(c.Request.Body(), &in); err != nil {
+			mw.ErrorResp(c, http.StatusBadRequest, "请求体非法 JSON")
+			return
+		}
+		data, status := s.RegisterPlatformRepos(ctx, in)
+		platformsReply(c, status, data)
+	}
 }
 
 // platformsBody PUT/POST /platforms 的 JSON body（凭据字段 write-only）。

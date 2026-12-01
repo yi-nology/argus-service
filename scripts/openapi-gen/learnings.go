@@ -82,6 +82,9 @@ func RenderDoc(spec *Spec) string {
 	// v8.11.0 平台账户管理面 schema（与 service_impl_platforms.go 对齐；
 	// 凭据只进不出——读侧 has_* 布尔）。
 	renderPlatformsSchemas(e)
+	// v9.3.0 平台仓库发现面 schema（与 service_platform_repos.go 对齐）。
+	renderPlatformReposSchemas(e)
+	renderPlatformReposDataSchemas(e)
 	e.pop()
 	return e.String()
 }

@@ -137,3 +137,108 @@ func renderPlatformsSchemas(e *emitter) {
 	e.pop()
 	e.pop()
 }
+
+// renderPlatformReposSchemas 平台仓库发现面 schema（v9.3.0 关联批；与
+// service_platform_repos.go 的 JSON 标签逐字段对齐——生成面手写副本）。
+func renderPlatformReposSchemas(e *emitter) {
+	e.line("PlatformRepoView:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("平台侧仓库视图（投影白名单：坐标+元数据位，不透出 clone URL/权限面）"))
+	e.line("required: [platform, owner, repo, full_name, private, archived]")
+	e.line("properties:")
+	e.push()
+	for _, p := range []struct{ name, typ, desc string }{
+		{"platform", "string", "平台键"},
+		{"owner", "string", "owner / 组织"},
+		{"repo", "string", "仓库名"},
+		{"full_name", "string", "平台侧全名（owner/repo）"},
+		{"description", "string", "仓库描述"},
+		{"default_branch", "string", "默认分支"},
+		{"private", "boolean", "是否私有仓"},
+		{"archived", "boolean", "是否归档仓"},
+	} {
+		e.line("%s:", p.name)
+		e.push()
+		switch p.typ {
+		case "boolean":
+			e.line("type: boolean")
+		default:
+			e.line("type: %s", p.typ)
+		}
+		e.line("description: %s", q(p.desc))
+		e.pop()
+	}
+	e.pop()
+	e.line("PlatformReposRegisterInput:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("批量登记 tenant_repos 路由表（登记即独占：同坐标换租户=覆盖）"))
+	e.line("required: [platform, repos]")
+	e.line("properties:")
+	e.push()
+	e.line("platform:")
+	e.push()
+	e.line("type: string")
+	e.line("description: %s", q("平台键（SupportedPlatforms 词表）"))
+	e.pop()
+	e.line("repos:")
+	e.push()
+	e.line("type: array")
+	e.line("description: %s", q("坐标条目（≤200）"))
+	e.line("items:")
+	e.push()
+	e.line("type: object")
+	e.line("required: [owner, repo]")
+	e.line("properties:")
+	e.push()
+	e.line("owner: {type: string, description: %s}", q("owner / 组织"))
+	e.line("repo: {type: string, description: %s}", q("仓库名"))
+	e.pop()
+	e.pop()
+	e.pop()
+	e.pop()
+	e.pop()
+}
+
+// PlatformReposData / PlatformReposRegisterData 信封 data schema（v9.3.0）。
+func renderPlatformReposDataSchemas(e *emitter) {
+	e.line("PlatformReposData:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("平台侧可访问仓库清单"))
+	e.line("properties:")
+	e.push()
+	e.line("platform:")
+	e.push()
+	e.line("type: string")
+	e.pop()
+	e.line("repos:")
+	e.push()
+	e.line("type: array")
+	e.line("items:")
+	e.push()
+	e.line("$ref: %s", q("#/components/schemas/PlatformRepoView"))
+	e.pop()
+	e.pop()
+	e.line("total:")
+	e.push()
+	e.line("type: integer")
+	e.pop()
+	e.pop()
+	e.line("PlatformReposRegisterData:")
+	e.push()
+	e.line("type: object")
+	e.line("description: %s", q("登记结果（registered=成功登记条数，tenant=归属租户）"))
+	e.line("properties:")
+	e.push()
+	e.line("registered:")
+	e.push()
+	e.line("type: integer")
+	e.pop()
+	e.line("tenant:")
+	e.push()
+	e.line("type: string")
+	e.pop()
+	e.pop()
+}

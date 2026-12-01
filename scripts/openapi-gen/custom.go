@@ -33,6 +33,8 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 		{"put", "/platforms/{key}", "service.RegisterPlatformsRoutes", "更新平台账户（admin canManage；凭据留空=保持原值）；写后即热生效", false, "platforms-write"},
 		{"delete", "/platforms/{key}", "service.RegisterPlatformsRoutes", "删除平台账户（admin canManage）；env 同名平台下次重启恢复", false, "platforms-delete"},
 		{"post", "/platforms/{key}/test", "service.RegisterPlatformsRoutes", "连接测试（admin canManage）：实测连通性 + 能力面（列仓/读写评审/webhook）", false, "platforms-test"},
+		{"get", "/console/platform-repos", "service.RegisterPlatformsRoutes", "平台仓库发现（admin canManage）：平台账户凭据拉平台侧可访问仓库（≤200，投影白名单+排序）；token 仓库约束行过滤", false, "platform-repos-list"},
+		{"post", "/console/platform-repos:register", "service.RegisterPlatformsRoutes", "批量登记 tenant_repos 路由表（admin canManage；登记即独占：同坐标换租户=覆盖）——「先选仓库」下拉随使用增长", false, "platform-repos-register"},
 	}
 	for _, op := range ops {
 		if !emitted[op.path] {
@@ -70,6 +72,10 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 			renderCustomOpPlatformsDelete(e, op)
 		case "platforms-test":
 			renderCustomOpPlatformsTest(e, op)
+		case "platform-repos-list":
+			renderCustomOpPlatformReposList(e, op)
+		case "platform-repos-register":
+			renderCustomOpPlatformReposRegister(e, op)
 		}
 		e.pop()
 		if !customFollows(ops, op) {
