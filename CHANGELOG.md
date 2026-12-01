@@ -3,6 +3,50 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.4.0] — 2026-12-01
+
+### feat(agents): AgentControlService 插件开关写路径 + ListAgents 联动覆盖层
+
+
+### feat(idl): AgentControlService 插件开关端点 IDL+生成物（/agents/set-enabled admin 档）
+
+
+### feat(bootstrap): 覆盖层接线 + Registration unavailable 标记透传
+
+
+### feat(review): 评审报告双模式——合入决策简报+深度报告，仓级/实例级两级可配（#137）
+
+- internal/reportmode 新词表包（simple|detailed|both，仿 reporttmpl L0 纪律；
+- Resolve 仓>env>detailed 缺省=升级零行为漂移）
+- reposettings.Settings.ReportMode（形状校验同 report_template）+ taskKnobs
+- 注入（词表复核非法告警回退）+ ARGUS_REPORT_MODE env（config 三处接线）
+- writing.DecisionBrief：简报 LLM 三段（声称↔实际对照/风险摘要/必做清单；
+- MR 描述与意见清单均过 plugin.DataFence 数据区）+ findingsDigest 严重度
+- 降序采样
+- runner.buildDecisionReport：结论段规则拼装（verdict+high 计数→Go/有条件
+- Go/No-Go 词表可复算），LLM 失败降级规则版；reportview.Report.Decision
+- 预渲染，poster 独立第二条评论（comment:decision 幂等键，best-effort 失败
+- 只告警）
+- README env 表补 ARGUS_REPORT_MODE；policy writing requires 登记 plugin/domain
+- 测试：reportmode 词表/裁决链 + runner 结论规则/分流门/降级路径
+
+### feat(dispatch): 覆盖层生效语义——effective = 装配 ∧ 覆盖（SelectCtx ctx 感知变体）
+
+
+### feat(storage): plugin_overrides 覆盖层表 + get/upsert API
+
+
+### docs: /agents 能力开关实现计划
+
+
+### docs: /agents 能力开关（插件覆盖层）设计 spec
+
+
+## [v9.3.1] — 2026-12-01
+
+### chore(deploy): 43 清单镜像对齐 v9.3.0 在役实态（后端双副本+前端 sha-13676cb+迁移 Job 先行）
+
+
 ## [v9.3.0] — 2026-12-01
 
 ### feat(platforms): 平台仓库发现面——平台账户凭据拉平台侧仓库 + tenant_repos 登记（「先选仓库」下拉随使用增长）
