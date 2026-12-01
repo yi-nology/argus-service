@@ -31,13 +31,13 @@ func TestConsoleAskStream_PrecheckErrors(t *testing.T) {
 	ctx := ContextWithScope(context.Background(), "read")
 
 	if code, _, run := s.ConsoleAskStream(ctx, &argus.ConsoleAskStreamRequest{}); code != http.StatusBadRequest || run != nil {
-		t.Fatalf("空参应 400: code=%d run=%v", code, run)
+		t.Fatalf("空参应 400: code=%d hasRun=%v", code, run != nil)
 	}
 	req := &argus.ConsoleAskStreamRequest{
 		Platform: "gitea", Owner: "o", Repo: "r", Number: "1", Question: "hi",
 	}
 	if code, _, run := s.ConsoleAskStream(ctx, req); code != http.StatusServiceUnavailable || run != nil {
-		t.Fatalf("无 Store 应 503: code=%d run=%v", code, run)
+		t.Fatalf("无 Store 应 503: code=%d hasRun=%v", code, run != nil)
 	}
 }
 
