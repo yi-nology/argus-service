@@ -3,6 +3,8 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.2.0] — 2026-12-01
+
 ## [v8.12.0] — 2026-12-01
 
 ### opt: 深度优化批——renderCustomPaths 拆分 + 死导出清偿 + spec 补缺
