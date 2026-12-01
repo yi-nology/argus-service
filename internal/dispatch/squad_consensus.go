@@ -90,7 +90,14 @@ type consensusEnv struct {
 // RunConsensus 召集一个 consensus 编队：黑板种子 → 成员轮转互看 → 共识收敛，
 // 返回按成员归属拆分的 Outcome（进 Merger 走既有合并管线）。
 func (d *Dispatcher) RunConsensus(ctx context.Context, task plugin.Task, sq plugin.SquadDecl, budget *llm.Budget) []Outcome {
-	members, outcomes := d.resolveConsensusMembers(sq)
+	// 覆盖层快照（v9.4.0）：与 Select 同源同语义——共识成员门同样吃全局停用。
+	overrides := map[string]bool{}
+	if d.overridesProvider != nil {
+		if m := d.overridesProvider(ctx); m != nil {
+			overrides = m
+		}
+	}
+	members, outcomes := d.resolveConsensusMembers(sq, overrides)
 	if len(members) == 0 {
 		return outcomes
 	}
@@ -148,7 +155,7 @@ func (d *Dispatcher) RunConsensus(ctx context.Context, task plugin.Task, sq plug
 // 仓库 use/disable 约束）；声明重复的成员名只保留首个。返回成员状态与同序占位
 // outcomes（未注册成员的 SkippedReason 已填）。单成员告警（无互看对象，仍按共识
 // 流程跑——行为正确）；零成员时 outcomes 即最终结果。
-func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl) ([]*consensusMember, []Outcome) {
+func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl, overrides map[string]bool) ([]*consensusMember, []Outcome) {
 	var members []*consensusMember
 	var outcomes []Outcome
 	seen := map[string]bool{}
@@ -162,7 +169,8 @@ func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl) ([]*consensusM
 		if ok {
 			o.Manifest = reg.Manifest
 		}
-		if !ok || !reg.Enabled {
+		// 生效值 = 装配 ∧ 覆盖（覆盖救不活装配层停用，与 Select 门同语义）
+		if v, has := overrides[n]; !ok || !reg.Enabled || (has && !v) {
 			o.SkippedReason = "未注册或未启用"
 			outcomes = append(outcomes, o)
 			continue
