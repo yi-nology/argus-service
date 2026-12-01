@@ -192,7 +192,7 @@ func (s *Settings) Normalize() ([]byte, error) { return json.Marshal(s) }
 // {"effort":"strict"} 被判空覆盖，G7 旋钮从 API 根本写不进去）。
 func (s *Settings) IsZero() bool {
 	return s == nil || (s.MonthlyTokenBudget == nil && s.TaskTokenBudget == nil &&
-		s.MaxDiffChars == nil && s.ReportTemplate == nil &&
+		s.MaxDiffChars == nil && s.ReportTemplate == nil && s.ReportMode == nil &&
 		s.CommentThrottleMinutes == nil && s.FindingsCap == nil &&
 		s.SeverityFloor == nil && s.OCRDelegateEnabled == nil &&
 		s.Effort == nil)
