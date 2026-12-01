@@ -84,6 +84,13 @@ func TestBuildRegistryDisablesUnavailableVariants(t *testing.T) {
 		if _, err := got.Plugin.Invoke(context.Background(), plugin.Task{}); err == nil {
 			t.Errorf("%s Invoke 应报不可用", name)
 		}
+		// v9.4.0：装配期不可用标记透传（开关端点拒绝切换 + UI 置灰的依据）
+		if !got.Unavailable {
+			t.Errorf("%s Unavailable = false, want true", name)
+		}
+		if got.UnavailableReason == "" {
+			t.Errorf("%s UnavailableReason 为空（fail-closed 要求非空）", name)
+		}
 	}
 	if got, ok := reg.Get("builtin-disabled"); !ok || got.Enabled {
 		t.Fatalf("builtin-disabled 应注册且 Enabled=false: %+v", got)
@@ -95,6 +102,9 @@ func TestBuildRegistryDisablesUnavailableVariants(t *testing.T) {
 	}
 	if !reviewer.Enabled {
 		t.Fatal("builtin-reviewer 应启用")
+	}
+	if reviewer.Unavailable || reviewer.UnavailableReason != "" {
+		t.Fatalf("可用插件 Unavailable 应为 false/空: %+v", reviewer)
 	}
 	if reviewer.Manifest.Timeout != 45*time.Second {
 		t.Errorf("timeout = %v, want 45s", reviewer.Manifest.Timeout)

@@ -17,6 +17,12 @@ type Registration struct {
 	LockRepoConfig bool     // §3.4 红线 3：仓库配置不可关闭
 	SkillRefs      []string // §9.1 方法论注入引用
 	Enabled        bool     // plugins.yaml enabled（缺省 true）
+	// Unavailable/UnavailableReason 装配期不可用标记（v9.4.0 /agents 能力开关）：
+	// cli 二进制缺失/remote 凭证缺失/acpx 二进制缺失/protocol 非法的 unavailablePlugin
+	// 路径注册时置位；开关端点拒绝切换（运行期必报错），ListAgents 透传给 UI
+	// 置灰 + 原因。fail-closed：reason 缺失 = 不可切换。
+	Unavailable       bool
+	UnavailableReason string
 }
 
 // Registry 插件注册表。启动期由 plugins.yaml + 适配器构造填充；运行期只读（加锁防误用）。

@@ -136,7 +136,19 @@ func buildToolPool(cfg *config.Config, pf *plugin.PluginsFile, log logx.Logger) 
 func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Store,
 	sdk *argusctx.SDKCtx, reg *dispatch.Registry, squads []plugin.SquadDecl,
 	version string, sys *System) *audit.Logger {
-	dispatcher := dispatch.NewDispatcher(reg, log).WithSquads(squads)
+	dispatcher := dispatch.NewDispatcher(reg, log).WithSquads(squads).
+		// 覆盖层接线（v9.4.0 /agents 能力开关）：每次审查读一次 plugin_overrides
+		//（双副本一致不引缓存）；读失败降级空表 + 告警——fail-open 到装配值，
+		// 覆盖层是运维便利层不是正确性依赖，不阻断审查可用性。
+		WithEnabledOverrides(func(ctx context.Context) map[string]bool {
+			m, err := store.GetPluginOverrides(ctx)
+			if err != nil {
+				log.Warn("argus.boot.overrides_read_failed", "error", err.Error(),
+					"fallback", "按装配值选择（覆盖层读失败 fail-open）")
+				return nil
+			}
+			return m
+		})
 	dispatcher.MaxConcurrent = cfg.PluginMaxConcurrent
 	merger := dispatch.NewMerger(store, log)
 	if cfg.RegretLearning {

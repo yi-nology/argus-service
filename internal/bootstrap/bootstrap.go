@@ -134,12 +134,20 @@ func BuildRegistry(d *Deps) (*dispatch.Registry, []string, error) {
 			complianceSkillRefs = decl.SkillRefs
 		}
 
+		// 装配期不可用标记（v9.4.0）：unavailablePlugin 路径的 reason 透传到
+		// Registration，开关端点拒绝切换、ListAgents 透传 UI 置灰。
+		unavailable, unavailableReason := false, ""
+		if up, ok := p.(*unavailablePlugin); ok {
+			unavailable, unavailableReason = true, up.reason
+		}
 		if err := reg.Register(&dispatch.Registration{
-			Manifest:       p.Manifest(),
-			Plugin:         p,
-			LockRepoConfig: decl.LockRepoConfig,
-			SkillRefs:      decl.SkillRefs,
-			Enabled:        enabled,
+			Manifest:          p.Manifest(),
+			Plugin:            p,
+			LockRepoConfig:    decl.LockRepoConfig,
+			SkillRefs:         decl.SkillRefs,
+			Enabled:           enabled,
+			Unavailable:       unavailable,
+			UnavailableReason: unavailableReason,
 		}); err != nil {
 			return nil, nil, err
 		}
