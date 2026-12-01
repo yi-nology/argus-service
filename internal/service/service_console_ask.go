@@ -27,10 +27,10 @@ const (
 // delta=增量/快照；tool=取证调用（工具名+耗时+错误）；final=终稿全文；error=流中失败。
 type ConsoleAskFrame struct {
 	Type       string `json:"type"`
-	Phase      string `json:"phase,omitempty"`       // reasoning | text
-	Iteration  int    `json:"iteration,omitempty"`   // 环节内轮次（从 1 起）
-	Seq        int    `json:"seq,omitempty"`         // >0 增量；0 = 权威快照
-	Final      bool   `json:"final,omitempty"`       // 权威快照或收口残尾
+	Phase      string `json:"phase,omitempty"`     // reasoning | text
+	Iteration  int    `json:"iteration,omitempty"` // 环节内轮次（从 1 起）
+	Seq        int    `json:"seq,omitempty"`       // >0 增量；0 = 权威快照
+	Final      bool   `json:"final,omitempty"`     // 权威快照或收口残尾
 	Text       string `json:"text,omitempty"`
 	Tool       string `json:"tool,omitempty"`        // tool 帧专用
 	DurationMs int64  `json:"duration_ms,omitempty"` // tool 帧专用
@@ -45,7 +45,7 @@ type ConsoleAskSink func(ConsoleAskFrame)
 
 // ConsoleAskStream 预检（校验/授权/装配）并返回流式执行闭包。
 // status != http.StatusOK 时 run 为 nil——流未开启，handler 走标准 JSON 错误
-//（前端可解析非 SSE 响应报错）；status == 200 时 handler 开 SSE 通道再调 run。
+// （前端可解析非 SSE 响应报错）；status == 200 时 handler 开 SSE 通道再调 run。
 func (s *Service) ConsoleAskStream(ctx context.Context, req *argus.ConsoleAskStreamRequest) (int, string, func(context.Context, ConsoleAskSink) (string, error)) {
 	platform := strings.TrimSpace(req.GetPlatform())
 	owner := strings.TrimSpace(req.GetOwner())

@@ -14,7 +14,7 @@ import (
 )
 
 // ConsoleSessionKeyPrefix 控制台会话键前缀——与 PR 评论区 @argus 会话
-//（无前缀键）互不相通，同一 PR 两面各自成会话。
+// （无前缀键）互不相通，同一 PR 两面各自成会话。
 const ConsoleSessionKeyPrefix = "console:"
 
 // ConsoleSessionKey 控制台会话键：console:{user}|{platform}:{owner}/{repo}#{number}。

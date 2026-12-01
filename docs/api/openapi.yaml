@@ -628,6 +628,34 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /agents/set-enabled:
+    post:
+      summary: "AgentControlService.SetAgentEnabled"
+      operationId: "AgentControlService_SetAgentEnabled"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetAgentEnabledRequest"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SetAgentEnabledResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /events:
     get:
       summary: "EventsService.Events"
@@ -1191,6 +1219,85 @@ paths:
                     properties:
                       data:
                         $ref: "#/components/schemas/AskReviewResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /ask/stream:
+    post:
+      summary: "ConsoleAskService.ConsoleAskStream"
+      operationId: "ConsoleAskService_ConsoleAskStream"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsoleAskStreamRequest"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ConsoleAskStreamResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /ask/history:
+    get:
+      summary: "ConsoleAskService.ConsoleAskHistory"
+      operationId: "ConsoleAskService_ConsoleAskHistory"
+      parameters:
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ConsoleAskHistoryResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /ask/session/clear:
+    post:
+      summary: "ConsoleAskService.ConsoleAskSessionClear"
+      operationId: "ConsoleAskService_ConsoleAskSessionClear"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsoleAskClearRequest"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ConsoleAskClearResponse"
       default:
         description: "失败（信封 code≠0，data=null）"
         content:
@@ -1878,6 +1985,10 @@ components:
           type: array
           items:
             type: string
+        override:
+          type: boolean
+        unavailableReason:
+          type: string
     ListAgentsRequest:
       type: object
       properties:
@@ -1950,11 +2061,43 @@ components:
             $ref: "#/components/schemas/AgentManifestDTO"
         repoConfig:
           $ref: "#/components/schemas/RepoConfigView"
+    SetAgentEnabledRequest:
+      type: object
+      required: [name, enabled]
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
+        note:
+          type: string
+    SetAgentEnabledResponse:
+      type: object
+      required: [name, enabled]
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
     AskReviewRequest:
       type: object
     AskLatestRequest:
       type: object
     AskReviewResponse:
+      type: object
+    ConsoleAskStreamResponse:
+      type: object
+    ConsoleAskStreamRequest:
+      type: object
+    ConsoleAskHistoryRequest:
+      type: object
+    ConsoleAskTurn:
+      type: object
+    ConsoleAskHistoryResponse:
+      type: object
+    ConsoleAskClearRequest:
+      type: object
+    ConsoleAskClearResponse:
       type: object
     AuthLoginRequest:
       type: object
