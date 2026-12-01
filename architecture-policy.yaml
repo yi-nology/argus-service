@@ -74,7 +74,7 @@ modules:
     managed: true
   - id: config
     roots: [internal/config]
-    requires: [ext:github.com/oagentkit/llm, ext:github.com/oekit/core, learning, reporttmpl]
+    requires: [ext:github.com/oagentkit/llm, ext:github.com/oekit/core, learning, reportmode, reporttmpl]
     owner: argus
     managed: true
   - id: dispatch
@@ -293,6 +293,10 @@ modules:
     roots: [internal/reporttmpl]
     requires: []
     owner: argus
+  - id: reportmode
+    roots: [internal/reportmode]
+    requires: []
+    owner: argus
     managed: true
   - id: reportview
     roots: [internal/reportview]
@@ -306,7 +310,7 @@ modules:
     managed: true
   - id: runner
     roots: [internal/runner]
-    requires: [argusctx, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reporttmpl, reportview, reposettings, requirement, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
+    requires: [argusctx, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, requirement, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
     owner: argus
     managed: true
   - id: sastscan
@@ -578,6 +582,7 @@ thresholds:
     - internal/qconsole
     - internal/qualityops
     - internal/reporttmpl
+    - internal/reportmode
     - internal/reportview
     - internal/reposettings
     - internal/runner
