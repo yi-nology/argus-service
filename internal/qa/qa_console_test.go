@@ -2,7 +2,10 @@ package qa
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -150,5 +153,115 @@ func TestAnswerConsole_CancelledDoesNotPersist(t *testing.T) {
 	turns, _ := e.SessionHistory(context.Background(), ConsoleSessionKey("alice", "gitea", "acme", "app", "7"))
 	if len(turns) != 0 {
 		t.Fatalf("取消轮不得落库: %+v", turns)
+	}
+}
+
+// AnswerConsole 降级与淘汰分支（v9.5.0 覆盖率补课）：
+// react 失败→single 回退成功仍落库；历史超 maxTurns 触发 rollSummary 淘汰。
+func TestAnswerConsole_DegradedFallbackAndEviction(t *testing.T) {
+	m := &fakeModel{
+		contents: []string{"回退答案", "普通回答", "淘汰摘要"},
+		errs:     []error{errors.New("react boom"), nil},
+	}
+	e, store, _ := newTestEngine(t, m)
+	mkDoneTask(t, store, "t-console-2", "## 审查报告\n高危：注入", "")
+	ctx := context.Background()
+
+	// 1) 首问 react 失败 → single 回退成功。
+	a, err := e.AnswerConsole(ctx, "alice", "gitea", "acme", "app", "7", "q1")
+	if err != nil || a != "回退答案" {
+		t.Fatalf("fallback: ans=%q err=%v", a, err)
+	}
+	turns, _ := e.SessionHistory(ctx, ConsoleSessionKey("alice", "gitea", "acme", "app", "7"))
+	if len(turns) != 1 {
+		t.Fatalf("回退路径未落库: turns=%d", len(turns))
+	}
+
+	// 2) 铺到 6 轮（maxTurns），第 7 轮提问触发 evicted→rollSummary。
+	for i := 0; i < 5; i++ {
+		if _, err := e.AnswerConsole(ctx, "alice", "gitea", "acme", "app", "7",
+			fmt.Sprintf("q%d", i+2)); err != nil {
+			t.Fatalf("round %d: %v", i+2, err)
+		}
+	}
+	a7, err := e.AnswerConsole(ctx, "alice", "gitea", "acme", "app", "7", "q7")
+	if err != nil || a7 == "" {
+		t.Fatalf("round7: %v", err)
+	}
+	turns7, _ := e.SessionHistory(ctx, ConsoleSessionKey("alice", "gitea", "acme", "app", "7"))
+	if len(turns7) != 7 {
+		t.Fatalf("落库保留全量轮次（淘汰只进滚动摘要窗口）: turns=%d", len(turns7))
+	}
+}
+
+// cancelAfterModel 首次 Generate 成功后取消 ctx（「返回刹那取消」分支驱动器）。
+type cancelAfterModel struct {
+	inner  *fakeModel
+	mu     sync.Mutex
+	n      int
+	cancel context.CancelFunc
+}
+
+func (f *cancelAfterModel) Generate(ctx context.Context, msgs []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	f.mu.Lock()
+	f.n--
+	due := f.n <= 0
+	f.mu.Unlock()
+	resp, err := f.inner.Generate(ctx, msgs, opts...)
+	if due && f.cancel != nil {
+		f.cancel()
+	}
+	return resp, err
+}
+
+func (f *cancelAfterModel) Stream(ctx context.Context, msgs []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	return f.inner.Stream(ctx, msgs, opts...)
+}
+
+// 「返回刹那取消」分支：answer 已生成但 ctx 已取消——丢弃不落库，
+// 下次提问重新完整作答（v9.5.0 工作台契约）。
+func TestAnswerConsole_CancelAfterAnswerDiscardsTurn(t *testing.T) {
+	inner := &fakeModel{contents: []string{"答案"}}
+	m := &cancelAfterModel{inner: inner, n: 1}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.cancel = cancel
+	e, store, _ := newTestEngine(t, m)
+	mkDoneTask(t, store, "t-console-3", "## 报告", "")
+
+	a, err := e.AnswerConsole(ctx, "alice", "gitea", "acme", "app", "7", "q")
+	if err == nil || a != "" {
+		t.Fatalf("取消应丢弃答案: a=%q err=%v", a, err)
+	}
+	turns, _ := e.SessionHistory(ctx, ConsoleSessionKey("alice", "gitea", "acme", "app", "7"))
+	if len(turns) != 0 {
+		t.Fatalf("取消不落库: turns=%d", len(turns))
+	}
+}
+
+// 预算压实分支：HistoryBudgetTokens 极小 → Critical → compactHistory 先压实
+// 再拼窗口；答案与落库不受影响。
+func TestAnswerConsole_BudgetCriticalCompacts(t *testing.T) {
+	m := &fakeModel{contents: []string{"答1", "答2", "摘要", "答8"}}
+	e, store, _ := newTestEngine(t, m)
+	e.HistoryBudgetTokens = 5 // 阈值 4，任意非空历史即 Critical
+	mkDoneTask(t, store, "t-console-4", "## 报告", "")
+	ctx := context.Background()
+
+	// 铺 7 轮：BuildPlan KeepTail=maxTurns(6)，items=7 才有 Cutoff>0 可压实。
+	for i := 1; i <= 7; i++ {
+		if _, err := e.AnswerConsole(ctx, "alice", "gitea", "acme", "app", "7",
+			fmt.Sprintf("q%d", i)); err != nil {
+			t.Fatalf("q%d: %v", i, err)
+		}
+	}
+	// 第 8 问：Critical → compactHistory 压实前缀（消耗「摘要」调用）再 react。
+	a8, err := e.AnswerConsole(ctx, "alice", "gitea", "acme", "app", "7", "q8")
+	if err != nil || a8 != "答8" {
+		t.Fatalf("q8: ans=%q err=%v", a8, err)
+	}
+	turns, _ := e.SessionHistory(ctx, ConsoleSessionKey("alice", "gitea", "acme", "app", "7"))
+	if len(turns) != 7 { // 压实：前缀并入滚动摘要，历史回缩 tail(6)+本轮=7
+		t.Fatalf("turns=%d want 7", len(turns))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -326,5 +327,59 @@ func TestPost_HappyPath(t *testing.T) {
 	}
 	if res2.SummaryCommentID != res.SummaryCommentID {
 		t.Fatalf("总结应原地更新: %d vs %d", res2.SummaryCommentID, res.SummaryCommentID)
+	}
+}
+
+// 合入决策简报（#137）：rep.Decision 非空 → 独立第二条评论；主链不受影响。
+func TestPost_DecisionBriefSecondComment(t *testing.T) {
+	fp := newFakePlatform()
+	p, store := newTestPoster(t, fp)
+	task := mkTask("t-dec")
+	if err := store.CreateTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	rep := mkRep("t-dec")
+	rep.Decision = "### 合入决策简报\n- 无阻断项"
+	res, err := p.Post(context.Background(), task, mkPR(), mkDiff(), "comment", rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stale {
+		t.Fatal("不应 stale")
+	}
+	found := false
+	for _, c := range fp.comments {
+		if strings.Contains(c.Body, "合入决策简报") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("决策简报评论未发布: notes=%d", fp.createNoteN)
+	}
+}
+
+// summaryRaceRecheck 双分支（#137 批次覆盖率补课）：缓存命中 Update 成功
+// 返回复用 ID；Update 失败落回扫描/新建。
+func TestSummaryRaceRecheck(t *testing.T) {
+	fp := newFakePlatform()
+	p, store := newTestPoster(t, fp)
+	pr := mkPR()
+	if err := store.UpsertReviewTarget(context.Background(), "gitea", "acme", "app", "7",
+		1, "sha-0"); err != nil {
+		t.Fatal(err)
+	}
+	// Update 成功：返回缓存 ID 复用。
+	fp.comments = append(fp.comments, &model.IssueComment{ID: 1, Body: "old"})
+	if id, hit := p.summaryRaceRecheck(context.Background(), pr, "new"); !hit || id != 1 {
+		t.Fatalf("hit=%v id=%d, want true/1", hit, id)
+	}
+	// Update 失败：SDK 原子换新兜底（CreateNote+DeleteNote 返回新 ID），
+	// recheck 仍命中且拿到新 ID（repointIfSwapped 回写缓存）——SDKCtx 兜底
+	// 语义（sdkctx_calls.go v3.91.2）的 poster 侧行为钉。
+	fp.mu.Lock()
+	fp.updateErrs[1] = fmt.Errorf("network down")
+	fp.mu.Unlock()
+	if id, hit := p.summaryRaceRecheck(context.Background(), pr, "new"); !hit || id == 1 || id <= 0 {
+		t.Fatalf("update 失败应经兜底换新命中: hit=%v id=%d", hit, id)
 	}
 }
