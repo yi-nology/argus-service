@@ -3,6 +3,14 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.4.1] — 2026-12-01
+
+### style(dispatch): gofmt dispatcher_selector
+
+
+### fix(agents): 覆盖层语义对齐已批 spec——unavailable 恒不可救活；可用插件覆盖行接管生效值（含开 yaml 停用但可用）
+
+
 ## [v9.4.0] — 2026-12-01
 
 ### feat(agents): AgentControlService 插件开关写路径 + ListAgents 联动覆盖层
