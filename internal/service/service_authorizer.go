@@ -126,6 +126,7 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"GET", "/audit", AuthzGateExempt, "控制面 admin；审计只读查询（G11，无仓库数据维度）"},
 	{"POST", "/controlplane/shares/revoke", AuthzGateExempt, "控制面 admin；share 撤销（#91）"},
 	{"GET", "/agents", AuthzGateExempt, "Agent 词表元数据，非仓库数据（task 维度子资源已各自判定）"},
+	{"POST", "/agents/set-enabled", AuthzGateExempt, "插件能力开关（v9.4.0 admin 档，方法内 ScopeFromContext 判定；实例级无仓库维度）"},
 	// —— T2 受控合并：坐标在查询串/body，仓库维度在方法内 Authorize 收口 ——
 	{"GET", "/merges/eligibility", AuthzGateRepo, "合并资格只读查询（方法内 Authorize）"},
 	{"POST", "/merges/preview", AuthzGateRepo, "合并候选预检（方法内 Authorize）"},
@@ -141,6 +142,9 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	// —— 审查问答（read 档；仓库维度方法内收口）——
 	{"POST", "/ask", AuthzGateRepo, "审查问答（方法内 Authorize）"},
 	{"GET", "/ask/review", AuthzGateRepo, "最新结论（方法内 Authorize）"},
+	{"POST", "/ask/stream", AuthzGateRepo, "控制台流式问答（v9.5.0；方法内 Authorize）"},
+	{"GET", "/ask/history", AuthzGateRepo, "控制台会话历史（v9.5.0；方法内 Authorize）"},
+	{"POST", "/ask/session/clear", AuthzGateRepo, "控制台清空会话（v9.5.0；方法内 Authorize）"},
 	// —— T5 多用户：登录/接受邀请公开（不挂 authMw）；其余会话面 ——
 	{"POST", "/auth/login", AuthzGateExempt, "公开登录"},
 	{"POST", "/auth/accept-invite", AuthzGateExempt, "公开接受邀请"},

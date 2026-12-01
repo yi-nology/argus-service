@@ -141,7 +141,7 @@ func ensureOneTarget(ctx context.Context, sdk webhookSDK, cfg *config.Config, lo
 		mu.Unlock()
 		return
 	}
-	pc := cfg.Platforms[t.Platform]
+	pc, _ := cfg.Platform(t.Platform) // 运行时读口径（RWMutex，热更新安全）
 	if pc.Token == "" {
 		log.Warn("argus.webhook_ensure.skipped", "platform", t.Platform,
 			"repo", t.Owner+"/"+t.Repo, "reason", "平台未配 token")

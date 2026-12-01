@@ -22,6 +22,7 @@ import (
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/execx"
+	"github.com/yi-nology/argus/internal/llmnoop"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/plugin/adapter_acpx"
 	"github.com/yi-nology/argus/internal/plugin/adapter_builtin"
@@ -133,12 +134,20 @@ func BuildRegistry(d *Deps) (*dispatch.Registry, []string, error) {
 			complianceSkillRefs = decl.SkillRefs
 		}
 
+		// 装配期不可用标记（v9.4.0）：unavailablePlugin 路径的 reason 透传到
+		// Registration，开关端点拒绝切换、ListAgents 透传 UI 置灰。
+		unavailable, unavailableReason := false, ""
+		if up, ok := p.(*unavailablePlugin); ok {
+			unavailable, unavailableReason = true, up.reason
+		}
 		if err := reg.Register(&dispatch.Registration{
-			Manifest:       p.Manifest(),
-			Plugin:         p,
-			LockRepoConfig: decl.LockRepoConfig,
-			SkillRefs:      decl.SkillRefs,
-			Enabled:        enabled,
+			Manifest:          p.Manifest(),
+			Plugin:            p,
+			LockRepoConfig:    decl.LockRepoConfig,
+			SkillRefs:         decl.SkillRefs,
+			Enabled:           enabled,
+			Unavailable:       unavailable,
+			UnavailableReason: unavailableReason,
 		}); err != nil {
 			return nil, nil, err
 		}
@@ -163,32 +172,32 @@ func newBuiltinAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManif
 		}
 		return p, true, nil
 	}
+	// 无 LLM 仍注册（TestBuildRegistryDisablesUnavailableVariants 钉住的设计：
+	// 运行期不可用由配置层告警）——但客户端必须是占位桩而非 llm.NewClient(nil, …)
+	//（Client.Model 为 nil，执行必 panic；实测 correctness/security 双 panic）。
+	// 桩返回明确错误，dispatcher 按插件失败兜住（与 runner 侧 noLLM 同根）。
+	var client llm.Generator = llmnoop.Generator{}
 	if d.Model == nil && d.ReviewerLLM == nil {
-		// 与 CLI/Remote 同款不可用桩（可观测：/agents 能看到它以及为何没启用）。
-		// 此前此处只告警「将不可用」却仍 llm.NewClient(nil, …) 造坏客户端——
-		// 插件注册后每次执行都 nil panic（被 dispatcher 兜住但 ERROR 噪声 +
-		// 白烧一轮），与 runner 侧 noLLM 同根（实测任务 t-f9d61adee31b4dc911281341）。
 		d.Log.Warn("argus.bootstrap.builtin_no_llm", "plugin", decl.Name,
-			"reason", "未配置 OPENAI_*，插件将不可用")
-		return &unavailablePlugin{manifest: manifest,
-			reason: "未配置 OPENAI_*，builtin 插件不可用"}, false, nil
-	}
-	reviewerName := d.Cfg.LLM.Model
-	if d.ReviewerName != "" { // P6 阶段覆盖：R4 Reviewer 专用模型
-		reviewerName = d.ReviewerName
-	}
-	var client llm.Generator = llm.NewClient(d.Model, reviewerName, nil)
-	if c, ok := client.(*llm.Client); ok && d.ReviewerLLM == nil {
-		c.ContextTokens = d.Cfg.LLM.ContextToken
-		c.MaxOutputTokens = d.Cfg.MaxTokensResolved()
-		// v5.5.2：插件单轮兜底路径（ReAct 失败后落这里）此前恒用库默认
-		// 3 试/2s——分钟级 RPM 限流下退避够不着窗口，security 等插件被
-		// 429 静默打掉；韧性参数在此同样接线。
-		c.MaxRetries = d.Cfg.LLM.LLMResilienceRetries + 1
-		c.BaseDelay = d.Cfg.LLM.LLMResilienceBaseDelay
-	}
-	if d.ReviewerLLM != nil {
-		client = d.ReviewerLLM
+			"reason", "未配置 OPENAI_*，插件运行期将报错")
+	} else {
+		reviewerName := d.Cfg.LLM.Model
+		if d.ReviewerName != "" { // P6 阶段覆盖：R4 Reviewer 专用模型
+			reviewerName = d.ReviewerName
+		}
+		real := llm.NewClient(d.Model, reviewerName, nil)
+		if d.ReviewerLLM == nil {
+			real.ContextTokens = d.Cfg.LLM.ContextToken
+			real.MaxOutputTokens = d.Cfg.MaxTokensResolved()
+			// v5.5.2：插件单轮兜底路径（ReAct 失败后落这里）此前恒用库默认
+			// 3 试/2s——分钟级 RPM 限流下退避够不着窗口，security 等插件被
+			// 429 静默打掉；韧性参数在此同样接线。
+			real.MaxRetries = d.Cfg.LLM.LLMResilienceRetries + 1
+			real.BaseDelay = d.Cfg.LLM.LLMResilienceBaseDelay
+			client = real
+		} else {
+			client = d.ReviewerLLM
+		}
 	}
 	var opts []adapter_builtin.ReviewerOption
 	opts = append(opts, adapter_builtin.WithLogger(d.Log))

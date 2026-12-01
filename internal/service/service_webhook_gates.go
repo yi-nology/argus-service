@@ -15,7 +15,3 @@ import "context"
 
 // WebhookManageGate 出站订阅管理面（CRUD/启停/死信重投）的授权门。
 func WebhookManageGate(ctx context.Context) bool { return canManage(ctx) }
-
-// WebhookPayloadGate 入站载荷读/重放面的授权门（admin 档放行，含 maintainer
-// 会话；带仓库约束的 repo_admin 不额外放行——载荷行无仓库归属，属实例级资源）。
-func WebhookPayloadGate(ctx context.Context) bool { return controlPlaneAdmin(ctx) }

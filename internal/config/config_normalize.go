@@ -5,6 +5,7 @@ package config
 import (
 	"strings"
 
+	"github.com/yi-nology/argus/internal/reportmode"
 	"github.com/yi-nology/argus/internal/reporttmpl"
 )
 
@@ -17,6 +18,14 @@ import (
 // 级裁决在 reporttmpl.Resolve。
 func resolveReportTemplate(v string) string {
 	return reporttmpl.Resolve("", v)
+}
+
+// resolveReportMode ARGUS_REPORT_MODE 白名单解析（#137）：词表单源 reportmode；
+// 空/非法值回退 detailed（升级零行为漂移——模式是评论面契约变更，缺省必须与
+// 升级前一致；想要 simple/both 必须显式给出合法值）。按仓配置优先级裁决在
+// reportmode.Resolve。
+func resolveReportMode(v string) string {
+	return reportmode.Resolve("", v)
 }
 
 // fixPushMode ARGUS_FIX_PUSH 值解析（v7.0 Verified Fix Loop）：

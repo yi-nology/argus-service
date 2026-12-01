@@ -161,6 +161,9 @@ func runApp(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) error 
 		return nil
 	}
 	instanceID := resolveInstanceID(store, log)
+	// 平台账户装载（v8.11.0 管理面）：platform_accounts 行覆盖 env 同名平台，
+	// 必须在 Assemble（NewSDKCtx 一次性构造客户端）之前生效。
+	bootstrap.LoadPlatformAccounts(store, cfg, log)
 	// 在飞唯一防线已随 storage.Open 的迁移租约建立（v6.8.0 P1-03：三方言，DDL
 	// 在租约内串行；告警走 gorm logger）——main 侧不再重复执行。
 	// ---- 子系统装配（模型栈/知识库/插件/工具/编排，internal/bootstrap）----
@@ -421,11 +424,14 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 		// A2A 协议端点：豁免声明在栈级 WithSkipPrefixes("/.well-known/")
 		c.JSON(http.StatusOK, mcpserver.AgentCardPlaceholder("argus", version))
 	})
-	// 追平业界新增的手挂面（G4/D4/G5）：出站订阅管理、入站载荷重放、学习环透明面。
+	// 追平业界新增的手挂面（G4/D4/G5/G3）：出站订阅管理、入站载荷重放、学习环透明面、人工归因。
 	webhookout.RegisterRoutes(h, svc)
 	service.RegisterLearningsRoutes(h, svc)
 	service.RegisterWebhookInboundRoutes(h, svc)
+	service.RegisterFindingsAttributionRoutes(h, svc)
 	service.RegisterTelemetryRoutes(h, svc)
+	// v8.11.0 平台账户管理面（/platforms CRUD + 连接测试）。
+	service.RegisterPlatformsRoutes(h, svc)
 	// register(h)（IDL 生成路由）与 customizedRegister（/events）勿在此重复注册
 	//（http_ready 日志在 runApp 的 RunServer 之后统一打）
 }

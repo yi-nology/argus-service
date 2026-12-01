@@ -1,4 +1,6 @@
-// sign_test.go —— G4 出站签名的行为单测：正确签名验过、改体/换钥/空钥必拒。
+// sign_test.go —— G4 出站签名行为单测：前缀形态、确定性、体/钥敏感性。
+// （验签半边随测试独活的 VerifySignature 死代码一并退役——接收端验签归
+// 215 侧对端服务自有实现，上游单源见 oekit/pkg webhook 包。）
 
 package webhookout
 
@@ -7,33 +9,19 @@ import (
 	"testing"
 )
 
-func TestSign_VerifySignature(t *testing.T) {
+func TestSign(t *testing.T) {
 	body := []byte(`{"task_id":"t-1","status":"done"}`)
-	sig := Sign("sek-ret", body)
-	if !strings.HasPrefix(sig, "sha256=") {
-		t.Fatalf("签名头应带 sha256= 前缀，got %q", sig)
+
+	got := Sign("sek-ret", body)
+	if !strings.HasPrefix(got, "sha256=") {
+		t.Fatalf("签名头应带 sha256= 前缀，got %q", got)
 	}
 
-	cases := []struct {
-		name   string
-		secret string
-		body   []byte
-		header string
-		want   bool
-	}{
-		{"正确签名验过", "sek-ret", body, sig, true},
-		{"裸 hex 形态（平台 wire 兼容）", "sek-ret", body, strings.TrimPrefix(sig, "sha256="), true},
-		{"改体后必拒", "sek-ret", []byte(`{"task_id":"t-1","status":"failed"}`), sig, false},
-		{"换钥后必拒", "other-key", body, sig, false},
-		{"空密钥恒拒（没配≠放行）", "", body, Sign("", body), false},
-		{"空签名头拒绝", "sek-ret", body, "", false},
-		{"非 hex 签名拒绝", "sek-ret", body, "sha256=zzzz", false},
+	// 敏感性：异体/异钥必异。
+	if Sign("k", body) == Sign("k", []byte(`{"task_id":"t-1","status":"failed"}`)) {
+		t.Fatal("异体签名必须不同")
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := VerifySignature(tc.secret, tc.body, tc.header); got != tc.want {
-				t.Fatalf("VerifySignature = %v, want %v", got, tc.want)
-			}
-		})
+	if Sign("k", body) == Sign("k2", body) {
+		t.Fatal("异钥签名必须不同")
 	}
 }

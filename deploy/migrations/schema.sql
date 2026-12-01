@@ -533,3 +533,38 @@ CREATE TABLE IF NOT EXISTS `webhook_inbound_payloads` (
     INDEX `idx_webhook_in_task` (`task_id`),
     INDEX `idx_webhook_in_recv` (`received_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- platform_accounts —— 平台账户（v8.11.0 管理面）：git 托管平台的实例
+-- 地址与凭据配置。凭据 write-only（读接口只回 has_* 布尔）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `platform_accounts` (
+    `tenant_id`         VARCHAR(64)   NOT NULL DEFAULT 'default',
+    `key`               VARCHAR(32)   NOT NULL,
+    `name`              VARCHAR(128)  NOT NULL,
+    `type`              VARCHAR(32)   NOT NULL,
+    `base_url`          VARCHAR(255)  DEFAULT NULL,
+    `token`             VARCHAR(512)  DEFAULT NULL,
+    `write_token`       VARCHAR(512)  DEFAULT NULL,
+    `secret`            VARCHAR(255)  DEFAULT NULL,
+    `token_style`       VARCHAR(16)   DEFAULT NULL,
+    `skip_tls`          TINYINT(1)    NOT NULL DEFAULT 0,
+    `is_default`        TINYINT(1)    NOT NULL DEFAULT 0,
+    `last_test_at`      DATETIME(3)   DEFAULT NULL,
+    `last_test_result`  VARCHAR(255)  DEFAULT NULL,
+    `updated_by`        VARCHAR(64)   DEFAULT NULL,
+    `updated_at`        DATETIME(3)   DEFAULT NULL,
+    PRIMARY KEY (`tenant_id`, `key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- plugin_overrides — /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `plugin_overrides` (
+    `plugin_name` VARCHAR(128) NOT NULL,
+    `enabled`     TINYINT(1)   NOT NULL,
+    `note`        VARCHAR(255) DEFAULT NULL,
+    `updated_by`  VARCHAR(128) DEFAULT NULL,
+    `updated_at`  DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`plugin_name`)
+);

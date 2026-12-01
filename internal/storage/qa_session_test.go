@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 func TestSaveQASessionCasConflictReplay(t *testing.T) {
@@ -62,5 +64,34 @@ func TestSaveQASessionCasConflictReplay(t *testing.T) {
 	missing := &QASession{SessionKey: "gitea:acme/app#2", HistoryJSON: `[]`}
 	if ok, _ := s.SaveQASessionCas(ctx, missing, time.Now(), true); ok {
 		t.Fatal("check=true 对不存在的行不得误插")
+	}
+}
+
+func TestDeleteQASession_TenantIsolation(t *testing.T) {
+	s := openTestStore(t)
+	ctxA := tenant.NewContext(context.Background(), "tenant-a")
+	ctxB := tenant.NewContext(context.Background(), "tenant-b")
+	key := "console:alice|gitlab:org/repo#12"
+
+	if err := s.SaveQASession(ctxA, &QASession{SessionKey: key, HistoryJSON: `[{"question":"qa","answer":"aa"}]`}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveQASession(ctxB, &QASession{SessionKey: key, HistoryJSON: `[{"question":"qb","answer":"ab"}]`}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 删除 tenant-a 会话不得影响 tenant-b 同键行
+	if err := s.DeleteQASession(ctxA, key); err != nil {
+		t.Fatalf("delete tenant-a: %v", err)
+	}
+	if got, err := s.GetQASession(ctxA, key, time.Hour); err != nil || got != nil {
+		t.Fatalf("tenant-a 应已清空: got=%+v err=%v", got, err)
+	}
+	if got, err := s.GetQASession(ctxB, key, time.Hour); err != nil || got == nil || !strings.Contains(got.HistoryJSON, "qb") {
+		t.Fatalf("tenant-b 不得受影响: got=%+v err=%v", got, err)
+	}
+	// 再次删除幂等不报错
+	if err := s.DeleteQASession(ctxA, key); err != nil {
+		t.Fatalf("idempotent delete: %v", err)
 	}
 }

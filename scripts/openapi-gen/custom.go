@@ -28,6 +28,13 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 		{"get", "/learnings/{key}", "service.RegisterLearningsRoutes", "G5 单条明细 + 溯源样本（finding_prints 反查，best-effort）；query 必填 platform/owner/repo（pattern_key 不含仓库分量），plugin 可选", false, "learnings-detail"},
 		{"post", "/learnings/{key}/review", "service.RegisterLearningsRoutes", "G5 审批写回：{state: approved|rejected, note?}（admin 裁定面 canDecide）；rejected 模式不再参与降噪，回滚=再裁一次", false, "learnings-review"},
 		{"post", "/telemetry/client", "service.RegisterTelemetryRoutes", "D8 客户端错误遥测（免鉴权）：{kind: error|unhandledrejection|boundary|resource, message, stack?, url?}；只结构化留痕 + argus_client_errors_total 计数，载荷 16KB 上限、字段脱敏截断", true, "telemetry"},
+		{"get", "/platforms", "service.RegisterPlatformsRoutes", "平台账户清单（admin canManage；掩码视图，凭据只出 has_* 布尔）", false, "platforms-list"},
+		{"post", "/platforms", "service.RegisterPlatformsRoutes", "新建平台账户（admin canManage；token 必填，write-only 语义）；写后即热生效（免重启）", false, "platforms-write"},
+		{"put", "/platforms/{key}", "service.RegisterPlatformsRoutes", "更新平台账户（admin canManage；凭据留空=保持原值）；写后即热生效", false, "platforms-write"},
+		{"delete", "/platforms/{key}", "service.RegisterPlatformsRoutes", "删除平台账户（admin canManage）；env 同名平台下次重启恢复", false, "platforms-delete"},
+		{"post", "/platforms/{key}/test", "service.RegisterPlatformsRoutes", "连接测试（admin canManage）：实测连通性 + 能力面（列仓/读写评审/webhook）", false, "platforms-test"},
+		{"get", "/console/platform-repos", "service.RegisterPlatformsRoutes", "平台仓库发现（admin canManage）：平台账户凭据拉平台侧可访问仓库（≤200，投影白名单+排序）；token 仓库约束行过滤", false, "platform-repos-list"},
+		{"post", "/console/platform-repos:register", "service.RegisterPlatformsRoutes", "批量登记 tenant_repos 路由表（admin canManage；登记即独占：同坐标换租户=覆盖）——「先选仓库」下拉随使用增长", false, "platform-repos-register"},
 	}
 	for _, op := range ops {
 		if !emitted[op.path] {
@@ -46,169 +53,29 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 		}
 		switch op.kind {
 		case "text":
-			e.line("responses:")
-			e.push()
-			e.line("'200':")
-			e.push()
-			e.line("description: %s", q("Prometheus 文本指标（非信封）"))
-			e.line("content:")
-			e.push()
-			e.line("text/plain:")
-			e.push()
-			e.line("schema:")
-			e.push()
-			e.line("type: string")
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
+			renderCustomOpText(e, op)
 		case "jsonrpc":
-			e.line("responses:")
-			e.push()
-			e.line("'200':")
-			e.push()
-			e.line("description: %s", q("JSON-RPC 2.0 响应体（WithSkipPaths 豁免信封）"))
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			e.line("schema:")
-			e.push()
-			e.line("type: object")
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
+			renderCustomOpJsonrpc(e, op)
 		case "learnings-list":
-			e.line("parameters:")
-			e.push()
-			queryParam(e, "platform", "string", false, "仓库坐标段（可选过滤）")
-			queryParam(e, "owner", "string", false, "仓库坐标段")
-			queryParam(e, "repo", "string", false, "仓库坐标段")
-			queryParam(e, "review_state", "string", false, "pending|approved|rejected，空=全部")
-			queryParam(e, "limit", "integer", false, "缺省 50，上限 200")
-			e.pop()
-			e.line("responses:")
-			e.push()
-			e.line("'200':")
-			e.push()
-			e.line("description: %s", q("成功（信封 data=LearningsListData）"))
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			renderEnvelopeData(e, "LearningsListData")
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.line("default:")
-			e.push()
-			renderError(e)
-			e.pop()
+			renderCustomOpLearningsList(e, op)
 		case "learnings-detail":
-			e.line("parameters:")
-			e.push()
-			keyParamItem(e)
-			queryParam(e, "platform", "string", true, "仓库坐标（必填）")
-			queryParam(e, "owner", "string", true, "仓库坐标（必填）")
-			queryParam(e, "repo", "string", true, "仓库坐标（必填）")
-			queryParam(e, "plugin", "string", false, "可选；pattern_key 含 plugin 分量，仓内同键理论唯一")
-			e.pop()
-			e.line("responses:")
-			e.push()
-			e.line("'200':")
-			e.push()
-			e.line("description: %s", q("成功（信封 data=LearningDetailData）"))
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			renderEnvelopeData(e, "LearningDetailData")
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.line("default:")
-			e.push()
-			renderError(e)
-			e.pop()
+			renderCustomOpLearningsDetail(e, op)
 		case "learnings-review":
-			e.line("parameters:")
-			e.push()
-			keyParamItem(e)
-			queryParam(e, "platform", "string", true, "仓库坐标（必填）")
-			queryParam(e, "owner", "string", true, "仓库坐标（必填）")
-			queryParam(e, "repo", "string", true, "仓库坐标（必填）")
-			queryParam(e, "plugin", "string", false, "可选")
-			e.pop()
-			e.line("requestBody:")
-			e.push()
-			e.line("required: true")
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			e.line("schema:")
-			e.push()
-			e.line("$ref: %s", q("#/components/schemas/LearningReviewRequest"))
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.line("responses:")
-			e.push()
-			e.line("'200':")
-			e.push()
-			e.line("description: %s", q("成功（信封 data=LearningReviewData，写回后最新条目）"))
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			renderEnvelopeData(e, "LearningReviewData")
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.line("default:")
-			e.push()
-			renderError(e)
-			e.pop()
+			renderCustomOpLearningsReview(e, op)
 		case "telemetry":
-			e.line("requestBody:")
-			e.push()
-			e.line("required: true")
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			e.line("schema:")
-			e.push()
-			e.line("$ref: %s", q("#/components/schemas/ClientTelemetryRequest"))
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.line("responses:")
-			e.push()
-			e.line("'200':")
-			e.push()
-			e.line("description: %s", q("已收（信封 data=null；样本只进日志与计数，不回显）"))
-			e.line("content:")
-			e.push()
-			e.line("application/json:")
-			e.push()
-			renderEnvelopeData(e, "")
-			e.pop()
-			e.pop()
-			e.pop()
-			e.pop()
-			e.line("default:")
-			e.push()
-			renderError(e)
-			e.pop()
+			renderCustomOpTelemetry(e, op)
+		case "platforms-list":
+			renderCustomOpPlatformsList(e, op)
+		case "platforms-write":
+			renderCustomOpPlatformsWrite(e, op)
+		case "platforms-delete":
+			renderCustomOpPlatformsDelete(e, op)
+		case "platforms-test":
+			renderCustomOpPlatformsTest(e, op)
+		case "platform-repos-list":
+			renderCustomOpPlatformReposList(e, op)
+		case "platform-repos-register":
+			renderCustomOpPlatformReposRegister(e, op)
 		}
 		e.pop()
 		if !customFollows(ops, op) {
@@ -238,9 +105,15 @@ func customFollows(ops []customOp, cur customOp) bool {
 	return false
 }
 
-// keyParamItem key 路径参数列表项（parameters 块由调用方开合）。
+// keyDescLearnings / keyDescPlatforms {key} 路径参数的语义描述（learnings=
+// pattern_key 指纹；platforms=平台键词表）。
+const (
+	keyDescLearnings = "pattern_key（sha256(plugin\\x00normalize(comment)) 前 16 hex）"
+	keyDescPlatforms = "平台键（SupportedPlatforms 词表：gitea/github/gitlab…）"
+)
 
-func keyParamItem(e *emitter) {
+// keyParamItem key 路径参数列表项（parameters 块由调用方开合）。
+func keyParamItem(e *emitter, desc string) {
 	e.line("- name: key")
 	e.push()
 	e.line("in: path")
@@ -248,7 +121,7 @@ func keyParamItem(e *emitter) {
 	e.line("schema:")
 	e.push()
 	e.line("type: string")
-	e.line("description: %s", q("pattern_key（sha256(plugin\\x00normalize(comment)) 前 16 hex）"))
+	e.line("description: %s", q(desc))
 	e.pop()
 	e.pop()
 }

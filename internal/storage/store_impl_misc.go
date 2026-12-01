@@ -144,3 +144,12 @@ func saveQASessionCas(s *Store, ctx context.Context, sess *QASession, expect tim
 	}
 	return false, nil
 }
+
+// deleteQASession 的包级实现（转发壳见原文件）。
+func deleteQASession(s *Store, ctx context.Context, sessionKey string) error {
+	res := s.db.WithContext(ctx).Where("session_key = ?", sessionKey).Delete(&QASession{})
+	if res.Error != nil {
+		return res.Error
+	}
+	return nil
+}

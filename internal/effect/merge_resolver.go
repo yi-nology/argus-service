@@ -99,9 +99,7 @@ func (r *MergeResolver) Resolve(ctx context.Context, u storage.UncertainSideEffe
 // ParseMergeResource merge 资源串 → 三元组 + PR 号。
 // 形态：merge:<platform>:<owner>/<repo>#<n>（可带 <tid>/ 前缀）。
 func ParseMergeResource(resource string) (platform, owner, repo, number string, ok bool) {
-	if i := strings.IndexByte(resource, '/'); i > 0 && !strings.Contains(resource[:i], ":") {
-		resource = resource[i+1:] // strip tenant prefix
-	}
+	resource = StripTenant(resource)
 	if !strings.HasPrefix(resource, "merge:") {
 		return "", "", "", "", false
 	}

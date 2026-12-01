@@ -26,18 +26,20 @@ require (
 	github.com/oagentkit/toolgate v0.17.5
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
-	github.com/oekit/authx v0.14.0
-	github.com/oekit/bootstrap v0.7.15
-	github.com/oekit/concurrency v0.40.0
-	github.com/oekit/core v0.18.0
-	github.com/oekit/data v0.25.0
-	github.com/oekit/gormx v0.15.3
-	github.com/oekit/hertz v0.14.2
-	github.com/oekit/logx v0.12.1
+	github.com/oekit/authx v0.16.0
+	github.com/oekit/bootstrap v0.8.0
+	github.com/oekit/concurrency v0.42.0
+	github.com/oekit/core v0.21.0
+	github.com/oekit/data v0.25.2
+	github.com/oekit/gormx v0.16.1
+	github.com/oekit/hertz v0.17.0
+	github.com/oekit/hertz/validatorh v0.1.1
+	github.com/oekit/logx v0.14.0
 	github.com/oekit/metrics v0.4.3
-	github.com/oekit/middleware v0.23.1
-	github.com/oekit/pkg v0.62.1-0.20261129034106-f160c9b6abd2
-	github.com/oekit/tracing v0.4.9
+	github.com/oekit/middleware v0.26.0
+	github.com/oekit/pkg v0.65.1-0.20261130082217-05a3ef7ac67d
+	github.com/oekit/tracing v0.5.0
+	github.com/oekit/tracing/gormotel v0.1.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
@@ -175,7 +177,8 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/next-bin/go-gitee v0.0.0-20260521141902-36ce436eee18 // indirect
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
-	github.com/oekit/registry v0.8.3 // indirect
+	github.com/oekit/core/transport/hertzbridge v0.1.1 // indirect
+	github.com/oekit/registry v0.10.0 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect

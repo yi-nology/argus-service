@@ -26,6 +26,8 @@ struct AgentManifestDTO {
     9: optional list<string> needs,
     10: optional list<string> triggerPaths,
     11: optional list<string> triggerLabels,
+    12: optional bool override,            // 覆盖层值（无覆盖行省略；enabled=装配∧覆盖）
+    13: optional string unavailableReason, // 装配期不可用原因（可用插件省略）
 }
 
 struct ListAgentsRequest {
@@ -59,6 +61,20 @@ struct RepoConfigView {
 struct ListAgentsResponse {
     1: required list<AgentManifestDTO> agents,
     2: optional RepoConfigView repoConfig,  // platform/owner/repo 三参全传时返回
+}
+
+// —— v9.4.0 /agents 能力开关（AgentControlService，admin 档）——
+// 控制台只能开/关已装配插件（信任锚点 §3.4/§8：不新增 endpoint/cmd）；
+// unavailablePlugin（装配期不可用）拒绝切换（409 带装配期原因）。
+struct SetAgentEnabledRequest {
+    1: required string name,
+    2: required bool enabled,
+    3: optional string note,
+}
+
+struct SetAgentEnabledResponse {
+    1: required string name,
+    2: required bool enabled,  // 回显生效值
 }
 
 

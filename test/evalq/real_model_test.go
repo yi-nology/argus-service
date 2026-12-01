@@ -60,7 +60,7 @@ const reviewSystemPrompt = `你是代码审查专家，对给定的 PR 标题与
 // 不在 plugin.FindingsWire 生产契约里——生产链路 verdict 由 R5 真值表裁决（不读
 // 模型自评）、意见身份按 file+comment+line 指纹（无 kind）。故评测侧自带视图
 // 承载这两个字段：与 plugin.DecodeFindingsJSON 同输入、同修复（jsonrepair 单源
-// + plugin.NormalizeFence），两遍解码条目序一一对应。
+// 直连 jsonrepair.Unmarshal），两遍解码条目序一一对应。
 type modelView struct {
 	Verdict  string `json:"verdict"`
 	Findings []struct {
@@ -77,7 +77,7 @@ func decodeModelOutcome(text string) (evalq.Outcome, error) {
 		return evalq.Outcome{}, fmt.Errorf("解析 findings JSON: %w", err)
 	}
 	var view modelView
-	if err := jsonrepair.Unmarshal(plugin.NormalizeFence(text), &view); err != nil {
+	if err := jsonrepair.Unmarshal(text, &view); err != nil {
 		return evalq.Outcome{}, fmt.Errorf("解析 verdict/kind 视图: %w", err)
 	}
 	out := evalq.Outcome{Verdict: strings.ToLower(strings.TrimSpace(view.Verdict))}

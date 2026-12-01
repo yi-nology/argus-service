@@ -105,6 +105,17 @@ type Dispatcher struct {
 	// MaxConcurrent 限制同时执行的插件数（0 = 不限制）。
 	// 百炼等 API 有 burst rate limit，并发过高会触发 429。
 	MaxConcurrent int
+	// overridesProvider 覆盖层读取缝（v9.4.0 /agents 能力开关）：Select 期读一次
+	// DB（双副本一致不引缓存；读失败由 provider 侧降级空表，fail-open 到装配值
+	// ——覆盖层是运维便利层不是正确性依赖）。nil = 无覆盖层（装配值即生效值）。
+	overridesProvider func(ctx context.Context) map[string]bool
+}
+
+// WithEnabledOverrides 注入覆盖层 provider（bootstrap/assemble_build 接线
+// storage 读）。每次审查一次索引级全读（插件量级 ~10，开销可忽略）。
+func (d *Dispatcher) WithEnabledOverrides(p func(ctx context.Context) map[string]bool) *Dispatcher {
+	d.overridesProvider = p
+	return d
 }
 
 func NewDispatcher(reg *Registry, log logx.Logger) *Dispatcher {
@@ -226,142 +237,24 @@ func (d *Dispatcher) ActiveSquadMembers(pr *plugin.PRContext, changedFiles []str
 
 // selector Select 的累积状态机：add 去重门 + base/routing/squads 三条入选通道
 // （v3.98.0 由 Select 单体收口，语义逐行保真）。
-type selector struct {
-	d            *Dispatcher
-	pr           *plugin.PRContext
-	changedFiles []string
-	skills       []string
-	rc           *plugin.RepoConfig
-	out          []Selection
-	seen         map[string]bool
-	consensus    map[string]bool // consensus 编队成员不进 fan-out（v3.4 语义）
-	useSet       map[string]bool
-	disableSet   map[string]bool
-}
-
-func (d *Dispatcher) newSelector(pr *plugin.PRContext, changedFiles, skills []string, rc *plugin.RepoConfig) *selector {
-	s := &selector{d: d, pr: pr, changedFiles: changedFiles, skills: skills, rc: rc,
-		seen: map[string]bool{}, consensus: map[string]bool{},
-		useSet: map[string]bool{}, disableSet: map[string]bool{}}
-	if rc != nil {
-		for _, n := range rc.Use {
-			s.useSet[n] = true
-		}
-		for _, n := range rc.Disable {
-			s.disableSet[n] = true
-		}
-	}
-	return s
-}
-
-// add 入选门：enabled × consensus 排除 × skills 交集 × 去重（保留首个原因）。
-func (s *selector) add(reg *Registration, reason string) {
-	if !reg.Enabled {
-		return
-	}
-	if s.consensus[reg.Manifest.Name] {
-		return
-	}
-	if !plugin.ListOverlap(reg.Manifest.Skills, s.skills) {
-		return
-	}
-	if s.seen[reg.Manifest.Name] { // 保留首个原因
-		return
-	}
-	s.seen[reg.Manifest.Name] = true
-	s.out = append(s.out, Selection{Reg: reg, Reason: reason})
-}
-
-// base 基础通道：Triggers 命中的注册插件（lock 无视仓库配置；use 白名单/disable
-// 黑名单只约束普通插件）。
-func (s *selector) base() {
-	for _, reg := range s.d.reg.Snapshot() {
-		if !reg.Enabled {
-			continue
-		}
-		if !plugin.ListOverlap(reg.Manifest.Skills, s.skills) {
-			continue
-		}
-		triggered := reg.Manifest.Triggers.Empty() ||
-			reg.Manifest.Triggers.Match(s.changedFiles, s.pr.Labels, s.pr.EventType)
-		if !triggered {
-			continue
-		}
-		if reg.LockRepoConfig {
-			s.add(reg, "lock")
-			continue
-		}
-		if s.disableSet[reg.Manifest.Name] {
-			continue
-		}
-		if len(s.useSet) > 0 && !s.useSet[reg.Manifest.Name] {
-			continue
-		}
-		s.add(reg, "base")
-	}
-}
-
-// routing 通道：仓库 routing 规则命中（paths/labels）追加其 use 引用的插件
-// （routing 只引用已注册插件名——解析期已校验）。
-func (s *selector) routing() {
-	if s.rc == nil {
-		return
-	}
-	for i, rule := range s.rc.Routing {
-		if !plugin.MatchAnyGlob(rule.Paths, s.changedFiles) && !plugin.ListOverlap(rule.Labels, s.pr.Labels) {
-			continue
-		}
-		for _, n := range rule.Use {
-			reg, ok := s.d.reg.Get(n)
-			if !ok {
-				continue
-			}
-			if reg.LockRepoConfig {
-				s.add(reg, "lock")
-				continue
-			}
-			if s.disableSet[n] {
-				continue
-			}
-			s.add(reg, fmt.Sprintf("routing[%d]", i))
-		}
-	}
-}
-
-// squads 通道：交叉审查编队追加（v3.3）。skills 词表不做限制——编队是"额外专家"，
-// 不受仓库 use/disable 白名单约束，但插件必须在注册表且启用中；已在表中的不重复。
-// v3.4：consensus 模式编队成员不进 fan-out——他们走 RunConsensus 黑板互看
-// （workflow 在 fan-out 后单独召集），盲审并发对它们反而是错误语义。
-func (s *selector) squads() {
-	for _, sq := range s.d.squads {
-		if sq.Mode == plugin.SquadModeConsensus {
-			continue
-		}
-		if !squadTriggered(sq, s.changedFiles, s.pr.Labels) {
-			continue
-		}
-		for _, n := range sq.Members {
-			reg, ok := s.d.reg.Get(n)
-			if !ok || !reg.Enabled || s.seen[n] {
-				continue
-			}
-			s.seen[n] = true
-			s.out = append(s.out, Selection{Reg: reg, Reason: "squad:" + sq.Name})
-		}
-	}
-}
 
 // Select 按 `技能需求 × 仓库配置 × Triggers` 选出插件集合（确定性，无 LLM）。
-// 语义：
-//   - 全局 enabled=false 的插件永不参与；
+// 测试/兼容包装：无覆盖层注入时与 SelectCtx 等价（provider nil 时 ctx 无消费方）。
+func (d *Dispatcher) Select(pr *plugin.PRContext, changedFiles []string, skills []string, rc *plugin.RepoConfig) []Selection {
+	return d.SelectCtx(context.Background(), pr, changedFiles, skills, rc)
+}
+
+// SelectCtx 与 Select 同语义，ctx 感知：覆盖层 provider 需要 ctx（DB 读 + tracing
+// 贯穿）。workflow R4 走本变体。语义：
+//   - 全局 enabled=false 的插件永不参与（覆盖层只额外做「关」，救不活装配层停用）；
 //   - Triggers 为空的插件是默认候选；有 Triggers 的仅命中时参与；
 //   - lockRepoConfig 插件无视仓库配置，只要触发即参与（红线 3）；
 //   - 仓库 use 非空 = 白名单（锁定插件除外）；disable 黑名单；
 //   - routing 命中（paths/labels）追加其 use 引用的插件。
 //
 // 稳定顺序：lock > base/use > routing > squad，同类按名称字母序（Registry.Snapshot 已排序）。
-func (d *Dispatcher) Select(pr *plugin.PRContext, changedFiles []string, skills []string, rc *plugin.RepoConfig) []Selection {
-	s := d.newSelector(pr, changedFiles, skills, rc)
+func (d *Dispatcher) SelectCtx(ctx context.Context, pr *plugin.PRContext, changedFiles []string, skills []string, rc *plugin.RepoConfig) []Selection {
+	s := d.newSelector(ctx, pr, changedFiles, skills, rc)
 	// consensus 编队成员不进 fan-out（v3.4 语义）：此前注释声称 Select 已排除、
 	// 代码却漏了——同一专家会被盲审一次、黑板共识再跑一次（双倍 token + 结果
 	// 双路径入库）。触发条件命中才排除：编队未触发时成员照常走基础选择。

@@ -72,3 +72,14 @@ func (s *Store) Close() error { return storeClose(s) }
 
 // Ping 健康检查（readyz）。
 func (s *Store) Ping(ctx context.Context) error { return ping(s, ctx) }
+
+// GetPluginOverrides 全量覆盖行（Hub 全局量级=插件数，直接全读；双副本 dispatch/
+// ListAgents 读同源——effective = 装配 ∧ 覆盖）。
+func (s *Store) GetPluginOverrides(ctx context.Context) (map[string]bool, error) {
+	return getPluginOverrides(s, ctx)
+}
+
+// UpsertPluginOverride 覆盖行 upsert（PK=plugin_name，幂等覆盖，审计字段随行更新）。
+func (s *Store) UpsertPluginOverride(ctx context.Context, name string, enabled bool, updatedBy, note string) error {
+	return upsertPluginOverride(s, ctx, name, enabled, updatedBy, note)
+}

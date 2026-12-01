@@ -147,7 +147,11 @@ func autoMigrateModels() []any {
 		// 追平业界新增面（报告 §3.3 G4 / §4 D4）。
 		&WebhookSubscription{}, &WebhookOutDelivery{}, &WebhookInboundPayload{},
 		// G11 控制面审计查询面。
-		&ControlPlaneAudit{}}
+		&ControlPlaneAudit{},
+		// v8.11.0 平台账户管理面（/platforms CRUD）。
+		&PlatformAccount{},
+		// v9.4.0 /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）。
+		&PluginOverride{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

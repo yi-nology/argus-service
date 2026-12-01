@@ -179,9 +179,10 @@ func (r *Runner) applyTaskReportTemplate(ptask *plugin.Task, task *storage.Task,
 
 // assembleReport 报告输入组装的 run 侧收口：buildReport 骨架 + 结论行/规则 +
 // 规模统计 + CI 状态 + 影响面折叠段 + 行内评论上限（模板渲染交给 reportview）。
-func (r *Runner) assembleReport(task *storage.Task, pr *plugin.PRContext, ptask plugin.Task,
-	out *plugin.WorkflowOutput, taskCost *llm.CostTracker, rc *plugin.RepoConfig) reportview.Report {
-	return assembleReport(r, task, pr, ptask, out, taskCost, rc)
+func (r *Runner) assembleReport(ctx context.Context, task *storage.Task, pr *plugin.PRContext,
+	ptask plugin.Task, out *plugin.WorkflowOutput, taskCost *llm.CostTracker,
+	rc *plugin.RepoConfig, knobs taskKnobs) reportview.Report {
+	return assembleReport(r, ctx, task, pr, ptask, out, taskCost, rc, knobs)
 }
 
 // prepareContext PR 上下文与前置判定：平台 API 组装 → 仓库主权配置单次加载 →

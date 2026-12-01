@@ -83,7 +83,7 @@ func r3ParseAligned(w *Workflow, spec *plugin.RequirementSpec,
 	}
 	return func(final string) (*plugin.ComplianceReport, string, bool) {
 		var report plugin.ComplianceReport
-		if e := jsonrepair.Unmarshal(plugin.NormalizeFence(final), &report); e != nil {
+		if e := jsonrepair.Unmarshal(final, &report); e != nil {
 			return nil, "", false
 		}
 		dropped, fixed := alignChecksToSpec(spec, &report) // 双向对齐（防发明条目放大 R5.1，也防漏报缩水成 APPROVE）

@@ -13,8 +13,6 @@ package webhookout
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -38,13 +36,6 @@ const (
 	EventAny = "*"
 )
 
-// Publisher 事件发布口（G4）：业务事件发生处调用；实现负责订阅匹配与投递
-// 账本落库。payload 会被 JSON 序列化为投递 body（经 PublishEvent 时可带
-// 业务去重键，见 Bus）。
-type Publisher interface {
-	Publish(ctx context.Context, eventType string, payload any) error
-}
-
 // Bus 基于 Store 的默认发布实现：匹配生效订阅 → 每订阅入账一条
 // WebhookOutDelivery（pending）→ StartRetryLoop 的重试环异步投递。
 type Bus struct {
@@ -58,15 +49,6 @@ func NewBus(store *storage.Store, log logx.Logger) *Bus {
 		log = logx.Nop()
 	}
 	return &Bus{store: store, log: log}
-}
-
-var _ Publisher = (*Bus)(nil)
-
-// Publish Publisher 契约：每次调用视为一个**新**业务事件（去重键自生成，
-// 不做跨调用幂等）。需要业务级幂等（同一任务重复发布只投一次）走 PublishEvent
-// 传确定性键（Notify 帮助函数即是）。
-func (b *Bus) Publish(ctx context.Context, eventType string, payload any) error {
-	return b.PublishEvent(ctx, eventType, newEventKey(eventType), payload)
 }
 
 // PublishEvent 带业务去重键的发布：eventKey 是业务事件身份（如 task.done:t-1），
@@ -121,12 +103,4 @@ func matchEventTypes(list, eventType string) bool {
 		}
 	}
 	return false
-}
-
-// newEventKey 生成事件键（Publish 无键形态用）：类型前缀 + 随机 8 字节——
-// 不带时间戳（重复投递的时间戳会变，反而破坏不了重复）。
-func newEventKey(eventType string) string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	return eventType + ":" + hex.EncodeToString(b[:])
 }

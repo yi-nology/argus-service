@@ -23,7 +23,7 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	w.onStage(plugin.LayerR4)
 
 	// R4：确定性路由 → 同任务重试回流（v3.154.0）→ 预算裁剪 → fan-out
-	sel = w.Dispatcher.Select(&task.PR, changedFiles, skills, rc)
+	sel = w.Dispatcher.SelectCtx(ctx, &task.PR, changedFiles, skills, rc)
 	// 逐插件 checkpoint 回流：命中 ckpt_r4/<plugin> 的插件直接复用产物——
 	// 进程崩溃/发布打断后的同任务重试不再整批重跑（R4 是 LLM 主体成本）。
 	// 复用产物并入 outcomes（视为已执行），执行集只含未命中插件。

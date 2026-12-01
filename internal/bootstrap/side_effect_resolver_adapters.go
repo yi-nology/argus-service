@@ -122,7 +122,7 @@ func probeCloneURL(cfg *config.Config, platform, owner, repo string) (string, bo
 	if cfg == nil {
 		return "", false
 	}
-	pc, ok := cfg.Platforms[platform]
+	pc, ok := cfg.Platform(platform)
 	if !ok {
 		return "", false
 	}

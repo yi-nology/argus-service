@@ -35,6 +35,7 @@ var tenantBackfillTables = []string{
 	"budget_reservations", "event_outbox", "comment_deliveries",
 	"fp_case_buckets", "side_effect_release_audits",
 	"side_effects", "side_effect_fences",
+	"platform_accounts",
 }
 
 // migrateTenantScope tenant_scope_v1 迁移主函数（登记见 oneTimeMigrations）。

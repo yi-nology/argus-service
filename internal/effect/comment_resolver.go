@@ -89,6 +89,7 @@ func parseCommentKey(key string) (commentKey, bool) {
 // owner/repo 部分允许包含 `/`（GitLab 子组），以最后一个 `/` 分段：
 // 前者归 owner（API 的 group/subgroup 语义），最后一段归 repo。
 func parsePRResource(resource string) (platform, owner, repo, number string, ok bool) {
+	resource = StripTenant(resource) // 编码器 tenant.Key 形态 "<tid>/pr:..."（含 default）
 	const prefix = "pr:"
 	if !strings.HasPrefix(resource, prefix) {
 		return "", "", "", "", false

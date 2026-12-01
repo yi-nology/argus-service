@@ -90,7 +90,14 @@ type consensusEnv struct {
 // RunConsensus 召集一个 consensus 编队：黑板种子 → 成员轮转互看 → 共识收敛，
 // 返回按成员归属拆分的 Outcome（进 Merger 走既有合并管线）。
 func (d *Dispatcher) RunConsensus(ctx context.Context, task plugin.Task, sq plugin.SquadDecl, budget *llm.Budget) []Outcome {
-	members, outcomes := d.resolveConsensusMembers(sq)
+	// 覆盖层快照（v9.4.0）：与 Select 同源同语义——共识成员门同样吃全局停用。
+	overrides := map[string]bool{}
+	if d.overridesProvider != nil {
+		if m := d.overridesProvider(ctx); m != nil {
+			overrides = m
+		}
+	}
+	members, outcomes := d.resolveConsensusMembers(sq, overrides)
 	if len(members) == 0 {
 		return outcomes
 	}
@@ -148,7 +155,19 @@ func (d *Dispatcher) RunConsensus(ctx context.Context, task plugin.Task, sq plug
 // 仓库 use/disable 约束）；声明重复的成员名只保留首个。返回成员状态与同序占位
 // outcomes（未注册成员的 SkippedReason 已填）。单成员告警（无互看对象，仍按共识
 // 流程跑——行为正确）；零成员时 outcomes 即最终结果。
-func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl) ([]*consensusMember, []Outcome) {
+// resolveConsensusEffective 共识成员生效值（v9.4.0 覆盖层，与 Select 门同语义）：
+// unavailable 恒 false；可用插件覆盖行接管，无覆盖行回装配值。
+func resolveConsensusEffective(reg *Registration, overrides map[string]bool) bool {
+	if reg.Unavailable {
+		return false
+	}
+	if v, ok := overrides[reg.Manifest.Name]; ok {
+		return v
+	}
+	return reg.Enabled
+}
+
+func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl, overrides map[string]bool) ([]*consensusMember, []Outcome) {
 	var members []*consensusMember
 	var outcomes []Outcome
 	seen := map[string]bool{}
@@ -162,7 +181,9 @@ func (d *Dispatcher) resolveConsensusMembers(sq plugin.SquadDecl) ([]*consensusM
 		if ok {
 			o.Manifest = reg.Manifest
 		}
-		if !ok || !reg.Enabled {
+		// 生效值（v9.4.0 覆盖层，与 Select 门同语义）：unavailable 恒 false；
+		// 可用插件覆盖行接管（含开「yaml 停用但可用」），无覆盖行回装配值。
+		if !ok || !resolveConsensusEffective(reg, overrides) {
 			o.SkippedReason = "未注册或未启用"
 			outcomes = append(outcomes, o)
 			continue

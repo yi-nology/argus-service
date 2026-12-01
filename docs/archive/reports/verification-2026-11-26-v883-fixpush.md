@@ -48,5 +48,27 @@
 
 ## confirm 执行记录
 
-（待执行：43 VPN 恢复后由守望脚本自动 `POST /fix-push/confirm`，回填
-response/task 终态/`fix.push`·`fix.cr` 审计日志/新建 CR 链接。）
+**✅ 2026-11-30 11:08（43，v8.9.1 buildCommit 9cd4126）执行成功**——真实
+远端写入，全链证据：
+
+| 项 | 值 |
+|---|---|
+| 请求 | `POST /fix-push/confirm`（`task_id` + `expected_remote_head=27cd4b9f…`，就绪门三断言通过） |
+| 响应 | `status=pushed`、`message=推送完成`、`fix_status=pr_created` |
+| 任务终态 | `fix_status=pr_created`；preview 回读 `已推送（pr_created）` |
+| 修复分支 | `argus/fix/63`，tip `0f736baf5760`（`fix(argus): 应用 1 条沙箱验证通过的审查修复`） |
+| 修复 CR | **[!65](https://om-gitlab.kylinos.cn/obs/jianmu/-/merge_requests/65)**：`argus/fix/63 → feature`（被审 MR #63 已 merged、源分支已删——`resolveFixCRTarget` 回落原 MR target 生效），state=opened |
+| 审计 | `fix.push` mode=confirm result=pushed（**replayed=true**：副作用闸 at-most-once，首推未重复执行）；`fix.cr` result=created cr=65；`fix.cr` result=notified（原 PR #63 回帖带链接）；`fixpush.confirm` status=pushed |
+| 效果闸行 | `fix:push:…:confirm`=done、`fix:cr:…:branch`=done |
+
+**达成终态前的实弹排障（六缺陷连环修，v8.8.5→v8.9.1）**：
+
+1. stale 守卫误杀 done 任务（confirm 放行时任务早已 done）→ `skipped_stale`
+2. confirm 形态错走 direct 直推（应 branch 形态开 CR，验收 T4）
+3. detached HEAD 下 `HEAD:argus/fix/63` 短目标名被 GitLab 拒（全限定 `refs/heads/*`）
+4. 对账裁决器不认 `confirm` 键（`unknown key type` 空转）
+5. 裁决器资源解析漏剥租户前缀（`default/branch:…` → `StripTenant` 单源）
+6. 修复 CR 目标分支未按原 MR 状态解析（源分支已删 400 → `resolveFixCRTarget` 回落）
+
+附带：43 期间 VPN 长断 ~54h（11-27 21:00 → 11-30 09:19），守望脚本四轮；
+v8.9.1 含 #126 DDL——部署前迁移 Job 已跑（verify fail-closed 拒启实录）。

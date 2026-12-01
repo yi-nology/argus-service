@@ -19,19 +19,6 @@ import (
 	mw "github.com/oekit/middleware"
 )
 
-// learningsAuthz G5 路由授权门矩阵（routeAuthzMatrix 同形态，独立清单）。
-// 不并入 routeAuthzMatrix 的原因：那是 IDL 路由防漂移单源，
-// TestAuthzMatrixCoversIDL 对「不在 IDL 清单的非 exempt 行」判死行红——
-// 手挂路由（/healthz /metrics 与本组）不入该矩阵，授权执行在各 handler 内。
-var learningsAuthz = []RouteAuthzRow{
-	{"GET", "/learnings", AuthzGateRowFilter, "清单行过滤 AuthorizeRowFilter（read_repository 档；G5）"},
-	{"GET", "/learnings/:key", AuthzGateRepo, "明细：请求仓坐标方法内 Authorize（G5）"},
-	{"POST", "/learnings/:key/review", AuthzGateRepo, "审批：admin 裁定面（canDecide）+ 方法内 Authorize（G5）"},
-}
-
-// LearningsAuthzMatrix 只读导出（e2e 门禁/文档对账用，与 AuthzMatrix 同形）。
-func LearningsAuthzMatrix() []RouteAuthzRow { return learningsAuthz }
-
 // RegisterLearningsRoutes G5 学习环透明面路由注册。
 //
 // 接线（main.go registerCustom 内，紧跟其它手挂路由之后）：
@@ -39,8 +26,9 @@ func LearningsAuthzMatrix() []RouteAuthzRow { return learningsAuthz }
 //	service.RegisterLearningsRoutes(h, svc)
 //
 // 鉴权：三路由全挂 BearerMiddleware（scope 档位由 requiredScope 按 method+path
-// 兜底 read/ci，仓库维度与审批档位在 handler 内二次判定——见 learningsAuthz
-// 与 learningsReviewAdmin 的注释）。
+// 兜底 read/ci；仓库维度与审批档位在 handler 内二次判定——清单行过滤
+// AuthorizeRowFilter read_repository 档、明细 Authorize、审批 canDecide+Authorize，
+// 语义见 learningsListHandler/learningsDetailHandler/learningsReviewHandler 各自注释）。
 func RegisterLearningsRoutes(h *server.Hertz, s *Service) {
 	auth := s.BearerMiddleware()
 	h.GET("/learnings", auth, learningsListHandler(s))

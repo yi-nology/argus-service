@@ -18,6 +18,12 @@ func (s *Service) ListAgents(ctx context.Context, platform, owner, repo string) 
 	return listAgents(s, ctx, platform, owner, repo)
 }
 
+// SetAgentEnabled 插件能力开关（v9.4.0，admin 档）：写 plugin_overrides 覆盖行，
+// effective = 装配 ∧ 覆盖，双副本 dispatch/ListAgents 读同源 DB 立即生效。
+func (s *Service) SetAgentEnabled(ctx context.Context, name string, enabled bool, note string) (any, int) {
+	return setAgentEnabled(s, ctx, name, enabled, note)
+}
+
 // repoConfigView 拉取并解析仓库配置为可观测视图；失败降级为 loaded=false + 告警（不 5xx）。
 func (s *Service) repoConfigView(ctx context.Context, platform, owner, repo string) *argus.RepoConfigView {
 	return repoConfigView(s, ctx, platform, owner, repo)

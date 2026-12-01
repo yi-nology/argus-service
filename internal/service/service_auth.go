@@ -56,12 +56,16 @@ func requiredScope(method, path string) string {
 		return "admin" // 邀请是成员管理面
 	case path == "/auth/logout" || path == "/auth/me":
 		return "read" // 已登录即可（会话 scope 在中间件收口）
-	case path == "/ask" || path == "/ask/review":
-		return "read" // 审查问答只读（POST 也不烧预算之外的写面）
+	case path == "/ask" || strings.HasPrefix(path, "/ask/"):
+		return "read" // 审查问答只读（含 v9.5.0 流式/历史/清空个人会话；不涉及仓库写面）
 	case method == http.MethodPost && strings.HasPrefix(path, "/findings/"):
 		return "admin"
 	case strings.HasPrefix(path, "/repo-settings") &&
 		(method == http.MethodPut || method == http.MethodDelete):
+		return "admin"
+	case path == "/agents/set-enabled":
+		// v9.4.0 插件能力开关：Hub 管控面写入（POST 语义不落 ci 兜底——
+		// fail-closed 纪律：新增写路由显式收口 admin）。
 		return "admin"
 	case method == http.MethodPost || method == http.MethodDelete:
 		return "ci"

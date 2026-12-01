@@ -45,3 +45,9 @@ func (s *Store) SaveQASession(ctx context.Context, sess *QASession) error {
 func (s *Store) SaveQASessionCas(ctx context.Context, sess *QASession, expect time.Time, check bool) (bool, error) {
 	return saveQASessionCas(s, ctx, sess, expect, check)
 }
+
+// DeleteQASession 清空会话（v9.5.0 控制台「清空会话」）。
+// 租户谓词由 gorm 回调自动注入（表带 tenant_id 列；与读路径同源），无软删除列=真删。
+func (s *Store) DeleteQASession(ctx context.Context, sessionKey string) error {
+	return deleteQASession(s, ctx, sessionKey)
+}

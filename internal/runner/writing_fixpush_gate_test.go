@@ -280,6 +280,11 @@ func TestEffectResourceEncodersParseBack(t *testing.T) {
 	if !ok || p != pr.Platform || o != pr.Owner || r != pr.Repo {
 		t.Fatalf("push 资源 %q 解析回环失败: (%q,%q,%q,%v)", pushRes, p, o, r, ok)
 	}
+	// push 裁决器（对账面）必须同样吃下编码器的租户前缀形态——43 实弹
+	// unknown key type 的回环钉。
+	if _, _, _, br, ok := effect.ParseBranchResource(pushRes); !ok || br != "argus/fix/42" {
+		t.Fatalf("ParseBranchResource(%q) = branch=%q ok=%v, want argus/fix/42", pushRes, br, ok)
+	}
 	crRes := crEffectResource(pr, tenant.Default)
 	p, o, r, ok = effect.ParseResourceRepo(crRes)
 	if !ok || p != pr.Platform || o != pr.Owner || r != pr.Repo {

@@ -21,16 +21,34 @@ const stageDoneJSONKey = "done"
 // listAgents 的包级实现（转发壳见原文件）。
 func listAgents(s *Service, ctx context.Context, platform, owner, repo string) *argus.ListAgentsResponse {
 	resp := &argus.ListAgentsResponse{}
+	// 覆盖层快照（v9.4.0）：enabled 字段=生效值（装配 ∧ 覆盖），override 字段回显
+	// 覆盖行原值；读失败降级空表 + 告警（与 dispatch provider 同款 fail-open，
+	// 观测面不为覆盖层读失败 5xx）。
+	overrides := map[string]bool{}
+	if m, err := s.Store.GetPluginOverrides(ctx); err != nil {
+		s.log().Warn("argus.agents.overrides_read_failed", "error", err.Error())
+	} else {
+		overrides = m
+	}
 	for _, reg := range s.Registry.Snapshot() {
 		m := reg.Manifest
+		// 生效值（v9.4.0 覆盖层拍板语义，与 dispatch 门同源）：unavailable 恒
+		// false；可用插件覆盖行接管（含开「yaml 停用但可用」），无覆盖行回装配值。
+		effective := effectiveAgentEnabled(reg, overrides)
 		dto := &argus.AgentManifestDTO{
 			Name:          m.Name,
 			Kind:          kindToIDL(m.Kind),
 			Skills:        m.Skills,
-			Enabled:       reg.Enabled,
+			Enabled:       effective,
 			Needs:         m.Needs.Strings(),
 			TriggerPaths:  m.Triggers.Paths,
 			TriggerLabels: m.Triggers.Labels,
+		}
+		if v, ok := overrides[m.Name]; ok {
+			dto.Override = &v
+		}
+		if reg.Unavailable {
+			dto.UnavailableReason = strPtr(reg.UnavailableReason)
 		}
 		if m.Cost != "" {
 			dto.Cost = strPtr(m.Cost)

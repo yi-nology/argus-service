@@ -369,3 +369,31 @@ func _settaskdryrunMw() []app.HandlerFunc {
 func _listauditsMw() []app.HandlerFunc {
 	return authMw() // 🔒 G11 控制面：审计查询（admin）
 }
+
+func _agentsMw() []app.HandlerFunc {
+	// /agents 组中间层：🔒 挂在叶子
+	return nil
+}
+
+func _setagentenabledMw() []app.HandlerFunc {
+	// 🔒 v9.4.0 插件能力开关（admin 档由 requiredScope 显式 case 收口 +
+	// service 方法级二次判定）
+	return authMw()
+}
+
+func _consoleaskhistoryMw() []app.HandlerFunc {
+	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
+}
+
+func _consoleaskstreamMw() []app.HandlerFunc {
+	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
+}
+
+func _sessionMw() []app.HandlerFunc {
+	// /ask/session 组中间层：🔒 挂在叶子
+	return nil
+}
+
+func _consoleasksessionclearMw() []app.HandlerFunc {
+	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
+}

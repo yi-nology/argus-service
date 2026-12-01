@@ -217,3 +217,18 @@ type ReviewTarget struct {
 }
 
 func (ReviewTarget) TableName() string { return "review_targets" }
+
+// PluginOverride 插件启用/停用覆盖行（v9.4.0 /agents 能力开关）：Hub 全局一层，
+// 与装配层（plugins.yaml enabled）叠加生效——effective = 装配 ∧ 覆盖；运行期
+// dispatch 与 ListAgents 读同源，双副本一致不引缓存。控制台只能开/关已装配
+// 插件（信任锚点 §3.4/§8：不新增 endpoint/cmd）。恒一行状态表（PK=插件名），
+// 不是流水；审计走 updated_by/updated_at/note。
+type PluginOverride struct {
+	PluginName string    `gorm:"column:plugin_name;primaryKey;size:128"`
+	Enabled    bool      `gorm:"column:enabled;not null"`
+	Note       string    `gorm:"column:note;size:255"`
+	UpdatedBy  string    `gorm:"column:updated_by;size:128"`
+	UpdatedAt  time.Time `gorm:"column:updated_at"`
+}
+
+func (PluginOverride) TableName() string { return "plugin_overrides" }

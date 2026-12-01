@@ -435,6 +435,50 @@ func (p *AgentServiceClient) ListAgents(ctx context.Context, request *ListAgents
 	return _result.GetSuccess(), nil
 }
 
+// —— v9.4.0 /agents 能力开关（admin 档：requiredScope 显式 case + 方法级二次判定）——
+// 新 service 块（hz 既有 service 新方法不补路由，RepoSettings/ShareService 先例）。
+type AgentControlService interface {
+	// 插件启用/停用覆盖行写入（effective = 装配 ∧ 覆盖；双副本 dispatch/ListAgents
+	// 读同源 DB，立即生效、重启不丢）。
+	SetAgentEnabled(ctx context.Context, request *SetAgentEnabledRequest) (r *SetAgentEnabledResponse, err error)
+}
+
+type AgentControlServiceClient struct {
+	c thrift.TClient
+}
+
+func NewAgentControlServiceClientFactory(t thrift.TTransport, f thrift.TProtocolFactory) *AgentControlServiceClient {
+	return &AgentControlServiceClient{
+		c: thrift.NewTStandardClient(f.GetProtocol(t), f.GetProtocol(t)),
+	}
+}
+
+func NewAgentControlServiceClientProtocol(t thrift.TTransport, iprot thrift.TProtocol, oprot thrift.TProtocol) *AgentControlServiceClient {
+	return &AgentControlServiceClient{
+		c: thrift.NewTStandardClient(iprot, oprot),
+	}
+}
+
+func NewAgentControlServiceClient(c thrift.TClient) *AgentControlServiceClient {
+	return &AgentControlServiceClient{
+		c: c,
+	}
+}
+
+func (p *AgentControlServiceClient) Client_() thrift.TClient {
+	return p.c
+}
+
+func (p *AgentControlServiceClient) SetAgentEnabled(ctx context.Context, request *SetAgentEnabledRequest) (r *SetAgentEnabledResponse, err error) {
+	var _args AgentControlServiceSetAgentEnabledArgs
+	_args.Request = request
+	var _result AgentControlServiceSetAgentEnabledResult
+	if err = p.Client_().Call(ctx, "SetAgentEnabled", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 // —— v6.3.0 收编（原 router.go customizedRegister 手挂）——
 type EventsService interface {
 	// /events SSE 任务进度流（v3.1）。
@@ -978,6 +1022,72 @@ func (p *AskServiceClient) AskLatest(ctx context.Context, request *AskLatestRequ
 	_args.Request = request
 	var _result AskServiceAskLatestResult
 	if err = p.Client_().Call(ctx, "AskLatest", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+// —— 控制台问答工作台（v9.5.0；read 档）——
+// 独立 service 块：hz update 对既有 service 新方法不补路由（AskService 注释
+// 同款实锤），新块全量生成（ConsoleOptionsService/AgentControlService 先例）。
+type ConsoleAskService interface {
+	// 流式问答（SSE 响应；帧协议见 docs/design/console-ask-workbench-design.md）。
+	ConsoleAskStream(ctx context.Context, request *ConsoleAskStreamRequest) (r *ConsoleAskStreamResponse, err error)
+	// 会话历史回灌（turns + summary；24h TTL 新话题语义同评论面）。
+	ConsoleAskHistory(ctx context.Context, request *ConsoleAskHistoryRequest) (r *ConsoleAskHistoryResponse, err error)
+	// 清空当前用户该 PR 的会话（真删 qa_sessions 行）。
+	ConsoleAskSessionClear(ctx context.Context, request *ConsoleAskClearRequest) (r *ConsoleAskClearResponse, err error)
+}
+
+type ConsoleAskServiceClient struct {
+	c thrift.TClient
+}
+
+func NewConsoleAskServiceClientFactory(t thrift.TTransport, f thrift.TProtocolFactory) *ConsoleAskServiceClient {
+	return &ConsoleAskServiceClient{
+		c: thrift.NewTStandardClient(f.GetProtocol(t), f.GetProtocol(t)),
+	}
+}
+
+func NewConsoleAskServiceClientProtocol(t thrift.TTransport, iprot thrift.TProtocol, oprot thrift.TProtocol) *ConsoleAskServiceClient {
+	return &ConsoleAskServiceClient{
+		c: thrift.NewTStandardClient(iprot, oprot),
+	}
+}
+
+func NewConsoleAskServiceClient(c thrift.TClient) *ConsoleAskServiceClient {
+	return &ConsoleAskServiceClient{
+		c: c,
+	}
+}
+
+func (p *ConsoleAskServiceClient) Client_() thrift.TClient {
+	return p.c
+}
+
+func (p *ConsoleAskServiceClient) ConsoleAskStream(ctx context.Context, request *ConsoleAskStreamRequest) (r *ConsoleAskStreamResponse, err error) {
+	var _args ConsoleAskServiceConsoleAskStreamArgs
+	_args.Request = request
+	var _result ConsoleAskServiceConsoleAskStreamResult
+	if err = p.Client_().Call(ctx, "ConsoleAskStream", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+func (p *ConsoleAskServiceClient) ConsoleAskHistory(ctx context.Context, request *ConsoleAskHistoryRequest) (r *ConsoleAskHistoryResponse, err error) {
+	var _args ConsoleAskServiceConsoleAskHistoryArgs
+	_args.Request = request
+	var _result ConsoleAskServiceConsoleAskHistoryResult
+	if err = p.Client_().Call(ctx, "ConsoleAskHistory", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+func (p *ConsoleAskServiceClient) ConsoleAskSessionClear(ctx context.Context, request *ConsoleAskClearRequest) (r *ConsoleAskClearResponse, err error) {
+	var _args ConsoleAskServiceConsoleAskSessionClearArgs
+	_args.Request = request
+	var _result ConsoleAskServiceConsoleAskSessionClearResult
+	if err = p.Client_().Call(ctx, "ConsoleAskSessionClear", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -8875,6 +8985,389 @@ func (p *AgentServiceListAgentsResult) String() string {
 		return "<nil>"
 	}
 	return fmt.Sprintf("AgentServiceListAgentsResult(%+v)", *p)
+
+}
+
+type AgentControlServiceProcessor struct {
+	processorMap map[string]thrift.TProcessorFunction
+	handler      AgentControlService
+}
+
+func (p *AgentControlServiceProcessor) AddToProcessorMap(key string, processor thrift.TProcessorFunction) {
+	p.processorMap[key] = processor
+}
+
+func (p *AgentControlServiceProcessor) GetProcessorFunction(key string) (processor thrift.TProcessorFunction, ok bool) {
+	processor, ok = p.processorMap[key]
+	return processor, ok
+}
+
+func (p *AgentControlServiceProcessor) ProcessorMap() map[string]thrift.TProcessorFunction {
+	return p.processorMap
+}
+
+func NewAgentControlServiceProcessor(handler AgentControlService) *AgentControlServiceProcessor {
+	self := &AgentControlServiceProcessor{handler: handler, processorMap: make(map[string]thrift.TProcessorFunction)}
+	self.AddToProcessorMap("SetAgentEnabled", &agentControlServiceProcessorSetAgentEnabled{handler: handler})
+	return self
+}
+func (p *AgentControlServiceProcessor) Process(ctx context.Context, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	name, _, seqId, err := iprot.ReadMessageBegin()
+	if err != nil {
+		return false, err
+	}
+	if processor, ok := p.GetProcessorFunction(name); ok {
+		return processor.Process(ctx, seqId, iprot, oprot)
+	}
+	iprot.Skip(thrift.STRUCT)
+	iprot.ReadMessageEnd()
+	x := thrift.NewTApplicationException(thrift.UNKNOWN_METHOD, "Unknown function "+name)
+	oprot.WriteMessageBegin(name, thrift.EXCEPTION, seqId)
+	x.Write(oprot)
+	oprot.WriteMessageEnd()
+	oprot.Flush(ctx)
+	return false, x
+}
+
+type agentControlServiceProcessorSetAgentEnabled struct {
+	handler AgentControlService
+}
+
+func (p *agentControlServiceProcessorSetAgentEnabled) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := AgentControlServiceSetAgentEnabledArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("SetAgentEnabled", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := AgentControlServiceSetAgentEnabledResult{}
+	var retval *SetAgentEnabledResponse
+	if retval, err2 = p.handler.SetAgentEnabled(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing SetAgentEnabled: "+err2.Error())
+		oprot.WriteMessageBegin("SetAgentEnabled", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("SetAgentEnabled", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type AgentControlServiceSetAgentEnabledArgs struct {
+	Request *SetAgentEnabledRequest `thrift:"request,1"`
+}
+
+func NewAgentControlServiceSetAgentEnabledArgs() *AgentControlServiceSetAgentEnabledArgs {
+	return &AgentControlServiceSetAgentEnabledArgs{}
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) InitDefault() {
+}
+
+var AgentControlServiceSetAgentEnabledArgs_Request_DEFAULT *SetAgentEnabledRequest
+
+func (p *AgentControlServiceSetAgentEnabledArgs) GetRequest() (v *SetAgentEnabledRequest) {
+	if !p.IsSetRequest() {
+		return AgentControlServiceSetAgentEnabledArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_AgentControlServiceSetAgentEnabledArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_AgentControlServiceSetAgentEnabledArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewSetAgentEnabledRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("SetAgentEnabled_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AgentControlServiceSetAgentEnabledArgs(%+v)", *p)
+
+}
+
+type AgentControlServiceSetAgentEnabledResult struct {
+	Success *SetAgentEnabledResponse `thrift:"success,0,optional"`
+}
+
+func NewAgentControlServiceSetAgentEnabledResult() *AgentControlServiceSetAgentEnabledResult {
+	return &AgentControlServiceSetAgentEnabledResult{}
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) InitDefault() {
+}
+
+var AgentControlServiceSetAgentEnabledResult_Success_DEFAULT *SetAgentEnabledResponse
+
+func (p *AgentControlServiceSetAgentEnabledResult) GetSuccess() (v *SetAgentEnabledResponse) {
+	if !p.IsSetSuccess() {
+		return AgentControlServiceSetAgentEnabledResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_AgentControlServiceSetAgentEnabledResult = map[int16]string{
+	0: "success",
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_AgentControlServiceSetAgentEnabledResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewSetAgentEnabledResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("SetAgentEnabled_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AgentControlServiceSetAgentEnabledResult(%+v)", *p)
 
 }
 
@@ -17209,6 +17702,1075 @@ func (p *AskServiceAskLatestResult) String() string {
 		return "<nil>"
 	}
 	return fmt.Sprintf("AskServiceAskLatestResult(%+v)", *p)
+
+}
+
+type ConsoleAskServiceProcessor struct {
+	processorMap map[string]thrift.TProcessorFunction
+	handler      ConsoleAskService
+}
+
+func (p *ConsoleAskServiceProcessor) AddToProcessorMap(key string, processor thrift.TProcessorFunction) {
+	p.processorMap[key] = processor
+}
+
+func (p *ConsoleAskServiceProcessor) GetProcessorFunction(key string) (processor thrift.TProcessorFunction, ok bool) {
+	processor, ok = p.processorMap[key]
+	return processor, ok
+}
+
+func (p *ConsoleAskServiceProcessor) ProcessorMap() map[string]thrift.TProcessorFunction {
+	return p.processorMap
+}
+
+func NewConsoleAskServiceProcessor(handler ConsoleAskService) *ConsoleAskServiceProcessor {
+	self := &ConsoleAskServiceProcessor{handler: handler, processorMap: make(map[string]thrift.TProcessorFunction)}
+	self.AddToProcessorMap("ConsoleAskStream", &consoleAskServiceProcessorConsoleAskStream{handler: handler})
+	self.AddToProcessorMap("ConsoleAskHistory", &consoleAskServiceProcessorConsoleAskHistory{handler: handler})
+	self.AddToProcessorMap("ConsoleAskSessionClear", &consoleAskServiceProcessorConsoleAskSessionClear{handler: handler})
+	return self
+}
+func (p *ConsoleAskServiceProcessor) Process(ctx context.Context, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	name, _, seqId, err := iprot.ReadMessageBegin()
+	if err != nil {
+		return false, err
+	}
+	if processor, ok := p.GetProcessorFunction(name); ok {
+		return processor.Process(ctx, seqId, iprot, oprot)
+	}
+	iprot.Skip(thrift.STRUCT)
+	iprot.ReadMessageEnd()
+	x := thrift.NewTApplicationException(thrift.UNKNOWN_METHOD, "Unknown function "+name)
+	oprot.WriteMessageBegin(name, thrift.EXCEPTION, seqId)
+	x.Write(oprot)
+	oprot.WriteMessageEnd()
+	oprot.Flush(ctx)
+	return false, x
+}
+
+type consoleAskServiceProcessorConsoleAskStream struct {
+	handler ConsoleAskService
+}
+
+func (p *consoleAskServiceProcessorConsoleAskStream) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := ConsoleAskServiceConsoleAskStreamArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("ConsoleAskStream", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := ConsoleAskServiceConsoleAskStreamResult{}
+	var retval *ConsoleAskStreamResponse
+	if retval, err2 = p.handler.ConsoleAskStream(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing ConsoleAskStream: "+err2.Error())
+		oprot.WriteMessageBegin("ConsoleAskStream", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("ConsoleAskStream", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type consoleAskServiceProcessorConsoleAskHistory struct {
+	handler ConsoleAskService
+}
+
+func (p *consoleAskServiceProcessorConsoleAskHistory) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := ConsoleAskServiceConsoleAskHistoryArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("ConsoleAskHistory", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := ConsoleAskServiceConsoleAskHistoryResult{}
+	var retval *ConsoleAskHistoryResponse
+	if retval, err2 = p.handler.ConsoleAskHistory(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing ConsoleAskHistory: "+err2.Error())
+		oprot.WriteMessageBegin("ConsoleAskHistory", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("ConsoleAskHistory", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type consoleAskServiceProcessorConsoleAskSessionClear struct {
+	handler ConsoleAskService
+}
+
+func (p *consoleAskServiceProcessorConsoleAskSessionClear) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := ConsoleAskServiceConsoleAskSessionClearArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("ConsoleAskSessionClear", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := ConsoleAskServiceConsoleAskSessionClearResult{}
+	var retval *ConsoleAskClearResponse
+	if retval, err2 = p.handler.ConsoleAskSessionClear(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing ConsoleAskSessionClear: "+err2.Error())
+		oprot.WriteMessageBegin("ConsoleAskSessionClear", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("ConsoleAskSessionClear", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type ConsoleAskServiceConsoleAskStreamArgs struct {
+	Request *ConsoleAskStreamRequest `thrift:"request,1"`
+}
+
+func NewConsoleAskServiceConsoleAskStreamArgs() *ConsoleAskServiceConsoleAskStreamArgs {
+	return &ConsoleAskServiceConsoleAskStreamArgs{}
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) InitDefault() {
+}
+
+var ConsoleAskServiceConsoleAskStreamArgs_Request_DEFAULT *ConsoleAskStreamRequest
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) GetRequest() (v *ConsoleAskStreamRequest) {
+	if !p.IsSetRequest() {
+		return ConsoleAskServiceConsoleAskStreamArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_ConsoleAskServiceConsoleAskStreamArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ConsoleAskServiceConsoleAskStreamArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewConsoleAskStreamRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ConsoleAskStream_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConsoleAskServiceConsoleAskStreamArgs(%+v)", *p)
+
+}
+
+type ConsoleAskServiceConsoleAskStreamResult struct {
+	Success *ConsoleAskStreamResponse `thrift:"success,0,optional"`
+}
+
+func NewConsoleAskServiceConsoleAskStreamResult() *ConsoleAskServiceConsoleAskStreamResult {
+	return &ConsoleAskServiceConsoleAskStreamResult{}
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) InitDefault() {
+}
+
+var ConsoleAskServiceConsoleAskStreamResult_Success_DEFAULT *ConsoleAskStreamResponse
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) GetSuccess() (v *ConsoleAskStreamResponse) {
+	if !p.IsSetSuccess() {
+		return ConsoleAskServiceConsoleAskStreamResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_ConsoleAskServiceConsoleAskStreamResult = map[int16]string{
+	0: "success",
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ConsoleAskServiceConsoleAskStreamResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewConsoleAskStreamResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ConsoleAskStream_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskStreamResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConsoleAskServiceConsoleAskStreamResult(%+v)", *p)
+
+}
+
+type ConsoleAskServiceConsoleAskHistoryArgs struct {
+	Request *ConsoleAskHistoryRequest `thrift:"request,1"`
+}
+
+func NewConsoleAskServiceConsoleAskHistoryArgs() *ConsoleAskServiceConsoleAskHistoryArgs {
+	return &ConsoleAskServiceConsoleAskHistoryArgs{}
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) InitDefault() {
+}
+
+var ConsoleAskServiceConsoleAskHistoryArgs_Request_DEFAULT *ConsoleAskHistoryRequest
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) GetRequest() (v *ConsoleAskHistoryRequest) {
+	if !p.IsSetRequest() {
+		return ConsoleAskServiceConsoleAskHistoryArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_ConsoleAskServiceConsoleAskHistoryArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ConsoleAskServiceConsoleAskHistoryArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewConsoleAskHistoryRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ConsoleAskHistory_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConsoleAskServiceConsoleAskHistoryArgs(%+v)", *p)
+
+}
+
+type ConsoleAskServiceConsoleAskHistoryResult struct {
+	Success *ConsoleAskHistoryResponse `thrift:"success,0,optional"`
+}
+
+func NewConsoleAskServiceConsoleAskHistoryResult() *ConsoleAskServiceConsoleAskHistoryResult {
+	return &ConsoleAskServiceConsoleAskHistoryResult{}
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) InitDefault() {
+}
+
+var ConsoleAskServiceConsoleAskHistoryResult_Success_DEFAULT *ConsoleAskHistoryResponse
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) GetSuccess() (v *ConsoleAskHistoryResponse) {
+	if !p.IsSetSuccess() {
+		return ConsoleAskServiceConsoleAskHistoryResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_ConsoleAskServiceConsoleAskHistoryResult = map[int16]string{
+	0: "success",
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ConsoleAskServiceConsoleAskHistoryResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewConsoleAskHistoryResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ConsoleAskHistory_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskHistoryResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConsoleAskServiceConsoleAskHistoryResult(%+v)", *p)
+
+}
+
+type ConsoleAskServiceConsoleAskSessionClearArgs struct {
+	Request *ConsoleAskClearRequest `thrift:"request,1"`
+}
+
+func NewConsoleAskServiceConsoleAskSessionClearArgs() *ConsoleAskServiceConsoleAskSessionClearArgs {
+	return &ConsoleAskServiceConsoleAskSessionClearArgs{}
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) InitDefault() {
+}
+
+var ConsoleAskServiceConsoleAskSessionClearArgs_Request_DEFAULT *ConsoleAskClearRequest
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) GetRequest() (v *ConsoleAskClearRequest) {
+	if !p.IsSetRequest() {
+		return ConsoleAskServiceConsoleAskSessionClearArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_ConsoleAskServiceConsoleAskSessionClearArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ConsoleAskServiceConsoleAskSessionClearArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewConsoleAskClearRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ConsoleAskSessionClear_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConsoleAskServiceConsoleAskSessionClearArgs(%+v)", *p)
+
+}
+
+type ConsoleAskServiceConsoleAskSessionClearResult struct {
+	Success *ConsoleAskClearResponse `thrift:"success,0,optional"`
+}
+
+func NewConsoleAskServiceConsoleAskSessionClearResult() *ConsoleAskServiceConsoleAskSessionClearResult {
+	return &ConsoleAskServiceConsoleAskSessionClearResult{}
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) InitDefault() {
+}
+
+var ConsoleAskServiceConsoleAskSessionClearResult_Success_DEFAULT *ConsoleAskClearResponse
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) GetSuccess() (v *ConsoleAskClearResponse) {
+	if !p.IsSetSuccess() {
+		return ConsoleAskServiceConsoleAskSessionClearResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_ConsoleAskServiceConsoleAskSessionClearResult = map[int16]string{
+	0: "success",
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ConsoleAskServiceConsoleAskSessionClearResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewConsoleAskClearResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("ConsoleAskSessionClear_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *ConsoleAskServiceConsoleAskSessionClearResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConsoleAskServiceConsoleAskSessionClearResult(%+v)", *p)
 
 }
 

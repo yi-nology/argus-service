@@ -29,6 +29,7 @@ func loadCoreConfig() *Config {
 		TaskTokenBudget:          envInt("ARGUS_TASK_TOKEN_BUDGET", 0),
 		ReportMeta:               envBool("ARGUS_REPORT_META", true),
 		ReportTemplate:           resolveReportTemplate(envStr("ARGUS_REPORT_TEMPLATE", "")),
+		ReportMode:               resolveReportMode(envStr("ARGUS_REPORT_MODE", "")),
 		PIIMask:                  envBool("ARGUS_PII_MASK", true),
 		PluginsFile:              envStr("ARGUS_PLUGINS", "plugins.yaml"),
 		SkillsDir:                envStr("ARGUS_SKILLS_DIR", "skills"),
