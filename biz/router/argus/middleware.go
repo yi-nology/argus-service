@@ -361,3 +361,14 @@ func _invitesMw() []app.HandlerFunc {
 func _invitehistoryMw() []app.HandlerFunc {
 	return authMw() // 🔒 v8.8.2 邀请历史（admin 角色在 service 内判定）
 }
+
+func _agentsMw() []app.HandlerFunc {
+	// /agents 组中间层：🔒 挂在叶子
+	return nil
+}
+
+func _setagentenabledMw() []app.HandlerFunc {
+	// 🔒 v9.4.0 插件能力开关（admin 档由 requiredScope 显式 case 收口 +
+	// service 方法级二次判定）
+	return authMw()
+}

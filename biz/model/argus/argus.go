@@ -435,6 +435,50 @@ func (p *AgentServiceClient) ListAgents(ctx context.Context, request *ListAgents
 	return _result.GetSuccess(), nil
 }
 
+// —— v9.4.0 /agents 能力开关（admin 档：requiredScope 显式 case + 方法级二次判定）——
+// 新 service 块（hz 既有 service 新方法不补路由，RepoSettings/ShareService 先例）。
+type AgentControlService interface {
+	// 插件启用/停用覆盖行写入（effective = 装配 ∧ 覆盖；双副本 dispatch/ListAgents
+	// 读同源 DB，立即生效、重启不丢）。
+	SetAgentEnabled(ctx context.Context, request *SetAgentEnabledRequest) (r *SetAgentEnabledResponse, err error)
+}
+
+type AgentControlServiceClient struct {
+	c thrift.TClient
+}
+
+func NewAgentControlServiceClientFactory(t thrift.TTransport, f thrift.TProtocolFactory) *AgentControlServiceClient {
+	return &AgentControlServiceClient{
+		c: thrift.NewTStandardClient(f.GetProtocol(t), f.GetProtocol(t)),
+	}
+}
+
+func NewAgentControlServiceClientProtocol(t thrift.TTransport, iprot thrift.TProtocol, oprot thrift.TProtocol) *AgentControlServiceClient {
+	return &AgentControlServiceClient{
+		c: thrift.NewTStandardClient(iprot, oprot),
+	}
+}
+
+func NewAgentControlServiceClient(c thrift.TClient) *AgentControlServiceClient {
+	return &AgentControlServiceClient{
+		c: c,
+	}
+}
+
+func (p *AgentControlServiceClient) Client_() thrift.TClient {
+	return p.c
+}
+
+func (p *AgentControlServiceClient) SetAgentEnabled(ctx context.Context, request *SetAgentEnabledRequest) (r *SetAgentEnabledResponse, err error) {
+	var _args AgentControlServiceSetAgentEnabledArgs
+	_args.Request = request
+	var _result AgentControlServiceSetAgentEnabledResult
+	if err = p.Client_().Call(ctx, "SetAgentEnabled", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 // —— v6.3.0 收编（原 router.go customizedRegister 手挂）——
 type EventsService interface {
 	// /events SSE 任务进度流（v3.1）。
@@ -8787,6 +8831,389 @@ func (p *AgentServiceListAgentsResult) String() string {
 		return "<nil>"
 	}
 	return fmt.Sprintf("AgentServiceListAgentsResult(%+v)", *p)
+
+}
+
+type AgentControlServiceProcessor struct {
+	processorMap map[string]thrift.TProcessorFunction
+	handler      AgentControlService
+}
+
+func (p *AgentControlServiceProcessor) AddToProcessorMap(key string, processor thrift.TProcessorFunction) {
+	p.processorMap[key] = processor
+}
+
+func (p *AgentControlServiceProcessor) GetProcessorFunction(key string) (processor thrift.TProcessorFunction, ok bool) {
+	processor, ok = p.processorMap[key]
+	return processor, ok
+}
+
+func (p *AgentControlServiceProcessor) ProcessorMap() map[string]thrift.TProcessorFunction {
+	return p.processorMap
+}
+
+func NewAgentControlServiceProcessor(handler AgentControlService) *AgentControlServiceProcessor {
+	self := &AgentControlServiceProcessor{handler: handler, processorMap: make(map[string]thrift.TProcessorFunction)}
+	self.AddToProcessorMap("SetAgentEnabled", &agentControlServiceProcessorSetAgentEnabled{handler: handler})
+	return self
+}
+func (p *AgentControlServiceProcessor) Process(ctx context.Context, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	name, _, seqId, err := iprot.ReadMessageBegin()
+	if err != nil {
+		return false, err
+	}
+	if processor, ok := p.GetProcessorFunction(name); ok {
+		return processor.Process(ctx, seqId, iprot, oprot)
+	}
+	iprot.Skip(thrift.STRUCT)
+	iprot.ReadMessageEnd()
+	x := thrift.NewTApplicationException(thrift.UNKNOWN_METHOD, "Unknown function "+name)
+	oprot.WriteMessageBegin(name, thrift.EXCEPTION, seqId)
+	x.Write(oprot)
+	oprot.WriteMessageEnd()
+	oprot.Flush(ctx)
+	return false, x
+}
+
+type agentControlServiceProcessorSetAgentEnabled struct {
+	handler AgentControlService
+}
+
+func (p *agentControlServiceProcessorSetAgentEnabled) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := AgentControlServiceSetAgentEnabledArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("SetAgentEnabled", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := AgentControlServiceSetAgentEnabledResult{}
+	var retval *SetAgentEnabledResponse
+	if retval, err2 = p.handler.SetAgentEnabled(ctx, args.Request); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing SetAgentEnabled: "+err2.Error())
+		oprot.WriteMessageBegin("SetAgentEnabled", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("SetAgentEnabled", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type AgentControlServiceSetAgentEnabledArgs struct {
+	Request *SetAgentEnabledRequest `thrift:"request,1"`
+}
+
+func NewAgentControlServiceSetAgentEnabledArgs() *AgentControlServiceSetAgentEnabledArgs {
+	return &AgentControlServiceSetAgentEnabledArgs{}
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) InitDefault() {
+}
+
+var AgentControlServiceSetAgentEnabledArgs_Request_DEFAULT *SetAgentEnabledRequest
+
+func (p *AgentControlServiceSetAgentEnabledArgs) GetRequest() (v *SetAgentEnabledRequest) {
+	if !p.IsSetRequest() {
+		return AgentControlServiceSetAgentEnabledArgs_Request_DEFAULT
+	}
+	return p.Request
+}
+
+var fieldIDToName_AgentControlServiceSetAgentEnabledArgs = map[int16]string{
+	1: "request",
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) IsSetRequest() bool {
+	return p.Request != nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_AgentControlServiceSetAgentEnabledArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) ReadField1(iprot thrift.TProtocol) error {
+	_field := NewSetAgentEnabledRequest()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Request = _field
+	return nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("SetAgentEnabled_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("request", thrift.STRUCT, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := p.Request.Write(oprot); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AgentControlServiceSetAgentEnabledArgs(%+v)", *p)
+
+}
+
+type AgentControlServiceSetAgentEnabledResult struct {
+	Success *SetAgentEnabledResponse `thrift:"success,0,optional"`
+}
+
+func NewAgentControlServiceSetAgentEnabledResult() *AgentControlServiceSetAgentEnabledResult {
+	return &AgentControlServiceSetAgentEnabledResult{}
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) InitDefault() {
+}
+
+var AgentControlServiceSetAgentEnabledResult_Success_DEFAULT *SetAgentEnabledResponse
+
+func (p *AgentControlServiceSetAgentEnabledResult) GetSuccess() (v *SetAgentEnabledResponse) {
+	if !p.IsSetSuccess() {
+		return AgentControlServiceSetAgentEnabledResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_AgentControlServiceSetAgentEnabledResult = map[int16]string{
+	0: "success",
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_AgentControlServiceSetAgentEnabledResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewSetAgentEnabledResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("SetAgentEnabled_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *AgentControlServiceSetAgentEnabledResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AgentControlServiceSetAgentEnabledResult(%+v)", *p)
 
 }
 

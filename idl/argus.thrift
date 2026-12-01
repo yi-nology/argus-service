@@ -112,6 +112,15 @@ service AgentService {
     agents.ListAgentsResponse ListAgents(1: agents.ListAgentsRequest request) (api.get="/agents")
 }
 
+// —— v9.4.0 /agents 能力开关（admin 档：requiredScope 显式 case + 方法级二次判定）——
+// 新 service 块（hz 既有 service 新方法不补路由，RepoSettings/ShareService 先例）。
+service AgentControlService {
+    // 插件启用/停用覆盖行写入（effective = 装配 ∧ 覆盖；双副本 dispatch/ListAgents
+    // 读同源 DB，立即生效、重启不丢）。
+    agents.SetAgentEnabledResponse SetAgentEnabled(
+        1: agents.SetAgentEnabledRequest request) (api.post="/agents/set-enabled")
+}
+
 // —— v6.3.0 收编（原 router.go customizedRegister 手挂）——
 service EventsService {
     // /events SSE 任务进度流（v3.1）。

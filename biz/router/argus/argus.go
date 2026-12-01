@@ -18,6 +18,8 @@ func Register(r *server.Hertz) {
 
 	root := r.Group("/", rootMw()...)
 	root.GET("/agents", append(_listagentsMw(), argus.ListAgents)...)
+	_agents := root.Group("/agents", _agentsMw()...)
+	_agents.POST("/set-enabled", append(_setagentenabledMw(), argus.SetAgentEnabled)...)
 	root.POST("/ask", append(_askreviewMw(), argus.AskReview)...)
 	_ask := root.Group("/ask", _askMw()...)
 	_ask.GET("/review", append(_asklatestMw(), argus.AskLatest)...)
