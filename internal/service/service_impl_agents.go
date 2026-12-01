@@ -21,16 +21,37 @@ const stageDoneJSONKey = "done"
 // listAgents 的包级实现（转发壳见原文件）。
 func listAgents(s *Service, ctx context.Context, platform, owner, repo string) *argus.ListAgentsResponse {
 	resp := &argus.ListAgentsResponse{}
+	// 覆盖层快照（v9.4.0）：enabled 字段=生效值（装配 ∧ 覆盖），override 字段回显
+	// 覆盖行原值；读失败降级空表 + 告警（与 dispatch provider 同款 fail-open，
+	// 观测面不为覆盖层读失败 5xx）。
+	overrides := map[string]bool{}
+	if m, err := s.Store.GetPluginOverrides(ctx); err != nil {
+		s.log().Warn("argus.agents.overrides_read_failed", "error", err.Error())
+	} else {
+		overrides = m
+	}
 	for _, reg := range s.Registry.Snapshot() {
 		m := reg.Manifest
+		effective := reg.Enabled && !func() bool {
+			if v, ok := overrides[m.Name]; ok && !v {
+				return true
+			}
+			return false
+		}()
 		dto := &argus.AgentManifestDTO{
 			Name:          m.Name,
 			Kind:          kindToIDL(m.Kind),
 			Skills:        m.Skills,
-			Enabled:       reg.Enabled,
+			Enabled:       effective,
 			Needs:         m.Needs.Strings(),
 			TriggerPaths:  m.Triggers.Paths,
 			TriggerLabels: m.Triggers.Labels,
+		}
+		if v, ok := overrides[m.Name]; ok {
+			dto.Override = &v
+		}
+		if reg.Unavailable {
+			dto.UnavailableReason = strPtr(reg.UnavailableReason)
 		}
 		if m.Cost != "" {
 			dto.Cost = strPtr(m.Cost)

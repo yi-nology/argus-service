@@ -63,6 +63,10 @@ func requiredScope(method, path string) string {
 	case strings.HasPrefix(path, "/repo-settings") &&
 		(method == http.MethodPut || method == http.MethodDelete):
 		return "admin"
+	case path == "/agents/set-enabled":
+		// v9.4.0 插件能力开关：Hub 管控面写入（POST 语义不落 ci 兜底——
+		// fail-closed 纪律：新增写路由显式收口 admin）。
+		return "admin"
 	case method == http.MethodPost || method == http.MethodDelete:
 		return "ci"
 	case method == http.MethodPut:
