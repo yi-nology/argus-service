@@ -49,7 +49,7 @@ func (d *Dispatcher) newSelector(ctx context.Context, pr *plugin.PRContext, chan
 
 // effectiveEnabled 生效值（v9.4.0 覆盖层）：unavailablePlugin 恒 false（运行期
 // 必报错，覆盖救不活——fail-closed）；可用插件覆盖行一旦写入即**完全接管**生效值
-//（含开「yaml 显式停用但可用」的插件，v9.4.0 拍板语义），无覆盖行回装配值。
+// （含开「yaml 显式停用但可用」的插件，v9.4.0 拍板语义），无覆盖行回装配值。
 func (s *selector) effectiveEnabled(reg *Registration) bool {
 	if reg.Unavailable {
 		return false
