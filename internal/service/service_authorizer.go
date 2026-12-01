@@ -124,6 +124,7 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"POST", "/controlplane/tasks/cancel", AuthzGateExempt, "控制面 admin；AuthorizeTask 仓库维度（#60）"},
 	{"POST", "/controlplane/shares/revoke", AuthzGateExempt, "控制面 admin；share 撤销（#91）"},
 	{"GET", "/agents", AuthzGateExempt, "Agent 词表元数据，非仓库数据（task 维度子资源已各自判定）"},
+	{"POST", "/agents/set-enabled", AuthzGateExempt, "插件能力开关（v9.4.0 admin 档，方法内 ScopeFromContext 判定；实例级无仓库维度）"},
 	// —— T2 受控合并：坐标在查询串/body，仓库维度在方法内 Authorize 收口 ——
 	{"GET", "/merges/eligibility", AuthzGateRepo, "合并资格只读查询（方法内 Authorize）"},
 	{"POST", "/merges/preview", AuthzGateRepo, "合并候选预检（方法内 Authorize）"},
