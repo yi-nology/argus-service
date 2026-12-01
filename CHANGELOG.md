@@ -3,6 +3,11 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.5.0] — 2026-12-01
+
+### chore(ask): 同步控制台问答 OpenAPI 契约与 gofmt 格式
+
+
 ## [v9.4.2] — 2026-12-01
 
 ### fix(reposettings): IsZero 补 ReportMode——漏判使「只配报告模式」被 400 空覆盖拒载（43 部署实测抓获）
