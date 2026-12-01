@@ -22,6 +22,10 @@ type taskKnobs struct {
 	// reportTemplate 报告契约模板 admin 层覆盖（v6.11.0；空 = 未设置，落
 	// .reviewagents.yaml/env 裁决链）。词表复核在消费端（reporttmpl.IsValid）。
 	reportTemplate string
+	// reportMode 评审报告模式覆盖（#137；空 = 未设置，落 reportmode.Resolve
+	// 链：repo > ARGUS_REPORT_MODE > detailed）。词表复核在 loadTaskKnobs
+	// （reportmode.IsValid），非法值告警回退空。
+	reportMode string
 	// commentThrottleMin 回复频次：同 PR 上次审查完成后 N 分钟内的新任务跳过
 	// 回帖（报告仍落库，任务 done；0 = 不节流）。
 	commentThrottleMin int

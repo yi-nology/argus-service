@@ -19,6 +19,7 @@ import (
 	"github.com/yi-nology/argus/internal/llmnoop"
 	"github.com/yi-nology/argus/internal/memorykernel"
 	"github.com/yi-nology/argus/internal/plugin"
+	"github.com/yi-nology/argus/internal/reportmode"
 	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reposettings"
 	"github.com/yi-nology/argus/internal/storage"
@@ -349,6 +350,14 @@ func loadTaskKnobs(r *Runner, ctx context.Context, task *storage.Task) taskKnobs
 	k.severityFloor = rs.SeverityFloorOr("")
 	k.ocrDelegateEnabled = rs.OCRDelegateEnabledOr(true)
 	k.reportTemplate = rs.ReportTemplateOr("")
+	// #137 报告模式覆盖：词表复核（reposettings 形状层不查词表），非法值告警
+	// 回退空（= 未设置，落 reportmode.Resolve 链）。
+	k.reportMode = rs.ReportModeOr("")
+	if k.reportMode != "" && !reportmode.IsValid(k.reportMode) {
+		r.Log.Warn("argus.runner.knobs_report_mode_invalid", "task", task.ID,
+			"repo", task.Owner+"/"+task.Repo, "value", k.reportMode)
+		k.reportMode = ""
+	}
 	// G7 effort 分档：预算倍率在此生效（low×0.5/strict×2）。adaptive 预算侧
 	// 恒基准——预算先闸后建（budgetGate 在 prepareContext 之前），diff 体量
 	// 此刻不可得；adaptive 的升档（strict 语义）在 buildPluginTask 按 diff

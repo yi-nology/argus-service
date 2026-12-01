@@ -352,7 +352,7 @@ modules:
     managed: true
   - id: writing
     roots: [internal/writing]
-    requires: [ext:github.com/cloudwego/eino, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx]
+    requires: [ext:github.com/cloudwego/eino, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx, domain, plugin]
     owner: argus
     managed: true
   - id: webhookout

@@ -79,6 +79,11 @@ type Report struct {
 	// 省略。预渲染字符串而非结构体，reportview 保持纯模板零新依赖。
 	ImpactSection string
 
+	// Decision 合入决策简报（#137 report_mode=simple/both；runner 规则结论+
+	// LLM 三段预渲染）。空 = detailed 模式不产出。Render 不消费——简报由
+	// poster 独立成第二条评论（决策者看简报、作者看深度报告，高低搭配）。
+	Decision string
+
 	// TraceSection 需求追溯链段（批 F）：runner 从 Artifacts 预渲染
 	//（issue→AC→代码→测试四环+断链摘要），空 = 整段省略。零裁决影响。
 	TraceSection string

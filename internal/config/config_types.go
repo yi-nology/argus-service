@@ -18,11 +18,12 @@ type Config struct {
 	// GetFileMaxRunesOverride / GetIssueMaxRunesOverride R3 get_file/get_issue 工具进上下文的截断上限显式覆盖（ARGUS_GET_FILE_MAX_RUNES / ARGUS_GET_ISSUE_MAX_RUNES）。<=0 = 按窗口公式派生（含 min floor）。显式值优先：给「按质量容忍收紧」留的旋钮。
 	GetFileMaxRunesOverride  int
 	GetIssueMaxRunesOverride int
-	TaskTokenBudget          int // <=0 表示按公式动态计算（EffectiveTaskTokenBudget）
+	TaskTokenBudget          int // <=0 = 按公式动态计算（EffectiveTaskTokenBudget）
 	ReportMeta               bool
-	// ReportTemplate 报告契约模板服务级默认（ARGUS_REPORT_TEMPLATE；v6.10.0）：空或非法值回退 standard——模板是渲染/提示词契约变更，错误默认值比缺失更有害，宁可保守。按仓 .reviewagents.yaml review.report_template 优先（reporttmpl.Resolve 裁决）。
+	// ReportTemplate / ReportMode 报告面服务级默认（ARGUS_REPORT_TEMPLATE v6.10.0 / ARGUS_REPORT_MODE #137）：模板空/非法回退 standard；模式词表 simple|detailed|both 非法回退 detailed（零漂移）；按仓配置优先（reporttmpl / reportmode Resolve）。
 	ReportTemplate string
-	// PIIMask 出站评论值面 PII 脱敏（ARGUS_PII_MASK；v6.16.0 合规新增面，缺省开）：命中手机号/身份证（gak pii 四重校验）打码并附透明脚注。与 logredact 键名面互补。合规优先拍板——代码内容里的类证件号串可能被打码（误报评测护栏在案）。
+	ReportMode     string
+	// PIIMask 出站评论值面 PII 脱敏（ARGUS_PII_MASK；v6.16.0 合规面，缺省开）：手机号/身份证打码+透明脚注（gak pii 四重校验），与 logredact 键名面互补；类证件号串可能误报（评测护栏在案）。
 	PIIMask      bool
 	PluginsFile  string
 	SkillsDir    string
@@ -61,10 +62,9 @@ type Config struct {
 	LLMCostPromptPer1K     float64
 	LLMCostCompletionPer1K float64
 
-	// LLMCacheReadRatio 缓存命中 prompt token 的计价折扣（ARGUS_LLM_COST_CACHE_READ_RATIO），
-	// 0.1 = 缓存命中按全价的 10% 计（DeepSeek/MiMo 前缀缓存命中通常 0.1×）。
-	// 缺省 0.1：成本记账把 cached token 从全价剔除，成本口径不再高估。
-	// 1.0 = 不折扣（缓存命中按全价，成本口径与旧版一致）。
+	// LLMCacheReadRatio 缓存命中 prompt token 的计价折扣（ARGUS_LLM_COST_CACHE_READ_RATIO）：
+	// 0.1 = 缓存按全价 10% 计（DeepSeek/MiMo 前缀缓存常态），缺省 0.1——成本记账把
+	// cached token 从全价剔除不再高估；1.0 = 不折扣（与旧版口径一致）。
 	LLMCacheReadRatio float64
 
 	// 阶段模型覆盖（P6 分阶段路由）：ARGUS_MODEL_<STAGE> 配模型名，

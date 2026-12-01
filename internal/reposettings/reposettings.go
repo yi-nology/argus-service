@@ -35,6 +35,14 @@ type Settings struct {
 	// 告警回退下一层（与 Resolve 防御语义一致）。形状校验在 Parse。
 	ReportTemplate *string `json:"report_template,omitempty"`
 
+	// ReportMode 评审报告模式（#137）：simple=仅合入决策简报；detailed=现
+	// 行为（逐条意见+总结评论）；both=简报在前深度在后。词表 simple|detailed|
+	// both 单源 reportmode 包；形状校验在 Parse（非空字符串），词表合法性归
+	// 消费端 reportmode.IsValid 复核（同 ReportTemplate 纪律：reposettings
+	// 刻意零 internal 依赖），非法值告警回退下一层。裁决链：任务级（未做，
+	// 留扩展点）> 本层 > ARGUS_REPORT_MODE > detailed（reportmode.Resolve）。
+	ReportMode *string `json:"report_mode,omitempty"`
+
 	// ---- 回复控制（v8.4.0 仓级「控制回复」） ----
 	// CommentThrottleMinutes 回复频次：同一 PR 总结评论最小间隔分钟。窗口内
 	// 新报告走「更新既有评论」而非新发（防评论刷屏）；未设置=不节流。
@@ -165,6 +173,14 @@ func Parse(data []byte) (*Settings, error) {
 			return nil, fmt.Errorf("report_template 形状非法（须为非空白 ≤32 字符单 token）: %q", v)
 		}
 	}
+	// report_mode 形状校验（词表归消费端 reportmode.IsValid）：同 report_template
+	// 纪律（#137）——非空、≤16 字符、不含空白/控制字符。
+	if s.ReportMode != nil {
+		v := *s.ReportMode
+		if v != strings.TrimSpace(v) || v == "" || len(v) > 16 || strings.ContainsAny(v, "\t\n\r \x00") {
+			return nil, fmt.Errorf("report_mode 形状非法（须为非空白 ≤16 字符单 token）: %q", v)
+		}
+	}
 	return &s, nil
 }
 
@@ -217,6 +233,18 @@ func (s *Settings) ReportTemplateOr(def string) string {
 		return def
 	}
 	return *s.ReportTemplate
+}
+
+// ReportModeOr 生效值：未设置落 def（空串 = 未设置，调用方再进 reportmode
+// 裁决链）。nil receiver 安全。
+func (s *Settings) ReportModeOr(def string) string {
+	if s == nil {
+		return def
+	}
+	if s.ReportMode == nil {
+		return def
+	}
+	return *s.ReportMode
 }
 
 // CommentThrottleMinutesOr 生效值：未设置落 def（0 = 不节流）。

@@ -75,6 +75,17 @@ func (p *Poster) Post(ctx context.Context, task *storage.Task, pr plugin.PRConte
 		return nil, err
 	}
 
+	// ---- 合入决策简报（#137 report_mode=simple/both）：独立第二条评论
+	//（决策者看简报、作者看深度报告）。best-effort：失败只告警不阻断——
+	// 简报是增强面，深度报告/行内意见已发成功即完成主契约。
+	if rep.Decision != "" {
+		if _, derr := p.createCommentWithEffect(ctx, task.ID,
+			"comment:decision:"+task.ID+":"+pr.HeadSHA, pr, rep.Decision); derr != nil {
+			p.Log.Warn("argus.poster.decision_failed", "task", task.ID,
+				"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number, "error", derr.Error())
+		}
+	}
+
 	// ---- 回帖成功：更新 review_targets（staleness 不读它；同 SHA 去重读 last_head_sha）----
 	if err := p.Store.UpsertReviewTarget(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
 		commentID, pr.HeadSHA); err != nil {

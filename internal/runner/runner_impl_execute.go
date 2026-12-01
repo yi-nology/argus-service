@@ -187,7 +187,7 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 	}
 
 	// 组装报告（规模统计/CI 状态/影响面段/行内上限，详见 helper 注释）。
-	rep := r.assembleReport(task, pr, ptask, out, taskCost, rc)
+	rep := r.assembleReport(ctx, task, pr, ptask, out, taskCost, rc, knobs)
 	// 仓级回复控制（v8.4.0）：级别地板 + 数量上限只作用渲染/行内出口——
 	// out.Merged.Findings 全量仍供修复验证环/学习环/落库消费。统计随报告
 	// 尾注透出（v8.4.1：静默必须有可见计数，否则「过滤」等于「丢失」）。
@@ -324,9 +324,11 @@ func applyTaskReportTemplate(r *Runner, ptask *plugin.Task, task *storage.Task,
 }
 
 // assembleReport 的包级实现（转发壳见原文件）。
-func assembleReport(r *Runner, task *storage.Task, pr *plugin.PRContext, ptask plugin.Task,
-	out *plugin.WorkflowOutput, taskCost *llm.CostTracker, rc *plugin.RepoConfig) reportview.Report {
+func assembleReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
+	ptask plugin.Task, out *plugin.WorkflowOutput, taskCost *llm.CostTracker,
+	rc *plugin.RepoConfig, knobs taskKnobs) reportview.Report {
 	rep := r.buildReport(task, pr, out, taskCost)
+	rep.Decision = r.buildDecisionReport(ctx, task, pr, out, knobs)
 	rep.VerdictText = reportview.VerdictText(out.Rule, countMissingPartial(out.Report))
 	rep.Rule = out.Rule
 	// v6.11.0 规模统计（analyst 报告头）+ CI 状态（meta 行）：数据就地汇总，
