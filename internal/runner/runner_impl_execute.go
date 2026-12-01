@@ -19,7 +19,6 @@ import (
 	"github.com/yi-nology/argus/internal/gakloop"
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/plugin"
-	"github.com/yi-nology/argus/internal/poster"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reportview"
@@ -110,46 +109,74 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 }
 
 // run 的包级实现（转发壳见原文件）。
+// run 的包级实现（转发壳见原文件）。
+// 阶段拆分防超长函数（原 135 行单体）：早退分派 → 上下文准备 → 工作流执行
+// → 报告验证 → 回帖决策。#48 操作员终止检查点（①-⑤）位置与拆分前逐字对齐。
 func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Workflow,
 	budget *llm.Budget, start time.Time, taskCost *llm.CostTracker, knobs taskKnobs) error {
 
-	// #48 操作员终止检查点①：任何平台写/LLM 调用之前（CI 归因与 diff 预审也在
-	// 其后分派，取消后不再开始新的工作）。
-	if err := r.checkCancelled(ctx, task); err != nil {
+	// ① 检查点① + 任务类型早退分派（CI 归因/diff 预审不依赖 MR 语义）
+	if handled, err := runDispatchEarly(r, ctx, task, start); handled {
 		return err
 	}
-
-	// CI 失败归因（v3.71.0）：不依赖 MR 语义（push 的 commit 无 CR 可拉），
-	// 在 prepareContext 之前分派——输入是失败 job 日志而非 diff。
-	if task.Kind == domain.TaskKindCIAnalysis {
-		return r.runCIAnalysis(ctx, task, start)
+	// ② 检查点② + 上下文准备（平台拉取与 stale 终态写入之前再收一次口）
+	pr, rc, diff, stale, err := runPrepare(r, ctx, task, knobs)
+	if err != nil || stale {
+		return err // stale 终态已落地
 	}
-
-	// 本地 diff 预审（v3.123.0）：同 ci_analysis 不依赖 MR 语义，prepareContext
-	// 之前分派——输入是提交方送来的 diff 文本（artifacts），无平台拉取。
-	if task.Kind == domain.TaskKindDiffPreview {
-		return r.runDiffPreview(ctx, task, start)
-	}
-
-	// #48 检查点②：prepareContext 之前（平台拉取与 stale 终态写入之前）。
-	if err := r.checkCancelled(ctx, task); err != nil {
-		return err
-	}
-
-	pr, rc, diff, stale, err := r.prepareContext(ctx, task, knobs)
-	if err != nil {
-		return err
-	}
-	if stale {
-		return nil // stale 终态已落地
-	}
-
 	// 写作面分支（v3.71.0）：describe/changelog 不进 R 系列审查管线与插件派发，
 	// 单步 LLM 写作 → 平台写回，独立收口。
 	if task.Kind == domain.TaskKindDescribe || task.Kind == domain.TaskKindChangelog {
 		return r.runWriting(ctx, task, pr, diff, start)
 	}
+	// ③ 装配 + LLM 工作流执行（检查点③④：进入耗时段之前/平台写之前）
+	ptask, out, err := runWorkflow(r, ctx, task, wf, pr, rc, diff, budget, knobs)
+	if err != nil {
+		return err
+	}
+	// ④ 报告组装 + 回复过滤 + 修复验证环（检查点⑤：不可逆回帖之前）
+	rep, filterStats, err := runReportAndVerify(r, ctx, task, pr, ptask, out, taskCost, rc, knobs)
+	if err != nil {
+		return err
+	}
+	// ⑤ 回帖决策（dry-run/频次门控/实弹回帖）+ 终态公告
+	return runPostAndFinalize(r, ctx, task, pr, out, rep, diff, filterStats, start, knobs)
+}
 
+// runDispatchEarly 阶段①：操作员终止检查点①（任何平台写/LLM 调用之前——
+// CI 归因与 diff 预审也在其后分派）+ 非 MR 语义任务类型的早退。
+// handled=false 表示常规审查任务，继续走 prepareContext。
+func runDispatchEarly(r *Runner, ctx context.Context, task *storage.Task, start time.Time) (bool, error) {
+	if err := r.checkCancelled(ctx, task); err != nil {
+		return true, err
+	}
+	// CI 失败归因（v3.71.0）：输入是失败 job 日志而非 diff。
+	if task.Kind == domain.TaskKindCIAnalysis {
+		return true, r.runCIAnalysis(ctx, task, start)
+	}
+	// 本地 diff 预审（v3.123.0）：输入是提交方送来的 diff 文本（artifacts）。
+	if task.Kind == domain.TaskKindDiffPreview {
+		return true, r.runDiffPreview(ctx, task, start)
+	}
+	return false, nil
+}
+
+// runPrepare 阶段②：检查点②（prepareContext 之前——平台拉取与 stale 终态
+// 写入之前）+ 上下文准备。stale=true 表示增量审查无新变更、终态已落地。
+func runPrepare(r *Runner, ctx context.Context, task *storage.Task, knobs taskKnobs) (
+	pr *plugin.PRContext, rc *plugin.RepoConfig, diff *plugin.DiffContext, stale bool, err error) {
+	if err := r.checkCancelled(ctx, task); err != nil {
+		return nil, nil, nil, false, err
+	}
+	return r.prepareContext(ctx, task, knobs)
+}
+
+// runWorkflow 阶段③：插件任务装配 + 证据核验读取面注入 + 检查点③（进入
+// LLM 工作流之前——R 系列是耗时最长、token 消耗最大的段）+ 工作流执行 +
+// regret 记录 + 检查点④（修复验证环/回帖之前——两者都会产生平台写）。
+func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Workflow,
+	pr *plugin.PRContext, rc *plugin.RepoConfig, diff *plugin.DiffContext,
+	budget *llm.Budget, knobs taskKnobs) (*plugin.Task, *plugin.WorkflowOutput, error) {
 	ptask := r.buildPluginTask(ctx, task, pr, rc, diff, wf, knobs)
 	r.applyTaskReportTemplate(&ptask, task, rc, knobs)
 
@@ -161,12 +188,11 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 		defer func() { wf.SourceReader = nil }()
 	}
 
-	// #48 检查点③：进入 LLM 工作流之前（R 系列是耗时最长、token 消耗最大的段）。
 	if err := r.checkCancelled(ctx, task); err != nil {
-		return err
+		return nil, nil, err
 	}
-
 	var out *plugin.WorkflowOutput
+	var err error
 	switch task.Kind {
 	case domain.TaskKindRequirementCompliance:
 		out, err = wf.Run(ctx, ptask, budget)
@@ -174,23 +200,24 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 		out, err = wf.RunReviewOnly(ctx, ptask, budget)
 	}
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-
 	r.recordRegret(ctx, out, pr)
 
-	// #48 检查点④：修复验证环/回帖之前（两者都会产生平台写：沙箱推送与评论）。
-	// 取消后不再发评论；修复推送侧另有 cur.Status != running → skipped_stale 守卫
-	// 与闸内取消复查（#63 prepareFixPush）。
 	if err := r.checkCancelled(ctx, task); err != nil {
-		return err
+		return nil, nil, err
 	}
+	return &ptask, out, nil
+}
 
-	// 组装报告（规模统计/CI 状态/影响面段/行内上限，详见 helper 注释）。
-	rep := r.assembleReport(task, pr, ptask, out, taskCost, rc)
-	// 仓级回复控制（v8.4.0）：级别地板 + 数量上限只作用渲染/行内出口——
-	// out.Merged.Findings 全量仍供修复验证环/学习环/落库消费。统计随报告
-	// 尾注透出（v8.4.1：静默必须有可见计数，否则「过滤」等于「丢失」）。
+// runReportAndVerify 阶段④：组装报告（规模统计/CI 状态/影响面段/行内上限）
+// + 仓级回复过滤（级别地板+数量上限只作用渲染/行内出口，静默必须有可见计数）
+// + 修复验证环（沙箱应用+编译验证，失败静默降级不阻断主链路）+ 检查点⑤
+// （#63 回帖前复查——④与回帖之间隔着报告组装+修复验证环的分钟级窗口）。
+func runReportAndVerify(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
+	ptask *plugin.Task, out *plugin.WorkflowOutput, taskCost *llm.CostTracker,
+	rc *plugin.RepoConfig, knobs taskKnobs) (reportview.Report, replyFilterStats, error) {
+	rep := r.assembleReport(task, pr, *ptask, out, taskCost, rc)
 	var filterStats replyFilterStats
 	if knobs.findingsCap > 0 || knobs.severityFloor != "" {
 		rep.Findings, filterStats = filterFindingsForReply(rep.Findings, knobs.findingsCap, knobs.severityFloor)
@@ -205,55 +232,11 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 				"kept", len(rep.Findings), "cap", knobs.findingsCap, "floor", knobs.severityFloor)
 		}
 	}
-
-	// 修复验证环（v3.74.0）：配置了隔离包装命令且本次审查有工作副本可用时，
-	// 对带 suggested_fix 的意见做沙箱应用+编译验证，通过者渲染「✅ 沙箱验证
-	// 通过」。任何失败都静默降级为不标注——验证环绝不阻断审查主链路。
 	r.verifyFixes(ctx, task, pr, out)
-
-	// #63 回帖前复查：④与回帖之间隔着报告组装+修复验证环（可含沙箱构建与
-	// Git push，分钟级窗口）——不可逆评论发出前再收一次口。
 	if err := r.checkCancelled(ctx, task); err != nil {
-		return err
+		return rep, filterStats, err
 	}
-
-	// 评测模式（G6）：分析照跑、结果照存（findings/报告/指标全不受影响），
-	// 但**不回帖、不施加任何外部副作用**——这是「先看结论再决定要不要发」
-	// 的安全形态，也是 eval harness 的 dry-run 面。与 replyThrottled 同款
-	// 走 finalizeAndAnnounce + 空 Result，任务终态照常 done。
-	if task.DryRun {
-		r.Log.Info("argus.runner.dry_run_skip_post", "task", task.ID,
-			"reason", "评测模式：只分析不回帖，无外部副作用")
-		r.Audit.Log("task.dry_run", "task", task.ID, "repo", task.Owner+"/"+task.Repo)
-		r.recordReplyOutcome(ctx, task, "dry_run", filterStats)
-		return r.finalizeAndAnnounce(ctx, task, pr, out, &poster.Result{}, rep, diff, start)
-	}
-
-	// 仓级回复频次门控（v8.4.0）：窗口内跳过整轮回帖——任务照常 done、
-	// 报告已落库（tasks.report 可查），审计留痕；不视为失败。
-	if r.replyThrottled(ctx, task, knobs) {
-		plugin.ReportReplyThrottled(ctx, task.Platform, task.Owner+"/"+task.Repo)
-		r.Log.Info("argus.runner.reply_throttled", "task", task.ID,
-			"repo", task.Owner+"/"+task.Repo, "window_min", knobs.commentThrottleMin,
-			"reason", "同 PR 窗口内已回复过，本轮跳过回帖")
-		r.Audit.Log("reply.throttled", "task", task.ID, "repo",
-			task.Owner+"/"+task.Repo, "window_min", knobs.commentThrottleMin)
-		r.recordReplyOutcome(ctx, task, storage.ReplyStateThrottled, filterStats)
-		return r.finalizeAndAnnounce(ctx, task, pr, out, &poster.Result{}, rep, diff, start)
-	}
-
-	// 回帖（staleness 门控在 poster 内）。
-	res, err := r.Poster.Post(ctx, task, *pr, diff, out.Verdict, rep)
-	// 活检：回帖层是否被真正调用（成功/失败/stale 都算执行过）
-	plugin.ReportLayerExec(ctx, plugin.LayerPoster)
-	if err != nil {
-		// 回帖最终失败 → task=failed + {plugin=poster} 计数（§10.2）
-		plugin.ReportPluginFailure(ctx, "poster")
-		return fmt.Errorf("回帖失败: %w", err)
-	}
-	r.recordReplyOutcome(ctx, task, storage.ReplyStatePosted, filterStats)
-
-	return r.finalizeAndAnnounce(ctx, task, pr, out, res, rep, diff, start)
+	return rep, filterStats, nil
 }
 
 // handleRunFailure 的包级实现（转发壳见原文件）。

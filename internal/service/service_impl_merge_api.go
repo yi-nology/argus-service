@@ -87,12 +87,38 @@ func mergePreview(s *Service, ctx context.Context, req *argus.MergePreviewReques
 	return resp, http.StatusOK
 }
 
+// mergeConfirm 确认合并（T2 受控写核心）：请求校验 → 授权加载 → 绑定/终态
+// 幂等 → 资格门重跑 → 副作用闸执行 → 结果分档审计。阶段拆分防超长函数
+// （原 142 行单体），语义与拆分前逐字对齐（merge 测试钉住）。
+//
+// 阶段助手约定：返回 (resp, code) 中 code==0 表示「继续下一阶段」；
+// 终态/拒绝路径返回非零 code 或非 nil resp 即收口。
 func mergeConfirm(s *Service, ctx context.Context, req *argus.MergeConfirmRequest) (*argus.MergeConfirmResponse, int) {
 	opID := strings.TrimSpace(req.GetOpID())
 	expected := strings.TrimSpace(req.GetExpectedRemoteHead())
 	if opID == "" || expected == "" {
 		return nil, http.StatusBadRequest
 	}
+	// ① 授权 + 加载（仓库维度从 op 记录解析，不信请求侧坐标）
+	op, code := confirmAuthorize(s, ctx, opID)
+	if code != 0 {
+		return nil, code
+	}
+	// ② 绑定核对 + 终态幂等回放
+	if resp, ok := confirmBindingTerminal(op, opID, expected); ok {
+		return resp, http.StatusOK
+	}
+	// ③ 重跑资格门（confirm 时刻的 TOCTOU 防线）
+	if resp, code := confirmGate(s, ctx, op, opID); resp != nil || code != 0 {
+		return resp, code
+	}
+	// ④ 副作用闸执行 + 结果分档 + 审计
+	return confirmApply(s, ctx, op, opID)
+}
+
+// confirmAuthorize 阶段①：admin 档 + 按 opID 加载 + 仓库维度授权。
+// 失败返回 (nil, http 状态码)；成功 (op, 0)。
+func confirmAuthorize(s *Service, ctx context.Context, opID string) (*storage.MergeOp, int) {
 	if !mergeAdmin(ctx) {
 		mergeDeny(s, ctx, "confirm", opID)
 		return nil, http.StatusForbidden
@@ -109,28 +135,39 @@ func mergeConfirm(s *Service, ctx context.Context, req *argus.MergeConfirmReques
 		mergeDeny(s, ctx, "confirm.repo", op.Platform+":"+op.Owner+"/"+op.Repo)
 		return nil, http.StatusForbidden
 	}
+	return op, 0
+}
+
+// confirmBindingTerminal 阶段②：expected 必须等于 preview 绑定；终态幂等
+// 回放（merged 直接回放，其余终态拒绝）。返回 ok=true 表示已收口。
+func confirmBindingTerminal(op *storage.MergeOp, opID, expected string) (*argus.MergeConfirmResponse, bool) {
 	// 绑定：请求 expected 必须等于 preview 绑定。
 	if !strings.EqualFold(op.ExpectedRemoteHead, expected) {
 		return &argus.MergeConfirmResponse{
 			OpID: opID, Status: storage.MergeOpRejected,
 			Message: strPtr("expected_remote_head 与候选绑定不一致"),
-		}, http.StatusOK
+		}, true
 	}
 	// 终态幂等：已 merged 直接回放；其余终态拒绝。
 	switch op.Status {
 	case storage.MergeOpMerged:
-		return &argus.MergeConfirmResponse{OpID: opID, Status: storage.MergeOpMerged, Message: strPtr("already merged")}, http.StatusOK
+		return &argus.MergeConfirmResponse{OpID: opID, Status: storage.MergeOpMerged, Message: strPtr("already merged")}, true
 	case storage.MergeOpFailed, storage.MergeOpExpired, storage.MergeOpRejected:
 		return &argus.MergeConfirmResponse{
 			OpID: opID, Status: storage.MergeOpRejected, Message: strPtr("候选已终态: " + op.Status),
-		}, http.StatusOK
+		}, true
 	case storage.MergeOpUncertain:
 		return &argus.MergeConfirmResponse{
 			OpID: opID, Status: storage.MergeOpUncertain, Message: strPtr("结果未知，请先 reconcile"),
-		}, http.StatusOK
+		}, true
 	}
+	return nil, false
+}
 
-	// 重跑资格门 + 绑定远端当前 head（confirm 时刻的 TOCTOU 防线）。
+// confirmGate 阶段③：重跑资格门 + 绑定远端当前 head。
+// (resp, 200) = 门未过（候选标 rejected）；(nil, 502) = 门求值失败；
+// (nil, 0) = 通过，继续。
+func confirmGate(s *Service, ctx context.Context, op *storage.MergeOp, opID string) (*argus.MergeConfirmResponse, int) {
 	g, gerr := evaluateMergeGate(s, ctx, op.Platform, op.Owner, op.Repo, op.Number, op.ExpectedRemoteHead)
 	if gerr != nil {
 		s.log().Error("argus.merge.confirm_gate_failed", "error", gerr.Error())
@@ -145,9 +182,13 @@ func mergeConfirm(s *Service, ctx context.Context, req *argus.MergeConfirmReques
 			Message: strPtr("资格门未通过: " + g.firstFailCode()),
 		}, http.StatusOK
 	}
+	return nil, 0
+}
 
-	// 副作用闸：Prepare = 再读远端核对 head；Apply = MergeCR。
-	// RetrySafetyUnsafe：合并不可安全重试，未知态必须先对账。
+// confirmApply 阶段④：副作用闸（Prepare=再读远端核对 head；Apply=MergeCR，
+// RetrySafetyUnsafe——合并不可安全重试，未知态必须先对账）+ 结果分档 +
+// 审计（合并是最高危写，必留痕）。
+func confirmApply(s *Service, ctx context.Context, op *storage.MergeOp, opID string) (*argus.MergeConfirmResponse, int) {
 	effKey := storage.MergeOpEffectKey(opID)
 	resource := effect.EncodeMergeResource(tenant.FromContext(ctx), op.Platform, op.Owner, op.Repo, op.Number)
 	act := effect.Action{

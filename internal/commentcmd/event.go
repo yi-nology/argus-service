@@ -192,7 +192,7 @@ func NormalizeCommentEvent(ev *model.NormalizedEvent) {
 	if ev.CR == nil {
 		var probe struct {
 			Issue struct {
-				Number      int              `json:"number"`
+				Number      int             `json:"number"`
 				PullRequest json.RawMessage `json:"pull_request"`
 			} `json:"issue"`
 		}
