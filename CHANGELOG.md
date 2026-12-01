@@ -3,6 +3,98 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.3.0] — 2026-12-01
+
+### feat(platforms): 平台仓库发现面——平台账户凭据拉平台侧仓库 + tenant_repos 登记（「先选仓库」下拉随使用增长）
+
+- GET /console/platform-repos?platform=X：SDK ListRepos 分页拉全（帽 200）+
+- 投影白名单（坐标/描述/默认分支/私有/归档）+ owner/repo 排序 + token 仓库
+- 约束行过滤；admin canManage 同门（/platforms 管理面同族）
+- POST /console/platform-repos:register：批量登记 tenant_repos 路由表
+- （登记即独占——同坐标换租户=覆盖），租户归属=请求租户
+- 手挂路由 + openapi custom 段收录（platforms 面同判据）；3 测试组
+- （授权/词表门 + fake provider 全链：去重/停页/投影/排序 + 登记写面）
+
+### chore(deploy): 43 清单镜像对齐 v9.2.0 在役实态（后端双副本+迁移 Job 先行）
+
+
+### release: v9.2.0——前后端版本号统一（三仓同号发版约定）
+
+
+### release: v8.12.0——升级追平 + 深度优化批（oekit 11 模块 + 巨石拆分 + spec 补缺）
+
+
+### opt: 深度优化批——renderCustomPaths 拆分 + 死导出清偿 + spec 补缺
+
+- renderCustomPaths 299 行巨石按 kind 拆 10 渲染函数（custom_ops.go 306 行，
+- 产物逐字节等价；顺修 /platforms/{key} 三路由漏路径参数的 spec 缺口，
+- keyParamItem 泛化带语义描述）
+- PlatformsAuthzMatrix/platformsAuthz 死导出清偿（deadcode -test 归 1，
+- LearningsAuthzMatrix 先例）
+- tech-debt 台账回写（含两条「评估后不做」新裁定：console options 微秒级
+- 查询不缓存 / 前端产物面已健康）
+
+### chore(deps): oekit 全家桶追平最新 + 收收编批
+
+- oekit 11 模块升级：pkg=main@HEAD（v0.65.1-0.20261130，保 #623 Executor 缝
+- 与 tools 伪版本配对）+ authx/bootstrap/concurrency/core/data/gormx/hertz/
+- logx/middleware/tracing 全部 @latest，零代码适配
+- fence_norm 退役：pkg jsonrepair 原生覆盖全部形态（#293 inline 开栏+弃权
+- 规则+三级宽容链），退役探针 10/10 过，6 消费点直连，围栏语义回归上游单源
+- deadcode 清偿 10 项（11→1）：Publisher 接口链/VerifySignature/chaos
+- InjectorFunc+Noop/osbsandbox 两投机选项/StatusOfEvidencePhase/
+- WebhookPayloadGate/LearningsAuthzMatrix/scopeAuthorizer 平行壳；余 1 为
+- GORM 反射钩子假阳性保留
+- 评估不做留档：config strict/auditchain/两级缓存/RetryableWithHeaders/
+- HMACSigner 发侧（tech-debt.md v8.11.0 节）
+- 四门禁全绿（lint/-race 全量/arch/golden）
+
+### fix(tests): 补 argusctx 热更新构造路径测试 + staticcheck S1016 转换
+
+- UpsertProvider/RemoveProvider/RegisterProvider/GitHubAppToken 续期失败
+- 五路构造测试——coverage ratchet 恢复 85.2%（基线 0.850）
+- platformsBody.toInput 改同构类型转换（S1016）
+
+### release: v8.11.0——平台账户管理面（/platforms CRUD + 连接测试 + 热生效）
+
+- 参考 git-ferry 平台管理：git 平台账户进管理面，凭据 write-only，写后热生效；
+- 零平台冷启动合法；cfg.Platforms 并发安全迁移。配套 argus-frontend v9.1.0。
+
+### feat(platforms): 平台账户管理面——/platforms CRUD + 连接测试 + 热生效
+
+- 参考 git-ferry 平台管理语义：git 托管平台的实例地址与凭据可在管理面配置
+- （替代纯 env 装载的运维盲区），凭据 write-only（读接口只回 has_* 布尔）。
+- 存储：platform_accounts 表（租户归属 + 先查后写 upsert；凭据留空=保持原值）
+- API：GET/POST/PUT/DELETE /platforms + POST /platforms/:key/test（admin
+- canManage；TestConnection 能力面实测，错误体 logredact 脱敏）
+- 热生效：写后 cfg.SetPlatform + SDKCtx.UpsertProvider（免重启；webhook/
+- API/poller/clone 下一请求即走新凭证）；启动期 LoadPlatformAccounts 先于
+- SDK 装配并入
+- 零平台冷启动合法（Validate 硬错误降级 WarnOnly platforms_empty）——
+- 管理面可热添加账户
+- cfg.Platforms 运行时读点全量迁移到 RWMutex 访问器（拷贝替换，race 静默）
+- is_default 前置 deployed_platforms（新建审查表单缺省即取它）
+- openapi 收录（custom 段 + PlatformAccountView/Input/TestData schema）
+- 测试：存储 CRUD/凭据保持、服务面 admin 门/零投影/词表校验、config 访问器
+- 并发（-race）
+
+### release: v8.10.3——token 计量口径断裂修复批（审计壳预算穿透 + 评论链留痕）
+
+- 10.10.20 在役深度实测发现：报告尾/task_done/统计面 tokens 恒 0（egressAuditGen
+- 未实现 WithBudget 致预算绑定静默失败），usage_events 实销另账 12 万+ tokens——
+- 两套口径脱节。穿透修复 + 编译期回归锚点；admitComment 解析失败补 Info 留痕。
+
+### fix(budget): 出站审计壳穿透 BudgetInjector——报告尾 tokens 恒 0 修复
+
+- egressAuditGen 未实现 WithBudget，buildWorkflow 的 llm.BudgetInjector
+- 断言静默失败，预算从未绑入生成链：报告尾/task_done/统计面 tokens 全部
+- 恒 0（v8.10.2 实测四任务全 0，usage_events 另账却有实销计量）。
+- egressAuditGen 补 WithBudget/BoundBudget 穿透（壳不吞绑定，返回仍为壳）
+- 编译期断言作回归锚点（接口漂移在编译期拦截）
+- 补三例单测（穿透/无注入器/nil inner）
+- admitComment 解析失败补 Info 留痕（同 self_skipped 教训：静默丢弃
+- 曾让 webhook 载荷缺 issue.pull_request 的整类排查无从下手）
+
 ## [v9.2.0] — 2026-12-01
 
 ## [v8.12.0] — 2026-12-01
