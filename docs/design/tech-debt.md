@@ -397,3 +397,24 @@ done | sort -rn | head
   全绿；deadcode -test 仅余 GORM 钩子假阳性。
 
 门禁：`make lint && make test && make arch && make eval`（golden 69）。
+
+## v8.12.0 深度优化批（2026-12-01，随升级追平批同版）
+
+- **deadcode 清偿（新增违规自查）**：`PlatformsAuthzMatrix` + `platformsAuthz`
+  整块删除——「e2e 门禁/文档对账用」零消费导出（LearningsAuthzMatrix 清偿先例
+  重演；授权判定统一方法内 canManage）。`deadcode -test` 复归 1（GORM 钩子假阳性）。
+- **renderCustomPaths 巨石拆分**（299 行 >100 新债，platforms case 加剧）：按 kind
+  提 10 个 `renderCustomOp*`（v8.12.0 自定义 case 面分发），custom.go 157 行 +
+  新 `custom_ops.go` 306 行（函数级拆分后文件过 400 闸，同缝再剥文件）；产物
+  逐字节等价验证通过（diff 仅 24 行 = 顺带补的 spec 增量）。**顺修 spec 缺口**：
+  `/platforms/{key}` 三路由此前漏路径参数文档——`keyParamItem` 泛化带描述
+  （learnings=pattern_key / platforms=平台键），`platformsKeyParams` 按路径判据分支。
+- **评估后不做（新增裁定，勿重探）**：①`deployedPlatforms` 每请求
+  `ListPlatformAccounts`——7 行 SQLite 表按页面装载频率查询为微秒级，缓存/写失效
+  的状态复杂度 > 收益；②前端产物面（116 lazy chunk / 8.2M dist，mermaid+highlight
+  独立懒加载 1.5M chunk，无首屏肥块）——已健康。
+- **部署健壮性固化**（交付仓 DEPLOY.md）：SQLite 数据卷节点亲和纪律——hostPath
+  重排换节点=换空库（10.10.10.20 实测踩坑）；PVC+nodeSelector 钉节点为正形，
+  轻量 hostPath 必须显式 nodeSelector。04-deployment.yaml（PVC 形态）本就正形。
+- 门禁：vet / make test（82 包）/ make arch / make eval（golden 69）/ openapi 漂移
+  / openapi-gen 单测全绿。

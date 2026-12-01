@@ -1671,6 +1671,13 @@ paths:
       summary: "service.RegisterPlatformsRoutes"
       operationId: "put__platforms_key"
       description: "更新平台账户（admin canManage；凭据留空=保持原值）；写后即热生效"
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            description: "平台键（SupportedPlatforms 词表：gitea/github/gitlab…）"
       requestBody:
         required: true
         content:
@@ -1699,6 +1706,13 @@ paths:
       summary: "service.RegisterPlatformsRoutes"
       operationId: "delete__platforms_key"
       description: "删除平台账户（admin canManage）；env 同名平台下次重启恢复"
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            description: "平台键（SupportedPlatforms 词表：gitea/github/gitlab…）"
       responses:
         '200':
           description: "成功（信封 data.deleted）"
@@ -1722,6 +1736,13 @@ paths:
       summary: "service.RegisterPlatformsRoutes"
       operationId: "post__platforms_key_test"
       description: "连接测试（admin canManage）：实测连通性 + 能力面（列仓/读写评审/webhook）"
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            description: "平台键（SupportedPlatforms 词表：gitea/github/gitlab…）"
       responses:
         '200':
           description: "测试结果（信封 data=PlatformAccountTestData）"

@@ -18,19 +18,9 @@ import (
 	mw "github.com/oekit/middleware"
 )
 
-// platformsAuthz 平台账户授权门矩阵（learningsAuthz 同形态，独立清单）。
-// 全部 canManage（会话 admin 或部署超管）——平台凭证=实例主权，maintainer
-// 不可及；测试连接同样是写面（会触发外呼）。
-var platformsAuthz = []RouteAuthzRow{
-	{"GET", "/platforms", AuthzGateExempt, "平台账户清单（admin canManage 判定在方法内；掩码视图）"},
-	{"POST", "/platforms", AuthzGateExempt, "新建平台账户（admin canManage；凭据 write-only）"},
-	{"PUT", "/platforms/:key", AuthzGateExempt, "更新平台账户（admin canManage；凭据留空=保持原值）"},
-	{"DELETE", "/platforms/:key", AuthzGateExempt, "删除平台账户（admin canManage）"},
-	{"POST", "/platforms/:key/test", AuthzGateExempt, "连接测试（admin canManage；外呼实测能力面）"},
-}
-
-// PlatformsAuthzMatrix 只读导出（e2e 门禁/文档对账用）。
-func PlatformsAuthzMatrix() []RouteAuthzRow { return platformsAuthz }
+// platformsAuthz 已退役（v8.12.0 死导出清偿）：授权判定统一在方法内 canManage
+// （与 /auth/invites 同门），清单本身零消费——同 LearningsAuthzMatrix 清偿先例。
+// 路由授权语义：五路由全挂 BearerMiddleware + admin 档（canManage）二次判定。
 
 // RegisterPlatformsRoutes 平台账户管理面路由注册。
 //
