@@ -62,6 +62,12 @@ type Engine struct {
 	// react 挂 Emitter 流式旁路（chat.OnDelta → content_delta）并把 reasoning/text
 	// 增量交给宿主（SSE 观测面）；nil = 旧整段语义（模型走 Generate，回滚开关）。
 	DeltaSink func(ctx context.Context, platform, owner, repo, number string, d plugin.AgentDelta)
+
+	// ToolEvents 控制台问答的工具取证事件出口（v9.5.0，请求级；nil = 静默）。
+	// react() 的 toolTrace 在既有 ReportToolCall 之外补一次回调，流式面据此渲染
+	// 取证过程。与 DeltaSink 同型——由 service 层浅拷贝 Engine 请求级挂接
+	//（Engine 字段装配后只读，单请求拷贝安全）。
+	ToolEvents func(name string, dur time.Duration, err error)
 }
 
 // Engine struct 字段补注（v3.39.0）：MemoryIndexFor 本仓评审记忆索引装载器

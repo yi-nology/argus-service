@@ -84,9 +84,9 @@
 
 ```
 {type:"delta", phase:"reasoning"|"text", iteration, seq, final, text}
-{type:"tool",  name, duration_ms, error}          // 取证过程（全员可见）
-{type:"done",  answer}                             // 终稿全文（含回退路径整段）
-{type:"error", message}                            // 流中失败
+{type:"tool",  tool, duration_ms, error}          // 取证过程（全员可见）
+{type:"final", answer}                            // 终稿全文（含回退路径整段）
+{type:"error", message}                           // 流中失败
 ```
 
 - reasoning 帧沿用 /events 的既有授权策略（`AuthorizeDeltaPhase`，缺省 admin 档）；

@@ -140,6 +140,9 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	// —— 审查问答（read 档；仓库维度方法内收口）——
 	{"POST", "/ask", AuthzGateRepo, "审查问答（方法内 Authorize）"},
 	{"GET", "/ask/review", AuthzGateRepo, "最新结论（方法内 Authorize）"},
+	{"POST", "/ask/stream", AuthzGateRepo, "控制台流式问答（v9.5.0；方法内 Authorize）"},
+	{"GET", "/ask/history", AuthzGateRepo, "控制台会话历史（v9.5.0；方法内 Authorize）"},
+	{"POST", "/ask/session/clear", AuthzGateRepo, "控制台清空会话（v9.5.0；方法内 Authorize）"},
 	// —— T5 多用户：登录/接受邀请公开（不挂 authMw）；其余会话面 ——
 	{"POST", "/auth/login", AuthzGateExempt, "公开登录"},
 	{"POST", "/auth/accept-invite", AuthzGateExempt, "公开接受邀请"},

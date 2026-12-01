@@ -71,6 +71,9 @@ func (e *Engine) react(ctx context.Context, platform, owner, repo, number, quest
 	// 未知态处置单源在 loopadapt.RunReAct（三条 ReAct 线共用）。
 	toolTrace := func(name string, _ int, d time.Duration, err error) {
 		plugin.ReportToolCall(ctx, "qa", name, d, err)
+		if e.ToolEvents != nil {
+			e.ToolEvents(name, d, err) // v9.5.0 控制台取证事件（nil = 静默）
+		}
 	}
 	// trace 八问（S2）：collector 同步喂入（FanoutEmitter），不改变流式开关语义。
 	collector := trace.NewCollector()

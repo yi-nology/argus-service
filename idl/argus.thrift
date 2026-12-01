@@ -230,6 +230,21 @@ service AskService {
         (api.get="/ask/review")
 }
 
+// —— 控制台问答工作台（v9.5.0；read 档）——
+// 独立 service 块：hz update 对既有 service 新方法不补路由（AskService 注释
+// 同款实锤），新块全量生成（ConsoleOptionsService/AgentControlService 先例）。
+service ConsoleAskService {
+    // 流式问答（SSE 响应；帧协议见 docs/design/console-ask-workbench-design.md）。
+    ask.ConsoleAskStreamResponse ConsoleAskStream(1: ask.ConsoleAskStreamRequest request)
+        (api.post="/ask/stream")
+    // 会话历史回灌（turns + summary；24h TTL 新话题语义同评论面）。
+    ask.ConsoleAskHistoryResponse ConsoleAskHistory(1: ask.ConsoleAskHistoryRequest request)
+        (api.get="/ask/history")
+    // 清空当前用户该 PR 的会话（真删 qa_sessions 行）。
+    ask.ConsoleAskClearResponse ConsoleAskSessionClear(1: ask.ConsoleAskClearRequest request)
+        (api.post="/ask/session/clear")
+}
+
 // —— 控制台选项聚合面（v8.7.0）：前端下拉单源数据面 ——
 // 独立 service 块：hz update 对既有 service 新方法不补路由（argus.thrift 注释
 // 实锤），新 service 块全量生成（ShareService/RepoSettingsService 先例）。

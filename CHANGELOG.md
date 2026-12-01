@@ -3,6 +3,16 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.4.2] — 2026-12-01
+
+### fix(reposettings): IsZero 补 ReportMode——漏判使「只配报告模式」被 400 空覆盖拒载（43 部署实测抓获）
+
+- 旋钮有值判定是新增字段的必改点：v9.4.0 部署后 PUT report_mode=both 实弹
+- 报「空覆盖无意义」，回读 None。钉 TestIsZeroCoversReportMode 防回归。
+
+### docs(design): 控制台审查问答工作台（/assistant 重构）设计 spec——三栏工作台+SSE 流式+用户×PR 会话隔离
+
+
 ## [v9.4.1] — 2026-12-01
 
 ### style(dispatch): gofmt dispatcher_selector

@@ -372,3 +372,20 @@ func _setagentenabledMw() []app.HandlerFunc {
 	// service 方法级二次判定）
 	return authMw()
 }
+
+func _consoleaskhistoryMw() []app.HandlerFunc {
+	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
+}
+
+func _consoleaskstreamMw() []app.HandlerFunc {
+	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
+}
+
+func _sessionMw() []app.HandlerFunc {
+	// /ask/session 组中间层：🔒 挂在叶子
+	return nil
+}
+
+func _consoleasksessionclearMw() []app.HandlerFunc {
+	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
+}
