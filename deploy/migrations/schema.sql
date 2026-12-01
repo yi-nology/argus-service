@@ -538,3 +538,15 @@ CREATE TABLE IF NOT EXISTS `platform_accounts` (
     `updated_at`        DATETIME(3)   DEFAULT NULL,
     PRIMARY KEY (`tenant_id`, `key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- plugin_overrides — /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `plugin_overrides` (
+    `plugin_name` VARCHAR(128) NOT NULL,
+    `enabled`     TINYINT(1)   NOT NULL,
+    `note`        VARCHAR(255) DEFAULT NULL,
+    `updated_by`  VARCHAR(128) DEFAULT NULL,
+    `updated_at`  DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`plugin_name`)
+);
