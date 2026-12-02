@@ -27,7 +27,9 @@ var purgeTargets = []string{
 	"budget_reservations", "event_outbox", "comment_deliveries",
 	"fp_case_buckets", "side_effect_release_audits",
 	"side_effects", "side_effect_fences",
-	"platform_accounts",
+	// v9.7.0 平台账户改实例级：platform_accounts 不随租户退订删除（canonical
+	// 行 default + 历史行保留回滚）；租户平台开关随租户清理。
+	"tenant_platform_overrides",
 }
 
 // purgeTenant 的包级实现（转发壳见原文件）。

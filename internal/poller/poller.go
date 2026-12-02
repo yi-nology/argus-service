@@ -21,6 +21,7 @@ import (
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // Target 一个被 watch 的仓库。
@@ -45,6 +46,9 @@ type Poller struct {
 	// nil = 单实例语义恒为 leader）。非 leader 的 tick 直接跳过——轮询任务源
 	// 本身幂等（同 SHA 双查），双跑无害只浪费，收敛为单份省 API 配额。
 	IsLeader func() bool
+	// Allowed 租户平台准入判定（v9.7.0；nil = 不拦，兼容旧测试/嵌入形态）。
+	// 每仓按 tenant_repos 反查租户后调用；false 的仓整轮跳过（含 API 调用）。
+	Allowed func(ctx context.Context, platform string) bool
 
 	// missStreak 已删仓库三振跳过（生产实锤：ARGUS_POLL_REPOS 残留已删仓
 	// 每轮 ListCRs 404 → 永久 WARN，48h 64 条且每轮白烧 API）。仅对
@@ -117,10 +121,19 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			return
 		default:
 		}
+		// v9.7.0：按 tenant_repos 反查归属租户（无映射 = default），后续 API/
+		// 建任务一律带租户 ctx——既修 poller 任务租户归属，也让准入按租户判定。
+		tid, _ := p.Store.ResolveTenantRepo(ctx, t.Platform, t.Owner, t.Repo)
+		ctxT := tenant.NewContext(ctx, tid)
+		if p.Allowed != nil && !p.Allowed(ctxT, t.Platform) {
+			p.Log.Info("argus.poller.platform_disabled_for_tenant",
+				"platform", t.Platform, "tenant", tid, "repo", t.Owner+"/"+t.Repo)
+			continue
+		}
 		var prs []*model.ChangeRequest
 		pagingTruncated := false
 		for page := 1; page <= 3; page++ { // 上限 3 页 × 30：超大盘仓库另议
-			pagePrs, _, err := p.SDK.ListCRs(ctx, t.Platform, provider.ListCROptions{
+			pagePrs, _, err := p.SDK.ListCRs(ctxT, t.Platform, provider.ListCROptions{
 				Owner: t.Owner, Repo: t.Repo, State: model.CRStateOpened,
 				Page: page, PerPage: 30,
 			})
@@ -196,7 +209,7 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			task := storage.NewTask(domain.TaskKindRequirementCompliance, t.Platform, t.Owner, t.Repo, cr.Number)
 			task.HeadSHA = cr.HeadSHA
 			// 轮询来源无事件类型（零值即通过触发器 Events 条件）。
-			dupReason, _, err := p.Store.CreateTaskForWebhook(ctx, task)
+			dupReason, _, err := p.Store.CreateTaskForWebhook(ctxT, task)
 			if err != nil {
 				obs.IncrPollerFailure(ctx, "task_create_failed")
 				p.Log.Warn("argus.poller.task_create_failed", "error", err.Error())

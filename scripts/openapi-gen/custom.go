@@ -35,6 +35,11 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 		{"post", "/platforms/{key}/test", "service.RegisterPlatformsRoutes", "连接测试（admin canManage）：实测连通性 + 能力面（列仓/读写评审/webhook）", false, "platforms-test"},
 		{"get", "/console/platform-repos", "service.RegisterPlatformsRoutes", "平台仓库发现（admin canManage）：平台账户凭据拉平台侧可访问仓库（≤200，投影白名单+排序）；token 仓库约束行过滤", false, "platform-repos-list"},
 		{"post", "/console/platform-repos:register", "service.RegisterPlatformsRoutes", "批量登记 tenant_repos 路由表（admin canManage；登记即独占：同坐标换租户=覆盖）——「先选仓库」下拉随使用增长", false, "platform-repos-register"},
+		// v9.7.0 租户平台准入矩阵（/settings/tenants）。
+		{"get", "/console/tenants", "service.RegisterPlatformsRoutes", "租户清单（admin canManage）：矩阵行来源（DISTINCT tenant_id 聚合 + profile 标记）", false, "tenants-list"},
+		{"get", "/console/tenant-platforms", "service.RegisterPlatformsRoutes", "租户平台准入矩阵（admin canManage）：平台 × 租户有效开关 + 基线快照", false, "tenant-platforms-matrix"},
+		{"put", "/console/tenant-platforms/{tenant}/{platform}", "service.RegisterPlatformsRoutes", "写租户平台显式开关（admin canManage；body {enabled: bool}）", false, "tenant-platform-set"},
+		{"delete", "/console/tenant-platforms/{tenant}/{platform}", "service.RegisterPlatformsRoutes", "删除租户平台显式开关，恢复基线/profile 默认（admin canManage）", false, "tenant-platform-reset"},
 	}
 	for _, op := range ops {
 		if !emitted[op.path] {
@@ -76,6 +81,14 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 			renderCustomOpPlatformReposList(e, op)
 		case "platform-repos-register":
 			renderCustomOpPlatformReposRegister(e, op)
+		case "tenants-list":
+			renderCustomOpTenantsList(e, op)
+		case "tenant-platforms-matrix":
+			renderCustomOpTenantPlatformMatrix(e, op)
+		case "tenant-platform-set":
+			renderCustomOpTenantPlatformSet(e, op)
+		case "tenant-platform-reset":
+			renderCustomOpTenantPlatformReset(e, op)
 		}
 		e.pop()
 		if !customFollows(ops, op) {

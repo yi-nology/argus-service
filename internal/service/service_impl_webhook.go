@@ -204,6 +204,18 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		}
 		ctxOut = tenant.NewContext(ctx, s.webhookTenantOf(ctx, platform, ev.Repo.Owner, ev.Repo.Name))
 	}
+	// v9.7.0 租户平台准入：入站坐标归属租户未启用该平台 → skipped（不建任务、
+	// 不去重预查；直连 API 的同一判定在 createTaskDirect）。
+	if !s.PlatformAllowedForTenant(ctxOut, platform) {
+		obs.IncrWebhookRejected(ctx, "platform_disabled_for_tenant")
+		s.log().Warn("argus.webhook.platform_disabled_for_tenant", "platform", platform,
+			"tenant", tenant.FromContext(ctxOut), "repo", repoKey)
+		return ctxOut, nil, delivery, &argus.WebhookResponse{
+			Status:  whSkipped,
+			Reason:  strPtr("平台未对该租户启用（租户平台准入）"),
+			EventId: strPtr(delivery),
+		}, http.StatusOK, false
+	}
 	if repoKey != "" && !s.webhookRateOK(repoKey) {
 		obs.IncrWebhookRejected(ctx, "rate_limited")
 		s.log().Warn("argus.webhook.rate_limited", "repo", repoKey,

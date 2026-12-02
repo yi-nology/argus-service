@@ -76,3 +76,60 @@ func (c *Config) PlatformSnapshot() map[string]PlatformConfig {
 	}
 	return out
 }
+
+// snapshotEnvPlatforms 固化 env 装配快照（Load 末尾单线程调用；之后只读）。
+func snapshotEnvPlatforms(c *Config) {
+	env := make(map[string]PlatformConfig, len(c.Platforms))
+	for k, v := range c.Platforms {
+		env[k] = v
+	}
+	c.platformEnv = env
+}
+
+// EnvPlatform 启动期 env 装配值（覆盖继承基线与删除回退面；不可变）。
+func EnvPlatform(c *Config, name string) (PlatformConfig, bool) {
+	pc, ok := c.platformEnv[name]
+	return pc, ok
+}
+
+// MergePlatformConfig 平台账户覆盖 → 有效配置（v9.7.0 字段级继承）。
+//
+// 规则（与 docs/design/platform-accounts-multitenant-design.md §3 对齐）：
+//   - 字符串字段（BaseURL/Token/WriteToken/Secret/TokenStyle）非空才覆盖；
+//     空 = 继承 env——修「整行替换把 env URL/凭据丢掉」。
+//   - SkipTLS 由调用方显式表态（账户行存在即用账户值；新建 UI 预填 env 有效值）。
+//   - ConditionalRequests/WebhookEvents/GitHubApp 三件套恒继承 env——平台账户
+//     页不表达这些字段，覆盖不得把它们清零。
+func MergePlatformConfig(base, override PlatformConfig, overrideSkipTLS bool) PlatformConfig {
+	merged := base
+	if override.BaseURL != "" {
+		merged.BaseURL = override.BaseURL
+	}
+	if override.Token != "" {
+		merged.Token = override.Token
+	}
+	if override.WriteToken != "" {
+		merged.WriteToken = override.WriteToken
+	}
+	if override.Secret != "" {
+		merged.Secret = override.Secret
+	}
+	if override.TokenStyle != "" {
+		merged.TokenStyle = override.TokenStyle
+	}
+	if overrideSkipTLS {
+		merged.SkipTLS = override.SkipTLS
+	}
+	return merged
+}
+
+// RestoreEnvPlatform 删除账户覆盖后的回退：env 有配置则恢复，否则摘除。
+// 返回恢复后的配置与是否存在（false = 调用方需确保平台已摘除）。
+func RestoreEnvPlatform(c *Config, name string) (PlatformConfig, bool) {
+	if pc, ok := EnvPlatform(c, name); ok {
+		c.SetPlatform(name, pc)
+		return pc, true
+	}
+	c.DeletePlatform(name)
+	return PlatformConfig{}, false
+}

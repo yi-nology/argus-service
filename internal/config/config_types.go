@@ -30,12 +30,12 @@ type Config struct {
 	WorkRoot     string
 	KnowledgeDir string // RAG 知识库目录（markdown）；目录不存在时知识检索禁用
 	Platforms    map[string]PlatformConfig
+	platformEnv  map[string]PlatformConfig // env 装配快照（v9.7.0：覆盖继承 + 删除回退）
 	LLM          LLMConfig
 	// TenantProfiles 每租户覆盖表（#95/#96/#97/#101/#90，ARGUS_TENANT_PROFILES
 	// JSON 文件装载）。resolver ProfileFor 单点消费；空 = 全租户回落全局默认。
 	TenantProfiles map[string]TenantProfile
 	Version        string
-
 	// 轮询兜底任务源（v3.0.1 改造）：平台入站 webhook 不可达时的替代来源。
 	PollInterval time.Duration // 0 = 关闭
 	PollRepos    string        // "platform:owner/repo" 逗号分隔

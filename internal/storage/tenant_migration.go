@@ -35,7 +35,9 @@ var tenantBackfillTables = []string{
 	"budget_reservations", "event_outbox", "comment_deliveries",
 	"fp_case_buckets", "side_effect_release_audits",
 	"side_effects", "side_effect_fences",
-	"platform_accounts",
+	// v9.7.0 平台账户改实例级：platform_accounts 移出回填/清理面（canonical 行
+	// 恒 default，历史其它租户行保留供回滚）；租户平台开关纳入。
+	"tenant_platform_overrides",
 }
 
 // migrateTenantScope tenant_scope_v1 迁移主函数（登记见 oneTimeMigrations）。

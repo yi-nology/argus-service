@@ -164,6 +164,9 @@ func runApp(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) error 
 	// 平台账户装载（v8.11.0 管理面）：platform_accounts 行覆盖 env 同名平台，
 	// 必须在 Assemble（NewSDKCtx 一次性构造客户端）之前生效。
 	bootstrap.LoadPlatformAccounts(store, cfg, log)
+	// v9.7.0 租户平台准入基线：首次启动捕获"已装配平台"快照（幂等）——
+	// 已装配默认开、之后新增平台默认关。必须在 LoadPlatformAccounts 之后。
+	bootstrap.EnsurePlatformBaseline(store, cfg, log)
 	// 在飞唯一防线已随 storage.Open 的迁移租约建立（v6.8.0 P1-03：三方言，DDL
 	// 在租约内串行；告警走 gorm logger）——main 侧不再重复执行。
 	// ---- 子系统装配（模型栈/知识库/插件/工具/编排，internal/bootstrap）----

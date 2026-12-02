@@ -138,5 +138,8 @@ func startPoller(ctx context.Context, sys *System, store *storage.Store, cfg *co
 	pl := &poller.Poller{SDK: sys.SDK, Store: store, Targets: targets,
 		Interval: cfg.PollInterval, SkipDraft: cfg.SkipDraft, Log: log, Bus: sys.Bus,
 		IsLeader: pollElector.IsLeader}
+	if sys.Service != nil {
+		pl.Allowed = sys.Service.PlatformAllowedForTenant
+	}
 	pl.Start(ctx)
 }

@@ -267,7 +267,7 @@ modules:
     managed: true
   - id: poller
     roots: [internal/poller]
-    requires: [argusctx, domain, ext:github.com/oagentkit/runtime, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, obs, progress, storage]
+    requires: [argusctx, domain, ext:github.com/oagentkit/runtime, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, obs, progress, storage, tenant]
     owner: argus
     managed: true
   - id: poster

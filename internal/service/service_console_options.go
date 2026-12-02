@@ -30,6 +30,9 @@ func (s *Service) ConsoleOptions(ctx context.Context) (map[string]any, int) {
 	}
 	caller := tenant.FromContext(ctx)
 	filter := s.AuthorizeRowFilter(ctx)
+	// v9.7.0：租户平台准入集合一次算出——repos 行过滤与 deployed_platforms
+	// 同一判据（profile 强制 > 显式开关 > 基线快照）。
+	access := platformAccessSet(s, ctx)
 	repos := make([]argus.RepoOption, 0, len(rows))
 	for _, r := range rows {
 		if tenant.Normalize(r.TenantID) != caller {
@@ -38,33 +41,40 @@ func (s *Service) ConsoleOptions(ctx context.Context) (map[string]any, int) {
 		if filter != nil && !filter(r.Platform, r.Owner, r.Repo) {
 			continue // 静态 token 仓库约束，同 statsOverview 行过滤
 		}
+		if !access[r.Platform] {
+			continue // 平台未对该租户启用（下拉开不出，直连 API 也会被建任务准入拒绝）
+		}
 		repos = append(repos, argus.RepoOption{Platform: r.Platform, Owner: r.Owner, Repo: r.Repo})
 	}
 	return map[string]any{
 		"platforms": config.SupportedPlatforms,
-		// deployed_platforms：本部署真实装配面（Cfg.Platforms 有名字且有凭证——
-		// 与 requirePlatform 同判据）。platforms 是 SDK 注册全集（防漂移契约钉），
-		// 前端表单默认值应取本字段首个，否则默认落在未装配平台（如仅装 GitLab
-		// 的部署默认 Gitea）上，创建/查询必然被平台准入拒绝。
-		"deployed_platforms": deployedPlatforms(s),
+		// deployed_platforms：本部署真实装配面 ∩ 当前租户准入（Cfg.Platforms
+		// 有名字且有凭证——与 requirePlatform 同判据）。platforms 是 SDK 注册
+		// 全集（防漂移契约钉），前端表单默认值应取本字段首个，否则默认落在
+		// 未装配/未启用平台上，创建/查询必然被平台准入拒绝。
+		"deployed_platforms": deployedPlatforms(s, ctx, access),
 		"kinds":              consoleKindOptions(),
 		"statuses":           storage.AllTaskStatuses(),
 		"repos":              repos,
 	}, http.StatusOK
 }
 
-// deployedPlatforms 本部署装配且有凭证的平台名（SupportedPlatforms 序，稳定序；
-// 管理面标记 is_default 的平台排首位——新建审查表单缺省取 deployed_platforms[0]）。
-func deployedPlatforms(s *Service) []string {
+// deployedPlatforms 本部署装配且有凭证、且当前租户可用的平台名
+// （SupportedPlatforms 序，稳定序；管理面标记 is_default 的平台排首位——
+// 新建审查表单缺省取 deployed_platforms[0]）。
+func deployedPlatforms(s *Service, ctx context.Context, access map[string]bool) []string {
 	out := make([]string, 0, len(s.Cfg.PlatformKeys()))
 	def := ""
 	for _, name := range config.SupportedPlatforms {
+		if !access[name] {
+			continue
+		}
 		if _, _, ok := s.requirePlatform(name); ok {
 			out = append(out, name)
 		}
 	}
-	// is_default 前置（仅管理面账户可标记；env 装配无此语义）。
-	if rows, err := s.Store.ListPlatformAccounts(context.Background()); err == nil {
+	// is_default 前置（实例账户单一默认；env 装配无此语义）。
+	if rows, err := s.Store.ListPlatformAccounts(ctx); err == nil {
 		for _, r := range rows {
 			if r.IsDefault && r.Key != "" {
 				def = r.Key

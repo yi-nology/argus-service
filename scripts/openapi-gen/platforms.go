@@ -11,7 +11,7 @@ func renderPlatformsSchemas(e *emitter) {
 	e.push()
 	e.line("type: object")
 	e.line("description: %s", q("平台账户读侧视图（凭据 write-only：只出 has_* 布尔，绝不出明文）"))
-	e.line("required: [key, name, type, skip_tls, is_default, has_token, has_write_token, has_secret]")
+	e.line("required: [key, name, type, skip_tls, is_default, has_token, has_write_token, has_secret, source, env_present]")
 	e.line("properties:")
 	e.push()
 	for _, p := range []struct{ name, typ, desc string }{
@@ -21,7 +21,9 @@ func renderPlatformsSchemas(e *emitter) {
 		{"base_url", "string", "实例地址（GitHub 公网可空）"},
 		{"token_style", "string", "认证头风格覆盖（bearer/private/空=平台默认）"},
 		{"skip_tls", "boolean", "跳过 TLS 校验"},
-		{"is_default", "boolean", "默认平台（新建审查表单缺省取 deployed_platforms[0]）"},
+		{"is_default", "boolean", "默认平台（实例账户单一默认；新建审查表单缺省取 deployed_platforms[0]）"},
+		{"source", "string", "来源：account=DB 账户行（可编辑/删除）；env=仅 env 装配（只读可测试）"},
+		{"env_present", "boolean", "同名 env 装配是否存在（账户卡片显示「继承 env」）"},
 		{"has_token", "boolean", "是否已配访问令牌（明文不出）"},
 		{"has_write_token", "boolean", "是否已配写凭证（明文不出）"},
 		{"has_secret", "boolean", "是否已配 webhook 签名密钥（明文不出）"},
@@ -46,7 +48,7 @@ func renderPlatformsSchemas(e *emitter) {
 	e.line("PlatformAccountInput:")
 	e.push()
 	e.line("type: object")
-	e.line("description: %s", q("平台账户写侧入参（凭据 write-only：留空=保持原值；新建 token 必填）"))
+	e.line("description: %s", q("平台账户写侧入参（凭据 write-only：留空=保持原值；新建 token 必填，仅 env 已有凭证时可留空继承）"))
 	e.line("required: [name]")
 	e.line("properties:")
 	e.push()
@@ -99,11 +101,27 @@ func renderPlatformsSchemas(e *emitter) {
 	e.line("PlatformAccountData:")
 	e.push()
 	e.line("type: object")
+	e.line("description: %s", q("写后回执：platform=合并视图；runtime_applied=false 时 warning 说明运行时未生效原因"))
 	e.line("properties:")
 	e.push()
 	e.line("platform:")
 	e.push()
 	e.line("$ref: %s", q("#/components/schemas/PlatformAccountView"))
+	e.pop()
+	e.line("runtime_applied:")
+	e.push()
+	e.line("type: boolean")
+	e.line("description: %s", q("运行时是否已热装配成功（false=已落库但 SDK 重建失败）"))
+	e.pop()
+	e.line("warning:")
+	e.push()
+	e.line("type: string")
+	e.line("description: %s", q("运行时装配失败原因（脱敏；仅在 runtime_applied=false 时出现）"))
+	e.pop()
+	e.line("notice:")
+	e.push()
+	e.line("type: string")
+	e.line("description: %s", q("新平台默认对租户关闭的提示（请到租户平台页启用）"))
 	e.pop()
 	e.pop()
 	e.pop()
@@ -136,6 +154,8 @@ func renderPlatformsSchemas(e *emitter) {
 	}
 	e.pop()
 	e.pop()
+
+	renderTenantPlatformSchemas(e)
 }
 
 // renderPlatformReposSchemas 平台仓库发现面 schema（v9.3.0 关联批；与

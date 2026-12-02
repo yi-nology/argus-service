@@ -40,6 +40,58 @@ func RegisterPlatformsRoutes(h *server.Hertz, s *Service) {
 	// v9.3.0 仓库发现关联批：平台账户凭据 → 平台侧仓库拉取 + tenant_repos 登记。
 	h.GET("/console/platform-repos", auth, platformReposListHandler(s))
 	h.POST("/console/platform-repos:register", auth, platformReposRegisterHandler(s))
+	// v9.7.0 租户平台准入矩阵（/settings/tenants）。
+	h.GET("/console/tenants", auth, tenantsListHandler(s))
+	h.GET("/console/tenant-platforms", auth, tenantPlatformMatrixHandler(s))
+	h.PUT("/console/tenant-platforms/:tenant/:platform", auth, tenantPlatformSetHandler(s))
+	h.DELETE("/console/tenant-platforms/:tenant/:platform", auth, tenantPlatformResetHandler(s))
+}
+
+// tenantsListHandler GET /console/tenants：租户 ID 全集。
+func tenantsListHandler(s *Service) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		data, status := s.ListKnownTenants(ctx)
+		platformsReply(c, status, data)
+	}
+}
+
+// tenantPlatformMatrixHandler GET /console/tenant-platforms：平台 × 租户矩阵。
+func tenantPlatformMatrixHandler(s *Service) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		data, status := s.TenantPlatformMatrix(ctx)
+		platformsReply(c, status, data)
+	}
+}
+
+// tenantPlatformBody PUT /console/tenant-platforms/:tenant/:platform 的 body。
+type tenantPlatformBody struct {
+	Enabled bool `json:"enabled"`
+}
+
+// tenantPlatformSetHandler PUT：写显式开关（enabled 可为 false）。
+func tenantPlatformSetHandler(s *Service) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		raw := c.Request.Body()
+		if len(raw) == 0 {
+			platformsReply(c, http.StatusBadRequest, map[string]any{"error": "body 需为 JSON 对象"})
+			return
+		}
+		var body tenantPlatformBody
+		if err := json.Unmarshal(raw, &body); err != nil {
+			platformsReply(c, http.StatusBadRequest, map[string]any{"error": "body 需为 JSON 对象"})
+			return
+		}
+		data, status := s.SetTenantPlatform(ctx, c.Param("tenant"), c.Param("platform"), body.Enabled)
+		platformsReply(c, status, data)
+	}
+}
+
+// tenantPlatformResetHandler DELETE：删除显式开关，恢复基线/profile 默认。
+func tenantPlatformResetHandler(s *Service) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		data, status := s.ResetTenantPlatform(ctx, c.Param("tenant"), c.Param("platform"))
+		platformsReply(c, status, data)
+	}
 }
 
 // platformReposListHandler GET /console/platform-repos?platform=gitlab。

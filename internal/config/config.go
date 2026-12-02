@@ -15,5 +15,8 @@ func Load() *Config {
 	applyModelOpsConfig(cfg)
 	applyLLMEmbeddingConfig(cfg)
 	applyPlatformCredentials(cfg)
+	// v9.7.0：env 装配快照（平台账户覆盖的继承基线与删除回退面）。必须在
+	// LoadPlatformAccounts/运行时写之前固化——之后的 cfg.Platforms 是合并态。
+	snapshotEnvPlatforms(cfg)
 	return cfg
 }

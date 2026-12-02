@@ -148,8 +148,10 @@ func autoMigrateModels() []any {
 		&WebhookSubscription{}, &WebhookOutDelivery{}, &WebhookInboundPayload{},
 		// G11 控制面审计查询面。
 		&ControlPlaneAudit{},
-		// v8.11.0 平台账户管理面（/platforms CRUD）。
+		// v8.11.0 平台账户管理面（/platforms CRUD）；v9.7.0 起实例级。
 		&PlatformAccount{},
+		// v9.7.0 租户平台准入（显式开关 + 启用基线快照）。
+		&TenantPlatformOverride{}, &PlatformEnableBaseline{},
 		// v9.4.0 /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）。
 		&PluginOverride{}}
 }

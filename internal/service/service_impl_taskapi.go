@@ -63,6 +63,13 @@ func createTaskDirect(s *Service, ctx context.Context, kind, platform, owner, re
 	if _, _, ok := s.requirePlatform(platform); !ok {
 		return nil, http.StatusBadRequest
 	}
+	// v9.7.0 租户平台准入：未对该租户启用的平台拒绝建任务（API/MCP/评论指令
+	// 同一单点；webhook/poller 各自在入口前置，生产路径双保险）。
+	if !s.PlatformAllowedForTenant(ctx, platform) {
+		s.log().Info("argus.task.platform_disabled_for_tenant", "platform", platform,
+			"tenant", tenant.FromContext(ctx))
+		return nil, http.StatusForbidden
+	}
 	if owner == "" || repo == "" || number == "" {
 		return nil, http.StatusBadRequest
 	}

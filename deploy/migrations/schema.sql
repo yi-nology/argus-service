@@ -535,8 +535,10 @@ CREATE TABLE IF NOT EXISTS `webhook_inbound_payloads` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
--- platform_accounts —— 平台账户（v8.11.0 管理面）：git 托管平台的实例
--- 地址与凭据配置。凭据 write-only（读接口只回 has_* 布尔）。
+-- platform_accounts —— 平台账户（v8.11.0 管理面；v9.7.0 起实例级）：
+-- git 托管平台的实例地址与凭据配置。凭据 write-only（读接口只回 has_* 布尔）。
+-- tenant_id 列保留为历史命名空间：canonical 行恒为 'default'，其它租户行
+-- 不生效（回滚兼容）；存储层显式 WHERE tenant_id='default'。
 -- ============================================================
 CREATE TABLE IF NOT EXISTS `platform_accounts` (
     `tenant_id`         VARCHAR(64)   NOT NULL DEFAULT 'default',
@@ -555,6 +557,30 @@ CREATE TABLE IF NOT EXISTS `platform_accounts` (
     `updated_by`        VARCHAR(64)   DEFAULT NULL,
     `updated_at`        DATETIME(3)   DEFAULT NULL,
     PRIMARY KEY (`tenant_id`, `key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- tenant_platform_overrides —— 租户平台准入开关（v9.7.0）：缺行 = 走启用
+-- 基线默认；profile 配了凭据的平台强制启用（不受本表约束）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `tenant_platform_overrides` (
+    `tenant_id`    VARCHAR(64) NOT NULL DEFAULT 'default',
+    `platform_key` VARCHAR(32) NOT NULL,
+    `enabled`      TINYINT(1)  NOT NULL DEFAULT 0,
+    `updated_by`   VARCHAR(64) DEFAULT NULL,
+    `updated_at`   DATETIME(3) DEFAULT NULL,
+    PRIMARY KEY (`tenant_id`, `platform_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- platform_enable_baseline —— 平台启用基线快照（v9.7.0，实例级单行）：
+-- 升级/首启时刻"已装配"平台集合——已装配默认开、之后新增平台默认关。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `platform_enable_baseline` (
+    `id`             INT          NOT NULL,
+    `platforms_json` TEXT         NOT NULL,
+    `captured_at`    DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================

@@ -16,6 +16,7 @@ import (
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // ---------- pollOnce 行为套件（v3.112.0）：此前 pollOnce 零直接锚点，
@@ -196,5 +197,47 @@ func TestParseTargets(t *testing.T) {
 	}
 	if len(errs) != 2 {
 		t.Fatalf("应记 2 个非法项: %v", errs)
+	}
+}
+
+// TestPollOnce_TenantGateAndAttribution v9.7.0：租户平台准入在 API 调用前
+// 短路；放行时任务归属 tenant_repos 映射租户（此前恒 default）。
+func TestPollOnce_TenantGateAndAttribution(t *testing.T) {
+	plat := &listFakePR{pages: [][]*model.ChangeRequest{
+		{cr("9", "sha-9", model.CRStateOpened, false)},
+	}}
+	store := newTestStore(t)
+	ctx := context.Background()
+	if err := store.UpsertTenantRepo(ctx, storage.TenantRepo{
+		TenantID: "t1", Platform: "gitea", Owner: "o", Repo: "r",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := newPoller(t, plat, store, nil, false)
+
+	seenTenant := ""
+	p.Allowed = func(ctx context.Context, platform string) bool {
+		seenTenant = tenant.FromContext(ctx)
+		return false
+	}
+	p.pollOnce(ctx)
+	if len(plat.got) != 0 {
+		t.Fatalf("准入拒绝仍调用了 ListCRs：%d", len(plat.got))
+	}
+	if seenTenant != "t1" {
+		t.Fatalf("准入判定租户 = %q，want t1", seenTenant)
+	}
+	if tasks := pendingTasks(t, store); len(tasks) != 0 {
+		t.Fatalf("准入拒绝仍建任务：%d", len(tasks))
+	}
+
+	p.Allowed = func(ctx context.Context, platform string) bool { return true }
+	p.pollOnce(ctx)
+	tasks, err := store.ListTasks(tenant.NewContext(ctx, "t1"), storage.StatusPending, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("放行后应建 1 个 t1 任务，got %d", len(tasks))
 	}
 }

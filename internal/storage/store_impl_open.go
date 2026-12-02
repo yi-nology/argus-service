@@ -106,6 +106,8 @@ func oneTimeMigrations(s *Store) []oneTimeMigration {
 		{version: "print_alias_pr_scope", desc: "print_aliases PR 域", fn: s.migratePrintAliasPRScope},
 		{version: "tenant_scope_v1", desc: "tenant_id 贯穿维度", fn: s.migrateTenantScope},
 		{version: "side_effect_payload_v1", desc: "side_effects 身份载荷列", fn: s.migrateSideEffectPayload},
+		// v9.7.0 平台账户实例级收敛（补 default 行 + 单默认；不删历史行）。
+		{version: "platform_accounts_instance_v1", desc: "平台账户实例级收敛", fn: s.migratePlatformAccountsInstance},
 	}
 }
 
