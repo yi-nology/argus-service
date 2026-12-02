@@ -30,7 +30,7 @@ func getPlatformAccount(s *Store, ctx context.Context, key string) (*PlatformAcc
 	ctx = tenant.WithoutScope(ctx)
 	var row PlatformAccount
 	err := s.db.WithContext(ctx).
-		Where("tenant_id = ? AND key = ?", platformAccountDefaultTenant, key).
+		Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: key}).
 		First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -53,7 +53,7 @@ func upsertPlatformAccount(s *Store, ctx context.Context, row *PlatformAccount) 
 	return s.withWrite(func() error {
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var cur PlatformAccount
-			err := tx.Where("tenant_id = ? AND key = ?", platformAccountDefaultTenant, row.Key).
+			err := tx.Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: row.Key}).
 				First(&cur).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				if row.IsDefault {
@@ -95,7 +95,8 @@ func upsertPlatformAccount(s *Store, ctx context.Context, row *PlatformAccount) 
 // clearOtherPlatformDefaults 单默认不变式：清掉除 key 外的 default 行标记。
 func clearOtherPlatformDefaults(tx *gorm.DB, key string) error {
 	return tx.Model(&PlatformAccount{}).
-		Where("tenant_id = ? AND key <> ? AND is_default = ?", platformAccountDefaultTenant, key, true).
+		Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, IsDefault: true}).
+		Where(clause.Neq{Column: clause.Column{Name: "key"}, Value: key}).
 		Update("is_default", false).Error
 }
 
@@ -108,7 +109,7 @@ func deletePlatformAccount(s *Store, ctx context.Context, key string) (bool, err
 	var deleted bool
 	err := s.withWrite(func() error {
 		res := s.db.WithContext(ctx).
-			Where("tenant_id = ? AND key = ?", platformAccountDefaultTenant, key).
+			Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: key}).
 			Delete(&PlatformAccount{})
 		deleted = res.RowsAffected > 0
 		return res.Error
@@ -135,7 +136,7 @@ func updatePlatformAccountTest(s *Store, ctx context.Context, key, result string
 	ctx = tenant.WithoutScope(ctx)
 	return s.withWrite(func() error {
 		return s.db.WithContext(ctx).Model(&PlatformAccount{}).
-			Where("tenant_id = ? AND key = ?", platformAccountDefaultTenant, key).
+			Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: key}).
 			Updates(map[string]any{
 				"last_test_result": result,
 				"last_test_at":     time.Now(),

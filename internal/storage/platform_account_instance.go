@@ -124,7 +124,7 @@ func migratePlatformAccountsInstance(s *Store, ctx context.Context) (int, error)
 				sets["updated_at"] = latest
 			}
 			res := s.db.WithContext(ctx).Model(&PlatformAccount{}).
-				Where("tenant_id = ? AND key = ?", platformAccountDefaultTenant, key).
+				Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: key}).
 				Updates(sets)
 			if res.Error != nil {
 				return touched, res.Error
@@ -146,8 +146,8 @@ func migratePlatformAccountsInstance(s *Store, ctx context.Context) (int, error)
 	if len(defaults) > 1 {
 		keep := defaults[0].Key
 		res := s.db.WithContext(ctx).Model(&PlatformAccount{}).
-			Where("tenant_id = ? AND is_default = ? AND key <> ?",
-				platformAccountDefaultTenant, true, keep).
+			Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, IsDefault: true}).
+			Where(clause.Neq{Column: clause.Column{Name: "key"}, Value: keep}).
 			Update("is_default", false)
 		if res.Error != nil {
 			return touched, res.Error
