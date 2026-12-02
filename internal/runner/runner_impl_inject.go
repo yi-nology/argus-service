@@ -108,13 +108,16 @@ func injectSAST(r *Runner, ctx context.Context, pr *plugin.PRContext,
 		return
 	}
 	key := worktreeKey(pr)
-	dir, err := r.wcFor(ctx).Ensure(ctx, key)
+	pool := r.wcFor(ctx)
+	dir, err := ensureWorkcopyWithRetry(ctx, r.Log, "sast", func(c context.Context) (string, error) {
+		return pool.Ensure(c, key)
+	})
 	if err != nil {
 		// workcopy 错误链可能携带带凭证 clone URL，进日志前统一脱敏
 		r.Log.Warn("argus.sast.workcopy_failed", "error", logredact.Redact(err.Error()))
 		return
 	}
-	defer r.wcFor(ctx).Release(key)
+	defer pool.Release(key)
 	base := pr.BaseBranch
 	if base == "" {
 		base = pr.DefaultBranch
@@ -143,12 +146,15 @@ func injectCodeSearch(r *Runner, ctx context.Context, pr *plugin.PRContext,
 		return
 	}
 	key := worktreeKey(pr)
-	dir, err := r.wcFor(ctx).Ensure(ctx, key)
+	pool := r.wcFor(ctx)
+	dir, err := ensureWorkcopyWithRetry(ctx, r.Log, "codesearch", func(c context.Context) (string, error) {
+		return pool.Ensure(c, key)
+	})
 	if err != nil {
 		r.Log.Warn("argus.codesearch.workcopy_failed", "error", logredact.Redact(err.Error()))
 		return
 	}
-	defer r.wcFor(ctx).Release(key)
+	defer pool.Release(key)
 	wf.CodeSearchDir = dir
 }
 
@@ -162,12 +168,15 @@ func injectCodeGraph(r *Runner, ctx context.Context, pr *plugin.PRContext,
 		return
 	}
 	key := worktreeKey(pr)
-	dir, err := r.wcFor(ctx).Ensure(ctx, key)
+	pool := r.wcFor(ctx)
+	dir, err := ensureWorkcopyWithRetry(ctx, r.Log, "codegraph", func(c context.Context) (string, error) {
+		return pool.Ensure(c, key)
+	})
 	if err != nil {
 		r.Log.Warn("argus.codegraph.workcopy_failed", "error", logredact.Redact(err.Error()))
 		return
 	}
-	defer r.wcFor(ctx).Release(key)
+	defer pool.Release(key)
 	idx, err := codeintel.NewIndex(dir, 2000)
 	if err != nil {
 		r.Log.Warn("argus.codegraph.index_failed", "error", logredact.Redact(err.Error()))
@@ -209,7 +218,9 @@ func injectImpactView(r *Runner, ctx context.Context, taskID string, pr *plugin.
 	}
 	key := worktreeKey(pr)
 	pool := r.wcFor(ctx)
-	dir, err := pool.Ensure(ctx, key)
+	dir, err := ensureWorkcopyWithRetry(ctx, r.Log, "impactview", func(c context.Context) (string, error) {
+		return pool.Ensure(c, key)
+	})
 	if err != nil {
 		r.Log.Warn("argus.impactview.workcopy_failed", "error", logredact.Redact(err.Error()))
 		return
@@ -289,4 +300,58 @@ func injectRelatedContracts(r *Runner, ctx context.Context, pr *plugin.PRContext
 		ptask.Artifacts[plugin.ArtifactRelatedContracts] = s
 		r.Log.Info("argus.related.ready", "files", len(files))
 	}
+}
+
+// workcopyRetryBase 瞬时克隆退避基准（单测可覆写为极短值避免等待）。
+var workcopyRetryBase = 2 * time.Second
+
+// ensureWorkcopyWithRetry 对 git clone/fetch 瞬时 5xx/RPC 失败做最多 2 次退避重试（2s/4s）。
+// 43 生产实测：内网 om-gitlab 间歇返回 HTTP 500（RPC failed / expected packfile），
+// 单次失败后 4 秒内即可恢复；原零重试会让整单审查丧失本地工作副本、search_code 与 0ms get_file。
+func ensureWorkcopyWithRetry(ctx context.Context, log interface{ Warn(string, ...any) },
+	caller string, fn func(context.Context) (string, error)) (string, error) {
+	const maxAttempts = 3
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		dir, err := fn(ctx)
+		if err == nil {
+			return dir, nil
+		}
+		lastErr = err
+		if attempt == maxAttempts || !isTransientWorkcopyErr(err) {
+			return "", err
+		}
+		delay := workcopyRetryBase * time.Duration(1<<uint(attempt-1))
+		if log != nil {
+			log.Warn("argus.workcopy.retry", "caller", caller, "attempt", attempt,
+				"delay_ms", delay.Milliseconds(), "error", logredact.Redact(err.Error()))
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return "", lastErr
+}
+
+// isTransientWorkcopyErr 识别 git HTTP/RPC 瞬时传输故障（非鉴权/404/非法仓库等确定性错误）。
+func isTransientWorkcopyErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"http 500", "http 502", "http 503", "http 504",
+		"returned error: 500", "returned error: 502", "returned error: 503", "returned error: 504",
+		"rpc failed", "expected flush", "expected 'packfile'", "expected 'acknowledgments'",
+		"connection reset", "unexpected eof", "tls handshake timeout",
+	} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
 }
