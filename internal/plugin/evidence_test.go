@@ -21,10 +21,24 @@ func TestParseEvidenceRefs(t *testing.T) {
 	if got := ParseEvidenceRefs("声明了但代码没有实现该能力"); len(got) != 0 {
 		t.Fatalf("纯文字应无引用, got %+v", got)
 	}
-	// ASCII 路径解析（中文路径 best-effort 不覆盖——\w 不含 UTF-8 中文，缺失不阻断）
+	// ASCII 路径解析
 	refs2 := ParseEvidenceRefs("见 docs/guide.md:5 与 cmd/x.go:1")
 	if len(refs2) != 2 {
 		t.Fatalf("复杂路径应解析 2 条, got %+v", refs2)
+	}
+	// 中文路径解析（43 MR!23 实弹：cluster/ENV-CHECK-测试方案.md:70 此前被漏判「无 file:line」）
+	refsCN := ParseEvidenceRefs("cluster/ENV-CHECK-测试方案.md:3 已改为 v2.0.0，但 cluster/ENV-CHECK-测试方案.md:70 仍为 1.0.0；见 `测试方案.md:8` 与 文档/手册.md:12")
+	if len(refsCN) != 4 ||
+		refsCN[0].File != "cluster/ENV-CHECK-测试方案.md" || refsCN[0].Line != 3 ||
+		refsCN[1].File != "cluster/ENV-CHECK-测试方案.md" || refsCN[1].Line != 70 ||
+		refsCN[2].File != "测试方案.md" || refsCN[2].Line != 8 ||
+		refsCN[3].File != "文档/手册.md" || refsCN[3].Line != 12 {
+		t.Fatalf("中文路径解析不符: %+v", refsCN)
+	}
+	// 紧贴 ASCII 路径前的中文叙述词不得粘连进文件名
+	refsGlued := ParseEvidenceRefs("改动侧src/foo.go:12")
+	if len(refsGlued) != 1 || refsGlued[0].File != "src/foo.go" || refsGlued[0].Line != 12 {
+		t.Fatalf("紧贴中文叙述词不应粘连进路径: %+v", refsGlued)
 	}
 }
 

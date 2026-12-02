@@ -34,9 +34,14 @@ type EvidenceRef struct {
 	Line int    // 行号（1-based；0 = 解析失败）
 }
 
-// evidenceRefRe file:line 引用正则：支持 `path/to/file.go:123` 形态（文件路径
-// 可含中文/短横/下划线/点，行号 1-6 位数字；冒号后非数字的如 URL 不匹配）。
-var evidenceRefRe = regexp.MustCompile(`([\w./-]+\.[A-Za-z0-9]{1,8}:\d{1,6})`)
+// evidenceRefRe file:line 引用正则：支持 `path/to/file.go:123` 及含中文路径
+// （如 `cluster/ENV-CHECK-测试方案.md:70`、`文档/测试.md:3`、“ `测试方案.md:70` “），
+// 同时不把紧贴 ASCII 路径前的中文叙述词粘连进来（如「改动侧src/foo.go:12」仍只取 src/foo.go:12）。
+var evidenceRefRe = regexp.MustCompile(
+	"`" + `([\w\p{Han}./-]+\.[A-Za-z0-9]{1,8}:\d{1,6})` + "`" +
+		`|([\w.][\w./-]*(?:[\p{Han}][\w\p{Han}./-]*)?\.[A-Za-z0-9]{1,8}:\d{1,6})` +
+		`|(?:^|[\s"'(\[（【、，；：])([\p{Han}][\p{Han}0-9._-]*/[\w\p{Han}./-]+\.[A-Za-z0-9]{1,8}:\d{1,6})`,
+)
 
 // ParseEvidenceRefs 从 Claim.Evidence 自由文本解析全部 file:line 引用。
 // 自由文本里可含叙述（"改动侧 file.go:12 与消费侧 x.go:34 不一致"）。
@@ -49,14 +54,21 @@ func ParseEvidenceRefs(s string) []EvidenceRef {
 	seen := map[string]bool{}
 	var refs []EvidenceRef
 	for _, m := range matches {
-		if len(m) != 2 {
+		raw := ""
+		for _, g := range m[1:] {
+			if g != "" {
+				raw = g
+				break
+			}
+		}
+		if raw == "" {
 			continue
 		}
-		ref := parseOneRef(m[1])
-		if ref == nil || seen[m[1]] {
+		ref := parseOneRef(raw)
+		if ref == nil || seen[raw] {
 			continue
 		}
-		seen[m[1]] = true
+		seen[raw] = true
 		refs = append(refs, *ref)
 	}
 	return refs
