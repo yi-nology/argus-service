@@ -24,12 +24,12 @@ func Register(r *server.Hertz) {
 	_ask := root.Group("/ask", _askMw()...)
 	_ask.GET("/history", append(_consoleaskhistoryMw(), argus.ConsoleAskHistory)...)
 	_ask.GET("/review", append(_asklatestMw(), argus.AskLatest)...)
-	root.GET("/audit", append(_listauditsMw(), argus.ListAudits)...)
 	_ask.POST("/stream", append(_consoleaskstreamMw(), argus.ConsoleAskStream)...)
 	{
 		_session := _ask.Group("/session", _sessionMw()...)
 		_session.POST("/clear", append(_consoleasksessionclearMw(), argus.ConsoleAskSessionClear)...)
 	}
+	root.GET("/audit", append(_listauditsMw(), argus.ListAudits)...)
 	root.GET("/console", append(_qualityconsoleMw(), argus.QualityConsole)...)
 	_console := root.Group("/console", _consoleMw()...)
 	_console.GET("/options", append(_consoleoptionsMw(), argus.ConsoleOptions)...)
