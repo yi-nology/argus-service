@@ -3,6 +3,404 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.7.0] — 2026-12-02
+
+### feat(platforms): 平台账户实例级 + 租户平台准入矩阵
+
+- platform_accounts 收敛实例级（canonical tenant_id=default；历史租户行保留，一次性迁移补行并收敛单默认）
+- env→DB 字段级继承（空串继承/三件套恒继承）；删覆盖回退 env；运行时装配失败如实透出
+- 新增 tenant_platform_overrides + platform_enable_baseline（已装配默认开、新平台默认关）
+- 准入四入口：console options/建任务/webhook/poller；profile 显式凭据强制启用
+- /settings/platforms 合并视图（env 只读卡可覆盖）；新增 /settings/tenants 矩阵页
+- openapi / docs 索引 / architecture policy 同步
+
+### fix(r4): 补齐 R4 ReviewTools 的本地工作副本路径透传（ArtifactWorkcopyDir）
+
+- 43 实弹发现 R4 builtin 插件（correctness/security）仍触发远端 get_file 281B 报错：
+- assemble_build.go 的 ReviewTools 新建独立 WorkflowFor，漏了 runner.injectCodeSearch
+- 设置的 CodeSearchDir。现经 task.Artifacts[ArtifactWorkcopyDir] 内存透传给 R4，
+- 使 correctness/security 同享 search_code 与 0ms 本地 get_file 直读。
+
+### fix(eval-calibration): MR!23 实测九项能力校准——get_file 本地副本直读+ReAct 双守卫+429 韧性窗+RepoMap 非 Go 仓+SSE 收口
+
+- 43 环境 obs/ops/tools MR!23 全输出面深度测评（2.62M tokens/1748s/R3 全挂）后
+- 按 P0-P2 校准清单全部落地（详见 memory argus-mr23-deepeval-20261202）：
+- P0-1 get_file 优先本地工作副本（r3tools/qa 同款）：filepath.Clean+EvalSymlinks
+- 越界校验+4MiB 上限，未命中无缝回退 SDK 远端；QA 侧共享惰性 workcopy 且远端
+- 失败（GitLab %2E 500 类）时本地自愈——消灭 15×281B 错误循环与逐次远端 HTTP。
+- P0-2 anomalyGuard 三防线下沉覆盖 R3/R4 全部 builtin ReAct：连续≥3（既有）+
+- 非连续累计≥5（斩 microcompact 后 A/B 交替重读死循环）+同签名累计失败≥2
+- 立即短路（封顶 8）——security 8.3min/60 万 token 空转降级的直接止损。
+- P0-3 429 韧性窗对齐分钟级 RPM 桶：ARGUS_LLM_RESILIENCE_MAX_DELAY env 化
+- （默认 65s，替 30s 硬顶）；R3 遭 429 中断先冷却 60s（R3RateLimitCooldown
+- 可注入）错峰重跑一次，22/22 AC unverifiable 不再整轮清零。
+- P1-3 ReAct stage 透传：builtin(plugin:<name>)/R3/QA 三入口 obsx.WithStage 注入
+- ctx（retry 日志优先取 ctx stage），llm.call.* stage="" 断档消除。
+- P1-1 RepoMap 非 Go 仓救活：appendScriptGraphEdges 补孤岛目录兜底（动态 source
+- 仓此前必空图）；零节点时 RenderEmptyRepoHTML 200 诚实空态页替 502。
+- P1-4 词法图同名降噪：调用方自定义同名局部函数且未显式装载→不建边；err/info/
+- usage 等通用短名要求显式 source/import 或同目录。
+- P1-2 Ask SSE 收口：PhaseText 终答快照前先冲刷历轮 reasoning 残尾，杜绝答案
+- 后尾泄英文 CoT（43 MR!23 Ask 506s 实测尾泄实锤）。
+- P2-1 证据行号 ±30 行唯一精确匹配自动纠偏（≥8 字符片段，多行歧义保守不纠偏）。
+- P2-2 correctness focus 增补公共库迁移边界对照+版本/退出码旧字面量漏改核查。
+- 验证：gofmt 干净；archcheck blocking=0（loopadapt 零新外部依赖形态）；全改包
+- go test -race -count=1 全绿（config/agentstream/loopadapt/impactview/plugin×5/
+- bootstrap/requirement/qa/service）。
+
+### chore(docs): make docs 重同步——ARCHITECTURE/llms 补 service requires reportmode
+
+
+### test(poster): 简报评论+decision_posted 留痕钉测试——线上悬案裁决为查询侧假象
+
+- TestPostDecisionComment：rep.Decision 非空 → 必然创建独立简报评论且
+- 必然打 Info 留痕；TestPostNoDecisionNoComment：detailed 模式零动作。
+- 线上 decision_posted 不可见之谜三条证据闭死：①本单测证代码路径必然
+- 留痕 ②节点容器日志文件实锤 INFO 原文（bw2sn/06:50:15Z/poster.go:89）
+- ③kubectl logs -l --prefix --tail=-1 完整查询可见（3527 行含 1 条）。
+- 根因=观察窗口假象，非产品缺陷。
+
+### chore(deploy): 43 清单镜像对齐 sha-e906a01 在役实态（main CI 全绿滚动头：易用性批+direction-c-s2 重构批+覆盖率清偿；迁移 Job 补跑教训在案）
+
+
+### test(coverage): waitctx 行为四态钉测试 + obs 成本计量补测——CI 覆盖率棘轮红双清
+
+- waitctx（direction-c-s2 新包零测试）：到期 nil/ctx 取消先到/零时长立即/父超时透传，100%
+- obs：HookLLMTokens 成本计量补测（SetCostRates 注入+计算式钉死），0.954→0.979 回基线上
+- 附带：IDL 生成物重同步 + service/arch policy 补 reportmode 登记（前两提交）
+
+### chore(arch): service requires 补 reportmode（生效值透出引入）——archcheck blocking=0
+
+
+### chore(arch): IDL 生成物重同步 + service requires 补 reportmode（CI IDL drift/Arch 门禁红清偿）
+
+
+### test(runner): loadTaskKnobs 读 report_mode 读取层钉测试——ca49a69/HEAD 双树验证绿
+
+
+### feat(review): 报告模式易用性三件——生效值透出 + 简报自解释 + 成功留痕（#137 反馈）
+
+- GET/PUT repo-settings 透出 report_mode 生效值（reportmode.Resolve 同 runner
+- 判据；配置了不知道生效是什么等于没配）
+- 简报头补 task 引用 + 结论图例（Go/有条件 Go/No-Go 语义自解释）
+- poster 简报发送成功 Info 留痕（此前只有失败 Warn——「配了没看到」无法与
+- 「没配」区分，v9.5.0 MR2 静默排查无锚点的教训）
+
+### fix(reposettings): PUT 写面补 report_mode 词表预检——无效值静默落库修复（v9.5.0 深测抓获）
+
+- 消费端 reportmode.IsValid 回退保生效面安全，但写面放行让配置面存脏值
+- （写进去不报错且永不生效）。PUT handler 预检拒 400（词表 simple|detailed|
+- both）；形状层钉 TestReportModeShapeGate。
+
+### chore(deploy): 43 清单镜像对齐 v9.5.0 在役实态（后端双副本+前端 v9.6.0+迁移 Job 先行）
+
+
+### refactor: 四个超大函数按阶段拆分——mergeConfirm/pushVerifiedFixes/run/webhookAdmission
+
+- 差距报告 §5 P0 结构热点收口（原 142/141/135/124 行单体）；语义与拆分前
+- 逐字对齐，各包行为测试全绿钉住：
+- mergeConfirm（service_impl_merge_api.go）→ confirmAuthorize/
+- confirmBindingTerminal/confirmGate/confirmApply 四阶段：授权加载 →
+- 绑定与终态幂等 → 资格门重跑（TOCTOU）→ 副作用闸与结果分档审计。
+- 阶段助手约定：(resp, code) 中 code==0 = 继续。
+- pushVerifiedFixes（runner_impl_fixpush.go + 新 phases 文件）→
+- pushPrecheck（取消/stale 守卫，confirm 豁免语义原样保留）/
+- pushCleanAndApply（清场+Apply+组合验证）/pushViaEffect（步骤装配+
+- C1 副作用闸）；收尾（状态/审计/开 PR）留编排层。
+- run（runner_impl_execute.go + 新 post 文件）→ runDispatchEarly/
+- runPrepare/runWorkflow/runReportAndVerify/runPostAndFinalize 五段；
+- #48 操作员终止检查点①-⑤位置逐字对齐；SourceReader 的 defer 清理
+- 随 runWorkflow 作用域收口。
+- webhookAdmission（service_impl_webhook.go + 新 admission 文件）→
+- webhookPreflight（secret fail-closed+Content-Length）/webhookVerify
+- （delivery+请求重建+租户 secret 候选轮试+accepted 留痕）/
+- webhookRepoGates（白名单→租户 ctx→限速）/webhookIdempotent。
+- 顺手：platformcheck 补 guardx requires 登记（archcheck 抓的分支既有
+- 欠账）；commentcmd/event.go gofmt。
+- 门禁：archcheck blocking=0 thresholds=0；lint(staticcheck)/docs-check
+- 全绿；73 包测试全绿。
+
+### test(coverage): 五包覆盖率补课回棘轮基线 + docs 索引登记——基线红双清
+
+- docs-check：README 索引补登记 console-ask-workbench-design.md（v9.5.0 新设计文档漏索引）
+- cover 棘轮五包全部回基线之上（#137/v9.5.0 加码未补测试的欠账）：
+- writing 0.525→0.842：DecisionBrief nil LLM/空输入/LLM 失败/正常四分支+findingsDigest 严重度排序/120 字符截断/未知词表归 low/统计行
+- reposettings 0.885→0.954：ReportModeOr 三分支+Or 族 nil receiver 防归零
+- poster 0.873→0.887：Post 决策简报第二评论分支+summaryRaceRecheck 双分支（含 SDKCtx 原子换新兜底语义钉——Update 失败经 CreateNote+DeleteNote 返新 ID）
+- qa 0.907→0.913：AnswerConsole react 失败→single 回退落库/取消不落库/7 轮预算压实（BuildPlan KeepTail=6 须 >6 轮可压实）
+- bootstrap 0.557→0.566：LoadPlatformAccounts DB 行并入 cfg.Platforms 装配+nil 面安全
+- 全量 cover 门禁绿：global=0.723 packages=66；docs-check 绿
+
+### docs: ARCHITECTURE.md 随 policy 重生成（reportmode 登记，make docs）——Docs sync 门禁
+
+
+### fix(accuracy): 评审自报三处语义缺陷修复——误归因红线 / 去重吞提醒 / 日志回显
+
+- 深度评测评审准确性：PR#123 的 13 条 findings 对真值逐条裁决（3 MEDIUM 已于
+- #129 修复），LOW 面里三条是自家 G3/G4 接线的真语义缺陷，逐条核实后修：
+- 1. **G3 误归因红线破口**（attributedFiles）：RepoExcluded 的文件本轮没进重审
+- （仓规排除），算进改动集会把「没被重审」误归成「已修复」——与 AlreadyReviewed
+- 同则排除。既有钉按旧语义期望 d.go 入集，按红线更新为排除。
+- 2. **approval.pending 去重吞提醒**：注释「一任务一轮审批只提醒一次」但键只到
+- 任务 ID——同任务第二轮（新 head）的待裁决提醒被幂等账本当重投吞掉。键补 head
+- （task:head），新轮次照发；补回归钉（不同 head 入账两条）。
+- 3. **GitHub 错误体原样进 error**（check run 非 2xx 时 400 字响应体直拼）——
+- 日志/告警面可见，错误体可能回显请求细节。logredact.Redact 脱敏后再截断。
+- 准确性评测结论（记录在案）：13 条 findings 精确率 ~100%（无假阳性；3 MEDIUM
+- 全实锤并修复；4 条模型自标 40-50% 低置信的边缘观察如实降权）。证据面诚实
+- （无 file:line 引用时标「证据待验证」不硬编）。
+
+### fix(commentcmd): NormalizeCommentEvent 补 Comment/CR 兜底——GitHub 评论指令链全死
+
+- webhook 活体实测：@bot ask/review/help 三类评论全部被静默吞掉（三连零处理
+- 日志）。根因两层：
+- 1. SDK（go-git-platform v1.2.0）的 GitHub IssueCommentEvent 分支填了
+- Actor/Repo/Issue/CR 但**不填 Comment**（只有 PullRequestReviewCommentEvent
+- 分支填）；
+- 2. argus 侧 NormalizeCommentEvent 的负载兜底只补 Repo/Actor（前一轮已修过
+- Actor/Repo 静默早退，漏了 Comment/CR）——ParseCommentMeta 的 normalized
+- 路径 ev.Comment==nil 直接 return false，generic 负载路径永远到不了。
+- 修：兜底补 Comment（payload comment.body/id）与 CR（issue.pull_request 非空
+- 才算 PR 评论，普通 issue 评论照旧忽略）。修后活体复测全链贯通：qa.received →
+- ack 反应 → QA ReAct（LLM 工具循环）→ 回帖尝试（假仓 404 优雅收尾）；help
+- 命令静态回执同通。
+- 验证：commentcmd 包全测绿（新增 TestNormalizeCommentEventGitHubIssueComment
+- 双案钉：PR 评论过 / 普通 issue 评论拒）。
+
+### fix(report): 报告标题按 kind 取——全 kind 曾被套「需求复核报告」壳
+
+- 实测六类任务产出时发现：renderStandard 写死「## 📋 Argus 需求复核报告」，
+- code_review/visual_check/CI 归因/写作面全部顶着需求复核的壳（写作任务
+- 内部还有「## ✍️ 写作产物」段，内外两层标题打架）。
+- Report 加 Kind（domain.TaskKind* 词表单源）+ reportTitle 助手：
+- code_review→代码审查报告 / visual_check→视觉检查报告 / ci_analysis→CI 失败
+- 归因报告 / describe,changelog,diff_preview→写作产物 / requirement_compliance
+- （含空与未知，装配失误不炸报告面）→需求复核报告。compliance 段的「需求源」
+- 后缀相邻写契约不变；非 compliance 路径补尾换行（此前靠 compliance 换行收行）。
+- 验证：reportview/runner 两包全测绿（新增 TestReportTitleByKind 八案矩阵）。
+
+### fix(g2,g4): 审查实测三缺陷——Checks 缺平台判据 / 终态载荷两字段恒空 / stale 误发 finding.created
+
+- 对 PR#123 跑深度代码审查（13 findings）时抓到自家 G2/G4 接线的三处真缺陷，
+- 逐条核实后修：
+- 1. **G2 Checks 缺平台判据**（MEDIUM）：PostReviewCheck 只判 p.Checks != nil
+- 就打 GitHub Checks 裸 HTTP 面——gitea/gitlab 的 PR 也越面打一轮再降级。
+- 补 pr.Platform == "github" 判据（GHE 同属 github 平台名）。
+- 2. **G4 终态载荷 verdict/fail_reason 恒空**（MEDIUM）：finishTask 只回填
+- status（FinishTaskFenced 只写库不动内存结构），taskPayload 从内存 task
+- 组装——订阅方收到的 task.done/failed 载荷两字段永远是空。Notify 前回填
+- w.Verdict / w.FailReason。
+- 3. **G4 stale 轮误发 finding.created**（MEDIUM）：liveSideEffects 的逐条意见
+- 发射无 stale 闸——终态层「stale 不发（订阅方按需轮询 findings）」被破，
+- stale 轮会推一堆从未落地到 PR 的意见。补 cause != causeStale 同则。
+- 验证：platformcheck/runner/webhookout 三包全测绿（新增
+- TestPostReviewCheck_PlatformGuard / TestFinishTaskWebhookPayloadBackfill，
+- TestFinishTaskWebhookNotify 的 stale 矩阵钉已在）。
+
+### fix(g7): effort 旋钮全链接通——IsZero 漏字段致 API 拒收 + 三个映射函数零调用
+
+- 深度评测实测两处断链，G7 effort 分档此前从 API 到消费全废：
+- 1. **IsZero 漏 Effort**（API 层拒收）：{"effort":"strict"} 被 upsert 判
+- 「空覆盖无意义」——IsZero 字段清单与 Settings 不同步，9 字段漏 1。
+- 回归钉 TestIsZeroCoversEffort；注释立规矩：加字段必须同步 IsZero。
+- 2. **EffortBudgetScale/EffortReviewN/EffortOf 零调用方**（消费层断链）：
+- S2 接线批（G2-G5）漏了 G7。接线三件：
+- loadTaskKnobs：effort 显式设置时预算倍率生效（low×0.5/strict×2）；
+- plugin.Task.ReviewN 任务级覆盖位 + dispatcher 接线（用户旋钮优先于
+- manifest 缺省：low 关采样、strict 开采样）；
+- buildPluginTask 按 diff 体量解析 adaptive（≥300 改动行或 ≥20 文件即
+- strict；路径风险词表暂无单源，补后在此叠加）。
+- 验证：reposettings/dispatch/runner/plugin 四包全测绿（新增
+- TestIsZeroCoversEffort / TestLoadTaskKnobsEffortG7 / TestResolveEffortAdaptive /
+- TestDispatcher_RunReviewNTaskOverride 四钉）。
+
+### fix(adapter_builtin): ReAct 空模型守卫——占位桩 RawModel nil 不再瞬炸
+
+- #125 的占位桩让单轮路径干净失败，但 ReAct 路径 `NewEinoChat(r.reviewerReactModel())`
+- 拿到 nil 模型进 RunReAct 必 panic（dispatcher 兜住但 ERROR 噪声；实测
+- correctness/security duration_ms=0 瞬炸）。入口守卫返回明确错误 → Invoke
+- 既有降级链 → 单轮撞占位桩错误 → 插件干净失败「LLM 未配置」。
+
+### fix(bootstrap): builtin 无 LLM 返回 unavailablePlugin 桩——不再造坏客户端每次执行 panic
+
+- 与 runner 侧 noLLM 同根：OPENAI_* 未配时 d.Model=nil，此处此前只告警「插件
+- 将不可用」却仍 llm.NewClient(nil, …) 造出 Model=nil 的坏客户端——插件注册后
+- 每次执行都 nil panic（dispatcher 兜住但 ERROR 噪声 + 白烧一轮，实测任务
+- t-f9d61adee31b4dc911281341 日志 correctness/security 双 panic）。
+- 改与 CLI/Remote 同款不可用桩（Invoke 返回干净错误，/agents 可观测「为何没
+- 启用」）：d.Model 与 d.ReviewerLLM 双 nil 即判不可用（ReviewerLLM 覆盖链在场
+- 时单轮客户端仍可用，不误杀）。
+
+### feat(gap): G6/G11/G12/G14 + D7/D8 补齐 + 依赖红利与方法优化收口
+
+- 按差距报告 §3.3/§4 落地本轮欠账（与前两笔 G1-G8/D2-D7 互补）：
+- G6 dryRun eval API 接线（存储原语此前无 service/API 调用方）：
+- CreateTaskRequest.dry_run：建任务原子落列（后补会与 runner 抢跑）
+- POST /controlplane/tasks/dry-run：pending/running 置/清、终态 409
+- （新 service 块 TaskDryRunService——hz 对既有块不补路由）
+- argus_llm_cost_usd_total：HookLLMTokens 拆 prompt/completion +
+- SetCostRates 注入 ARGUS_LLM_COST_*_PER_1K（单价未配恒 0 不误报）
+- G11 审计查询面：
+- control_plane_audits 旁路持久化（best-effort 不阻断业务）+
+- s.audit 收口 chokepoint（10 处直呼 s.Audit.Log 全迁入，kv 合并
+- first-wins 与日志面「调用方显式值优先」同口径）
+- GET /audit：动作/时间过滤（admin 档，created_at 倒序，limit≤200）
+- G12 CODEOWNERS 路由：
+- internal/codeowners：git 语义解析（最后匹配行胜出、** 跨段、
+- 根级通配不跨目录）+ 全套行为测试
+- runner 平台 blob 读取（.github/CODEOWNERS 三路径探测，缓存）
+- → 变更路径归属落任务 artifacts（codeowners 键）→ GetTask 透出
+- G14 插件版本化：AgentDecl.version 链路已通，plugins.example.yaml
+- 补词表示范（改行为/词表时递增）。
+- D7 OpenAPI CI 门禁：openapi-drift job（纯标准库生成器，无需 hz）。
+- D8 前端错误遥测：POST /telemetry/client（免鉴权——白屏/登录前故障
+- 最有价值；16KB 上限+字段脱敏+argus_client_errors_total{kind}）+
+- 行为测试。
+- 依赖红利与方法优化：
+- waitctx 单源：copilot poll/A2A/迁移租约 4 处 select 等待收敛
+- （time.NewTimer+Stop，长轮询不再按迭代堆 timer）
+- webhook_ensure errgroup 并发（上界 4，装配提速；桩加锁 race 绿）
+- 错误链 12 处 %v→%w（procx 非零退出必返 error，合并判定下安全）
+- Go1.22 循环变量旧写法删除；手写 contains/indexOf → slices.*
+- migrateSideEffectPayload 补 WithContext(ctx)
+- 门禁：make lint/modcheck/docs-check/arch 全绿（thresholds=0，
+- 新包 codeowners 已登记 modules+scan_roots）；79 包测试全绿；
+- schema.sql 与 AutoMigrate 同步（control_plane_audits）。
+
+### fix(runner): 无 LLM 不再造坏客户端 panic + 克隆主机平台感知派生
+
+- 失败任务 t-f9d61adee31b4dc911281341（dry_run 重跑）实弹揭出两处引擎真 bug：
+- 1. **无 LLM 必 panic**：OPENAI_* 未配时 BuildModels 返回空栈（Generate=nil），
+- runner else 分支仍 llm.NewClient(nil, …) 造出 Model=nil 的坏客户端——R2
+- 摘要 Generate 一调就 nil 指针 panic（栈进 oagentkit 内部，task_panic 不可
+- 读）。无 LLM 部署是合法形态（仅 cli 插件可工作，boot 告警在案）——改占位
+- noLLM{}：Generate/GenerateJSON 返回明确错误（R2 走既有降级、R1/R3 诚实
+- 失败），RawModel 返回 nil，UsedTokens 返回 0。
+- 2. **克隆主机空/错**：workcopy/repomap/对账探针三路用平台 BaseURL 拼克隆
+- URL——GitHub 的 API 子域 ≠ git 主机且公网缺省 BaseURL 为空，直拼出
+- https:///owner/repo.git（克隆必挂）或 api.github.com（API 主机）。单源
+- GitHostBase：github 公网缺省 github.com、api.github.com 归一 github.com；
+- 其余平台透传（路径式 API 同主机）；无公网缺省且未配 → ""（fail-closed，
+- probeCloneURL 原判据保留）。CredentialOf 两处（默认池/租户池）与
+- cloneForMap 接线，主机不可派生时干净跳过。
+- 验证：go build ./internal/... 绿；service/bootstrap/runner/workflow 四包
+- 测试全绿；新增 TestGitHostBase/TestCloneURLPlatformAware 钉住派生矩阵。
+
+### test(gap): 补测拆出 builtin_react_branches_test.go——440 行超 400 阈值被 arch 门禁拦
+
+- 追加测试把 builtin_react_test.go 顶到 440 行，撞超长文件阈值（arch 红）。
+- 按房规拆独立文件：主文件回到 375 行，分支补测自立门户，覆盖率维持 100%。
+
+### test(gap): adapter_builtin 六个未测分支补钉——覆盖率 92.0%→100.0%
+
+- 覆盖率 ratchet 在 CI 压线红（adapter_builtin 0.898 vs 基线 0.904，差0.001 越过
+- 0.005 容差）；本地实测 92.0%（macOS/arm64 与 Linux/amd64 存在 ~2pp 测量漂移，
+- 漂移根因未定）。与其赌环境，把真实测试缺口补掉——六个分支全平台都零覆盖：
+- 1. guidelinesPrompt 的仓库指引/高误报/OCR·码图·影响面三段（此前仅 PrevFindings
+- 段有测试）——TestGuidelinesPrompt_AllArtifactSections
+- 2. Manifest() 与 reviewerReactModel 双 nil 回落——TestManifestAndReactModelNilFallbacks
+- 3. skill 解析失败 continue 跳过（不拖垮同批其余 skill）
+- 4. 无 toolsHook 时 Invoke 直连单轮（ReAct 降级路径已有测，直连零覆盖）
+- 5. invokeSingle 任务预算注入分支（BudgetInjector.WithBudget 换绑）
+- 补后本地 100.0%，全量 covergate global 0.715→0.716——CI 侧即便仍有 2pp 平台
+- 漂移也远高于基线，ratchet 不再压线。
+
+### feat(orchestration): S2 G 系列编排钩子挂载——platformcheck/webhookout/learning 过滤/G3 归因改动集
+
+- 方向C S2 编排重写的第二段：把 #120 已建成未接线的四个 G 系列功能挂上
+- 生产调用点（features exist ≠ features work——这四个此前是零调用的死面）。
+- G2 platformcheck：buildRunner 装配 Poster（Checks=NewGitHubChecks，
+- token 走 RawToken 新导出面 App 优先回落 PAT 单源；Status=provider.
+- CommitStatusManager 断言直赋）。调用点 runner finalizeAndAnnounce 早已
+- 就位（r.Checks 未装配时整段静默跳过）——本次补上装配即全链贯通。
+- G4 webhookout 三挂点（事件随真实业务动作发，去重键幂等）：
+- ① 任务终态：finishTask 七路唯一漏斗发 task.done/task.failed（Without
+- Cancel 与终态写同款）；stale 不发（词表无 task.stale，不扩 wire 契约，
+- 词表注释留了扩展路径）；
+- ② finding.created：finalizeAndAnnounce 按报告集发射（学习环抑制的不发
+- ——意见没上报告面）；
+- ③ approval.pending：fixApprovalsReady 捕获 EnsureFixApprovals 的 pending
+- 计数（此前被丢弃）。
+- DryRun 全部不发（G6 零外部副作用语义，webhook 是出站面）。
+- G5 FilterConsumable 三点接线（rejected 不再参与降噪）：merger_learning
+- lowIdx / merger_annotate 低置信标注 / runner reviewHints R4 注入——取数
+- 换 ListLowConfidenceReviews + FilterConsumable（单源过滤策略在
+- learning 包）；store 无审阅维度回落未过滤面（该面不存在 rejected，语义
+- 等价）。dream 知识导出面不在 FilterConsumable 文档的接线清单内，未动。
+- G3 changedFiles 穿透：Merger.Merge 增 changedFiles 参数 → alignStaleness
+- → alignResolution → ReconcileAfterRound。归因改动集口径（attributedFiles）
+- 钉死误归因红线：只传真改（!AlreadyReviewed——没被重审 ≠ 被修好），
+- 且须增量对比有证明（存在 AlreadyReviewed 标记）；全量 diffprep 区分不了
+- 改动区间，保守退化 nil（漏归因可接受、误归因不可接受）。
+- 语义边界：stale 终态与失败后落库的意见不出 webhook（前者词表无项、后者
+- 未上报告面）；G5 的 dream 导出未接（非降噪消费面）；G6 的 verifyFixes 在
+- DryRun 门之前执行是既有形态（fix-push 环），本次只守住 webhook 出站面。
+- 测试：终态通知矩阵（done/failed/stale/dryRun 四态）/ attributedFiles 四口径
+- / G5 rejected 过滤 + approved 对照 / 最慢工具留痕分支（两段脚本模型）。
+
+### feat(gap): G2-G5 接线收口——Checks 装配 / 归因改动集 / 终态 webhook / 降噪消费过滤
+
+- #120 的 G 产品面落地后四根线还悬着，S2 第二批全部接上（24 文件 +361/-58）：
+- 1. G2 Checks 注解化装配（bootstrap）：platformcheck.Poster 进 runner——GitHub
+- Checks 走裸 HTTP（sdk.RawToken 导出面：App 优先回落 PAT 单源），CommitStatus
+- 走 provider 断言赋值；非 GitHub 平台断言不中即沿三级降级链落 comments-only。
+- 2. G3 归因改动集穿透：verdict.attributedFiles 按增量 diffprep 口径取「本轮真改」
+- （!AlreadyReviewed），Merge→alignStaleness→alignResolution→ReconcileAfterRound
+- 全线穿参。AlreadyReviewed 文件不得算改动（会被误归成「已修复」）；无增量证据
+- 走保守退化（nil=只按本轮 findings 文件集归因）——漏归因可接受、误归因不可。
+- 3. G4 出站 webhook 终态接线（finishTask 七路终态唯一漏斗）：task.done/failed
+- 随终态落库后发；DryRun（G6）零外部副作用不发、stale 不入词表；失败/取消路径
+- ctx 可能已死，与终态写同款 WithoutCancel。
+- 4. G5 降噪消费过滤（merger_learning.consumableLowPatterns 单源）：rejected 不
+- 参与降噪——ReviewedPatternStore 走审阅读侧+FilterConsumable，旧 PatternStore
+- 无审阅维度语义等价回落。
+- 另：builtin_react/qa_react/workflow_r3 结构体字面量 gofmt 对齐；docgen 重生成
+- 依赖矩阵（bootstrap 新引 platformcheck、runner 新引 webhookout）。
+- 验证：触碰 8 包全测绿；go build ./... / gofmt / vet / staticcheck / make arch /
+- make docs-check / make modcheck 全绿。
+
+### test(worker): 钉死 TestScopedHeartbeatUnblocksStaleRecovery——真根因是阈值小于调度抖动
+
+- v8.9.0 发版 tag 上 n=2 假红（本地 5/5 过、CI 历史红绿交替、发版提交纯文档）。
+- 探针实测 heartbeat_at 是纳秒级精度——「SQLite 时间列是秒级精度」的旧注释是误导，
+- 真根因：staleAfter=100ms 小于 touch→reset 之间被调度挂起的抖动，进程被抢占
+- >100ms 时刚续期的 alive 也被判过期，两行全复位。
+- 改法（对齐 budget_reserve_test 的 CreateTask 直写心跳先例 + heartbeat_scope_test
+- 的 backdate 思路）：mkRunningPair 直接构造 running 行并把心跳回拨 2h，阈值 1h
+- ——fresh/stale 两侧各留 1h 余量，调度抖动免疫，零真实等待（50 连跑 1.9s，比旧
+- 单次 1.58s 还快）。两组行各占一号（在飞唯一约束 P1-03）。
+- 验证：-count=50 绿；整包 -race -count=10 绿；CPU 负载 + -cpu=1 下 30 连跑绿；
+- storage 心跳/复位测试 -count=10 绿；gofmt/vet 干净。
+
+### refactor(loopadapt): S2 三大件接线——FanoutEmitter 同步扇出 + Session/RunID + 配置分层映射
+
+- 方向C S2 编排重写的核心接缝：把 runtime v0.9.0 的 Session/trace/配置分层
+- 接进 ReAct 运行编排（三条线共用的 RunReAct 单源），并解掉迁移期记档的
+- 「NewEmbedded 事件面异步转发 vs 流式必须同步有序」阻塞。
+- FanoutEmitter（tracewiring.go）：Publish 内联一级转发宿主事件面（流式
+- 增量/终稿快照的同步有序语义不变）+ 二级喂 trace.Collector（八问投影
+- 即时可见）。异步 observe 路径（bus.Subscribe + goroutine 转发）满则丢
+- 事件，同步扇出严格更优——同步流式与八问不再二选一。
+- generateOnly：只为 trace 开观测面时把模型钉回 Generate 分支（agentloop
+- 按「观测面非 nil」挂 OnDelta、eino 适配按 OnDelta 非 nil 走 Stream——
+- 不钉回去会把宿主「DeltaSink nil ⇒ 非流式」的旧 DisableStreaming 回滚
+- 开关翻掉）。无损依据：trace.Handle 只投影 round/tool/session 状态事件，
+- content_delta 八问不消费。
+- Session 接线：ReActStats 增 SessionID/RunID 运行身份（回喂重试 = 同会话
+- 两个 run，RunCount 可见重试成本）；三调用点 collector 就地取八问，
+- 最慢工具留痕（builtin/qa/r3）。
+- 配置分层：ReActSpec 即会话配置层——与 runtime.SessionOptions 同构映射
+- （SessionPrefix→ID / System / MaxRounds→Budget / Tools 空表语义）；
+- ApprovalGate 为宿主注入面（NeedsApproval 工具无闸时 agentloop 装配期
+- fail-closed，runtime 硬保证；当前三线工具表全 SafeReadOnly，闸随副作用
+- 工具生效）。
+- 原 spec.Trace（工具轨迹装饰）改名 ToolTrace——与八问 Collector 区分；
+- 三调用点局部 trace 闭包同步改名 toolTrace（防遮蔽 trace 包名）。
+- 语义边界：Emitter nil ⇔ 模型走 Generate 的开关语义逐字保留（有测试钉）；
+- fanout 一级事件面的错误照常上抛（agentloop 记 EmitFailed），二级投影不受
+- 影响。七用例覆盖：同步扇出/错误透出/流式开关守恒/非流式八问/流式双路/
+- 重试两会话 run/事件形态。
+
 ## [v9.5.0] — 2026-12-01
 
 ### chore(ask): 同步控制台问答 OpenAPI 契约与 gofmt 格式
