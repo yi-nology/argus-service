@@ -91,7 +91,8 @@ func repoMapHTML(s *Service, ctx context.Context, platform, owner, repo string) 
 	}
 	htmlOut := impactview.RenderRepoHTML(&snap, owner+"/"+repo+"（"+platform+"）")
 	if htmlOut == "" {
-		return "", fmt.Errorf("无可视化节点（空图）")
+		// P1-1：纯文档仓等确实无代码节点时返回 200 诚实空态页，避免 HTTP 502 误报服务故障。
+		htmlOut = impactview.RenderEmptyRepoHTML(owner+"/"+repo+"（"+platform+"）", snap.Notes)
 	}
 	return htmlOut, nil
 }

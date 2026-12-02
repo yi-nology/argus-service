@@ -178,6 +178,7 @@ func applyLLMEmbeddingConfig(cfg *Config) {
 
 		LLMResilienceRetries:   envInt("ARGUS_LLM_RESILIENCE_RETRIES", 2),
 		LLMResilienceBaseDelay: envDuration("ARGUS_LLM_RESILIENCE_BASE_DELAY", 2*time.Second),
+		LLMResilienceMaxDelay:  envDuration("ARGUS_LLM_RESILIENCE_MAX_DELAY", 65*time.Second),
 	}
 }
 

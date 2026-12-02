@@ -5,6 +5,8 @@ package requirement
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -253,9 +255,16 @@ func r3RepoTools(w *Workflow, ctx context.Context, task plugin.Task, pr plugin.P
 	getFile, err = utils.InferTool("get_file",
 		plugin.ToolGetFileDesc,
 		func(ctx context.Context, in *plugin.ToolFileIn) (*plugin.ToolFileOut, error) {
-			content, err := w.SDK.GetFileContent(ctx, pr.Platform, pr.Owner, pr.Repo, in.Path, pr.HeadSHA)
-			if err != nil {
-				return &plugin.ToolFileOut{Error: plugin.ToolErrNote(err)}, nil // 工具错误回注文本（提醒信封），不中断 ReAct
+			// P0-1（43 MR!23 实测校准）：本地工作副本已就绪时优先直读本地文件，
+			// 避免每次都发远端 HTTP（GitLab client-go 对含 '.' 路径编码 %2E 易触发 500
+			// 造成 15×281B 重试风暴）。本地未命中/无工作副本时无缝回退 SDK.GetFileContent。
+			content, ok := readWorkcopyFile(w.CodeSearchDir, in.Path)
+			if !ok {
+				var ferr error
+				content, ferr = w.SDK.GetFileContent(ctx, pr.Platform, pr.Owner, pr.Repo, in.Path, pr.HeadSHA)
+				if ferr != nil {
+					return &plugin.ToolFileOut{Error: plugin.ToolErrNote(ferr)}, nil // 工具错误回注文本（提醒信封），不中断 ReAct
+				}
 			}
 			// 逐行加行号（深挖 P0）：证据门要求 file:line 定位，而无行号的原文等于
 			// 逼模型凭空编行号。行号前缀先于截断，保证已见行号真实可查。
@@ -299,4 +308,40 @@ func r3RepoTools(w *Workflow, ctx context.Context, task plugin.Task, pr plugin.P
 		return nil, nil, nil, err
 	}
 	return getFile, getIssue, getDiff, nil
+}
+
+const workcopyFileMaxBytes = 4 << 20 // 4 MiB：防误读巨型二进制文件撑爆内存
+
+// readWorkcopyFile 安全读取本地工作副本内文件（仅普通文件且路径严格位于 root 内部，
+// 含符号链接逃逸校验）。任何失败返回 false，由调用方无缝回退远端 SDK。
+func readWorkcopyFile(root, relPath string) (string, bool) {
+	if root == "" || strings.TrimSpace(relPath) == "" {
+		return "", false
+	}
+	clean := filepath.Clean(strings.TrimPrefix(strings.TrimSpace(relPath), "/"))
+	if clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	evalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", false
+	}
+	target := filepath.Join(evalRoot, filepath.FromSlash(clean))
+	evalTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(evalRoot, evalTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	fi, err := os.Stat(evalTarget)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > workcopyFileMaxBytes {
+		return "", false
+	}
+	b, err := os.ReadFile(evalTarget)
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
 }

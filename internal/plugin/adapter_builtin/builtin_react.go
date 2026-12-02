@@ -10,6 +10,7 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 	"github.com/oagentkit/llm"
+	"github.com/oagentkit/llm/obsx"
 
 	"github.com/yi-nology/goagent-runtime/agentloop"
 	"github.com/yi-nology/goagent-runtime/pipeline"
@@ -132,6 +133,8 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 	//
 	// trace 八问（S2）：collector 同步喂入（FanoutEmitter），运行身份经
 	// ReActStats 带回；最慢工具留痕供诊断（与 D2 任务 trace 根可关联）。
+	// P1-3：将插件阶段名注入 ctx，消除 ReAct 循环内 llm.call.* 日志 stage="" 空串断档。
+	ctx = obsx.WithStage(ctx, "plugin:"+r.manifest.Name)
 	collector := trace.NewCollector()
 	final, err := loopadapt.RunReAct(ctx, loopadapt.ReActSpec{
 		SessionPrefix: "builtin",

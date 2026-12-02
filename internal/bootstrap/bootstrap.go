@@ -297,7 +297,9 @@ func reviewerFocus(name string, skills []string) string {
 	case slices.Contains(skills, "security") || strings.Contains(strings.ToLower(name), "security"):
 		return "聚焦安全审查：注入（SQL/命令/XSS）、越权、敏感信息泄漏、不安全反序列化、路径穿越、弱随机、错误处理中的信息泄露。"
 	default:
-		return "聚焦正确性审查：逻辑错误、边界条件、并发与竞态、资源泄漏、错误被吞、空指针/越界。"
+		return "聚焦正确性审查：逻辑错误、边界条件、并发与竞态、资源泄漏、错误被吞、空指针/越界；" +
+			"涉及公共库/参数解析迁移时须对照库实现核查边界语义回归（空串参数、未初始化环境变量污染、-- 等特殊标志）；" +
+			"涉及版本号/退出码/契约变更时须核查文档与测试断言中是否残留旧字面量漏改。"
 	}
 }
 

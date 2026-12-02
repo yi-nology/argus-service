@@ -157,16 +157,50 @@ func buildScriptLayer(ctx context.Context, dir string, s *Snapshot, deadline tim
 	return k.affected, k.callSites
 }
 
+// genericScriptFnNames 脚本/多语言高频通用短函数名（P1-4，43 MR!23 实测）：
+// err/info/usage 等几乎每个独立脚本都会各自定义一份，全仓纯词元碰撞会造出上百条
+// 跨目录伪调用方边（sym:agent/ctl.sh:err -> file:db-init/lib/db.sh）。
+// 命中此表时要求调用方与定义方存在显式 source/import 关系或位于同目录才建边。
+var genericScriptFnNames = map[string]bool{
+	"err": true, "warn": true, "info": true, "die": true, "log": true,
+	"usage": true, "help": true, "main": true, "init": true, "run": true,
+	"cleanup": true, "setup": true, "check": true, "ok": true, "fail": true,
+	"debug": true, "msg": true, "status": true, "version": true,
+}
+
 // applyScriptCallers shell 函数 → 调用方（sym 枢纽，与 L2 同形态）。
 func applyScriptCallers(k *scriptLayerSink, sg *scriptGraph, c string, sf *scriptFile) {
+	// 预计算直接装载/导入 c 的文件集合，供通用短名去噪核验
+	directImporters := map[string]bool{}
+	for _, up := range sg.sourcedBy[c] {
+		directImporters[up] = true
+	}
+	cDir := relDir(c)
+
 	for _, fn := range sf.defs {
 		callers := sg.callersOf[fn]
 		if len(callers) == 0 {
 			continue
 		}
+		isGeneric := genericScriptFnNames[fn]
+		filtered := make([]string, 0, len(callers))
+		for _, g := range callers {
+			// 调用方自己也定义了同名函数且未装载 c：它调用的是自己的局部函数，非 c 的符号
+			if gsf := sg.byRel[g]; gsf != nil && containsStr(gsf.defs, fn) && !directImporters[g] {
+				continue
+			}
+			// 高频通用短名（err/info/usage 等）：无显式 source/import 且跨目录一律过滤
+			if isGeneric && !directImporters[g] && relDir(g) != cDir {
+				continue
+			}
+			filtered = append(filtered, g)
+		}
+		if len(filtered) == 0 {
+			continue
+		}
 		symID := "sym:" + c + ":" + fn
 		k.addNode(Node{ID: symID, Kind: KindSymbol, Label: fn + "()", Changed: true, Detail: c})
-		for i, g := range callers {
+		for i, g := range filtered {
 			if i >= MaxCallersPerSym {
 				k.truncated = true
 				break

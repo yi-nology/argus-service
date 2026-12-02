@@ -75,6 +75,11 @@ func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, e
 				a.Read = false
 			} else if a.Read && !exp.empty() {
 				ok, why := evidenceContentMatches(a.Line, exp)
+				if !ok && relocateEvidenceLine(ref.File, a.Lines, ref.Line, exp, evidenceRelocateWindow) > 0 {
+					// P2-1（43 MR!23 实测）：模型偶发引用行号偏移数行但片段真实准确——
+					// 仅在 ±30 行窗口内存在唯一非空非注释精确匹配时判内容对账通过，多行歧义不放行。
+					ok = true
+				}
 				if ok {
 					matched = true
 				} else if mismatchReason == "" {
@@ -199,6 +204,47 @@ func evidenceContentMatches(line string, exp evidenceContent) (bool, string) {
 		}
 	}
 	return true, ""
+}
+
+const (
+	evidenceRelocateWindow    = 30 // 行号偏移自动纠偏窗口（±30 行）
+	evidenceRelocateMinLength = 8  // 参与纠偏的归一片段最小长度（防短 token 误撞）
+)
+
+// relocateEvidenceLine 在 [line-window, line+window] 范围内搜索与 exp 唯一匹配的代码行。
+// 仅当 Snippet 非空、归一长度 ≥ 8 且窗口内恰有 1 行非注释代码匹配时返回 1-based 行号，否则返回 0。
+func relocateEvidenceLine(file string, lines []string, citedLine int, exp evidenceContent, window int) int {
+	if exp.Snippet == "" || len(lines) == 0 || window <= 0 {
+		return 0
+	}
+	if len(normalizeEvidenceLine(exp.Snippet)) < evidenceRelocateMinLength {
+		return 0
+	}
+	lo := citedLine - window
+	if lo < 1 {
+		lo = 1
+	}
+	hi := citedLine + window
+	if hi > len(lines) {
+		hi = len(lines)
+	}
+	found := 0
+	for ln := lo; ln <= hi; ln++ {
+		if ln == citedLine {
+			continue
+		}
+		cand := lines[ln-1]
+		if !isCodeEvidenceLine(file, cand) {
+			continue
+		}
+		if ok, _ := evidenceContentMatches(cand, exp); ok {
+			if found != 0 {
+				return 0 // 多行匹配有歧义，保守不纠偏
+			}
+			found = ln
+		}
+	}
+	return found
 }
 
 // normalizeEvidenceLine 空白归一：连续空白（含 tab/全角空格外的一般空白）

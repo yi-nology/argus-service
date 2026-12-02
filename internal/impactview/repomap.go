@@ -167,6 +167,27 @@ func appendScriptGraphEdges(b *repoMapBuilder, dir string, deadline time.Time) {
 			}
 		}
 	}
+	// P1-1（43 MR!23 实测）：非 Go 仓孤岛目录兜底（与 Go 侧 v6.1.3 同纪律）——
+	// 许多 shell/py 仓用动态路径 source/import 导致静态解析零边，此前整图空 → /repos/map 502。
+	// 有脚本/源码文件的目录均应入图（按目录名排序保证确定性，触顶记截断）。
+	dirs := make([]string, 0, len(sg.byRel))
+	seen := map[string]bool{}
+	for rel := range sg.byRel {
+		d := relDir(rel)
+		if !seen[d] {
+			seen[d] = true
+			dirs = append(dirs, d)
+		}
+	}
+	slices.Sort(dirs)
+	for _, d := range dirs {
+		if len(b.s.Nodes) >= MaxMapDirs {
+			b.truncated = true
+			b.s.Notes = append(b.s.Notes, "目录超封顶，非 Go 孤岛目录未全量入图")
+			break
+		}
+		b.addDir(d)
+	}
 }
 
 // expandSmallRepoFiles v6.1.4 小仓文件级展开：目录节点 ≤3 且 Go 文件 ≤24 的

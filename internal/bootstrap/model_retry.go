@@ -20,6 +20,7 @@ import (
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/oagentkit/llm"
+	"github.com/oagentkit/llm/obsx"
 	"github.com/oekit/logx"
 )
 
@@ -42,7 +43,7 @@ func newRetryChatModel(inner einomodel.BaseChatModel, attempts int,
 		return inner
 	}
 	if ceil <= 0 {
-		ceil = 30 * time.Second
+		ceil = 65 * time.Second
 	}
 	return &retryChatModel{BaseChatModel: inner, attempts: attempts,
 		base: base, ceil: ceil, stage: stage, log: log}
@@ -114,7 +115,11 @@ func (m *retryChatModel) wait(ctx context.Context, attempt int, err error) error
 		delay = m.ceil
 	}
 	if m.log != nil {
-		m.log.Warn("argus.llm.react_retry", "stage", m.stage, "attempt", attempt,
+		st := obsx.StageFromContext(ctx)
+		if st == "" {
+			st = m.stage
+		}
+		m.log.Warn("argus.llm.react_retry", "stage", st, "attempt", attempt,
 			"delay_ms", delay.Milliseconds(), "error", err.Error())
 	}
 	select {

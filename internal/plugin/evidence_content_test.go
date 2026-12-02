@@ -291,3 +291,36 @@ func TestSourceBudgetExceededDegrades(t *testing.T) {
 		t.Fatalf("任务预算耗尽应 unverified+标注: %q note=%q", st, note)
 	}
 }
+
+// TestEvidenceRelocateWithinWindow P2-1：引用行偏移数行但 ±30 行内有唯一精确匹配时
+// 自动纠偏通过 verified；多行歧义或短片段保守保持 unverified。
+func TestEvidenceRelocateWithinWindow(t *testing.T) {
+	changed := []string{"docs/changelog.md"}
+	r := &fakeReader{
+		files: map[string][]string{
+			"docs/changelog.md": {
+				"# Changelog",
+				"line 2 content",
+				"line 3 content",
+				"agent/ctl.sh 退出码由 3 改为 1",
+				"duplicate line marker",
+				"line 6 content",
+				"duplicate line marker",
+				"line 8 content",
+			},
+		},
+		sha: "head-sha",
+	}
+	// 引用 :8 但实际唯一匹配在 :4（±30 行内唯一）→ verified
+	st, _, note := assessEvidenceStatus("docs/changelog.md:8 退码语义变更", changed, nil, r,
+		evidenceContent{Snippet: "agent/ctl.sh 退出码由 3 改为 1"}, nil)
+	if st != domain.EvidenceVerified || note != "" {
+		t.Fatalf("±30 行内唯一匹配应纠偏为 verified: st=%q note=%q", st, note)
+	}
+	// 多行重复匹配（:5 与 :7 均有）→ 有歧义，保持 unverified
+	st2, _, _ := assessEvidenceStatus("docs/changelog.md:8 歧义片段", changed, nil, r,
+		evidenceContent{Snippet: "duplicate line marker"}, nil)
+	if st2 != domain.EvidenceUnverified {
+		t.Fatalf("窗口内多行匹配有歧义，必须保持 unverified: st=%q", st2)
+	}
+}

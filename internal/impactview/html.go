@@ -42,6 +42,28 @@ func RenderRepoHTML(s *Snapshot, repoLabel string) string {
 	return renderImpactHTML(s, "", "Argus 仓库代码地图", html.EscapeString(repoLabel), ViewOpts{RepoMode: true})
 }
 
+// RenderEmptyRepoHTML 纯文档仓/无可解析代码节点时的诚实空态页（P1-1）：
+// 供 HTTP 入口返回 200 说明原因，避免把「纯文档仓」错报为 502 网关故障。
+func RenderEmptyRepoHTML(repoLabel string, notes []string) string {
+	var b strings.Builder
+	b.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>Argus 仓库代码地图</title>")
+	b.WriteString("<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;color:#1f2937}h1{font-size:20px}ul{color:#4b5563;line-height:1.7}.box{border:1px solid #e5e7eb;border-radius:8px;padding:20px;background:#f9fafb}</style></head><body>")
+	b.WriteString("<div class=\"box\"><h1>Argus 仓库代码地图 · ")
+	b.WriteString(html.EscapeString(repoLabel))
+	b.WriteString("</h1><p>当前仓库未扫描到可视化的代码模块或依赖边（例如纯文档仓库）。</p>")
+	if len(notes) > 0 {
+		b.WriteString("<ul>")
+		for _, n := range notes {
+			b.WriteString("<li>")
+			b.WriteString(html.EscapeString(n))
+			b.WriteString("</li>")
+		}
+		b.WriteString("</ul>")
+	}
+	b.WriteString("</div></body></html>")
+	return b.String()
+}
+
 func renderImpactHTML(s *Snapshot, taskID, title, headLabel string, opts ViewOpts) string {
 	if s == nil || len(s.Nodes) == 0 {
 		return ""
