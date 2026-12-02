@@ -3,6 +3,32 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.7.1] — 2026-12-02
+
+### fix(platforms): MySQL 保留字 key 的 ORDER BY 方言引用
+
+- v9.7.0 CI（Tests MySQL）实锤：ORDER BY key ASC 触发 MySQL 1064。
+- 改用 clause.OrderByColumn 由 dialector 生成方言安全引号（MySQL backtick / PG 双引号 / SQLite），
+- 覆盖迁移两处 + 账户列表一处。
+
+### fix(runner): R3 无阶段覆盖时优先走已包装 b.Model（models.React），不再裸调 LLM.RawModel 绕过限速与重试
+
+- 43 实弹抓获：未配 ARGUS_MODEL_R3 时 buildWorkflow 跳过 b.Model 直接回落裸 b.LLM.RawModel()，
+- 导致生产 R3/R3.5 完全绕过 RateModel（7s 连发 4 次自撞 10 RPM 桶）、retryChatModel（2ms 零退避重发）
+- 与 FitModel（281k runes 零压缩）。改为优先使用已包装的 b.Model，仅当 b.Model==nil 时回退 RawModel。
+
+### chore(docs): make docs 重同步——ARCHITECTURE/llms 补 service requires reportmode
+
+
+### test(poster): 简报评论+decision_posted 留痕钉测试——线上悬案裁决为查询侧假象
+
+- TestPostDecisionComment：rep.Decision 非空 → 必然创建独立简报评论且
+- 必然打 Info 留痕；TestPostNoDecisionNoComment：detailed 模式零动作。
+- 线上 decision_posted 不可见之谜三条证据闭死：①本单测证代码路径必然
+- 留痕 ②节点容器日志文件实锤 INFO 原文（bw2sn/06:50:15Z/poster.go:89）
+- ③kubectl logs -l --prefix --tail=-1 完整查询可见（3527 行含 1 条）。
+- 根因=观察窗口假象，非产品缺陷。
+
 ## [v9.7.0] — 2026-12-02
 
 ### feat(platforms): 平台账户实例级 + 租户平台准入矩阵
