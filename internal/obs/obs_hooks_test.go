@@ -316,3 +316,19 @@ func TestInitHooksRecordMetrics(t *testing.T) {
 		t.Errorf("HookMigrationLeaseLost delta = %v, want 1", got)
 	}
 }
+
+// TestHookLLMTokensCost 成本计量（G6 配套，稀释回补）：HookLLMTokens 在 token
+// 计数外按 CostRates 累加 argus_llm_cost_usd_total——单价注入面 SetCostRates
+// 与计算式（p/1000*pr + c/1000*cr）钉死，防成本口径静默漂移。
+func TestHookLLMTokensCost(t *testing.T) {
+	SetCostRates(0.002, 0.004) // 注入测试单价
+	defer SetCostRates(0, 0)   // 还原（其余测试假设未配=0）
+
+	costBefore := testutil.ToFloat64(llmCostUSD.WithLabelValues("cost-model", "costtenant"))
+	plugin.HookLLMTokens("costtenant", "cost-stage", "cost-model", 1000, 500)
+	// 期望 = 1000/1000*0.002 + 500/1000*0.004 = 0.002+0.002 = 0.004
+	got := testutil.ToFloat64(llmCostUSD.WithLabelValues("cost-model", "costtenant")) - costBefore
+	if got < 0.0039 || got > 0.0041 {
+		t.Errorf("HookLLMTokens cost delta = %v, want ≈0.004", got)
+	}
+}
