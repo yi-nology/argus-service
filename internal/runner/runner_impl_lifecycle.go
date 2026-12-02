@@ -172,6 +172,12 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 	r.injectImpactView(ctx, task.ID, pr, diff, &ptask, wf)
 	// 全文检索（v3.84.0）：search_code 受控 grep 工具的工作副本路径注入。
 	r.injectCodeSearch(ctx, pr, diff, wf)
+	if wf.CodeSearchDir != "" {
+		if ptask.Artifacts == nil {
+			ptask.Artifacts = map[string]string{}
+		}
+		ptask.Artifacts[plugin.ArtifactWorkcopyDir] = wf.CodeSearchDir
+	}
 	// 跨仓契约快照（v3.90.0）：related 段声明的关联仓契约文件注入 R4。
 	r.injectRelatedContracts(ctx, pr, rc, &ptask)
 

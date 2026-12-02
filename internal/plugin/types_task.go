@@ -127,6 +127,11 @@ const (
 // standard（既有行为）。
 const ArtifactReportTemplate = "report_template"
 
+// ArtifactWorkcopyDir Task.Artifacts 内存传递键（P0-1 R4 补齐）：runner 就绪本地
+// 工作副本后写入，供 R4 builtin ReviewTools 装配 search_code 与本地 get_file 直读
+// （避免 R4 新建 Workflow 丢失 CodeSearchDir 回退远端 GitLab API）。仅任务内存传递。
+const ArtifactWorkcopyDir = "workcopy_dir"
+
 // tasks.debug_json 的阶段调试键（workflow 写，service.TaskStages 读；e2e 断言消费）。
 // 与 ArtifactCkpt* 的区别：debug 键仅诊断与时间线推断用，缺失不影响断点续审。
 const (

@@ -93,6 +93,11 @@ func buildPluginRegistry(cfg *config.Config, log logx.Logger, sys *System,
 			wf := (*runnerRef).WorkflowFor(budget)
 			// 仓库级评审规范（v3.38.0）：R4 与 R3 同源装载
 			wf.RepoGuide = (*runnerRef).RepoGuideFor(ctx, task.PR.Platform, task.PR.Owner, task.PR.Repo, task.PR.HeadSHA)
+			// P0-1 补齐：把 runner 已就绪的本地工作副本路径透传给 R4 ReviewTools，
+			// 使 correctness/security 同享 search_code 与本地 get_file 直读。
+			if dir := task.Artifacts[plugin.ArtifactWorkcopyDir]; dir != "" {
+				wf.CodeSearchDir = dir
+			}
 			return wf.ReviewTools(ctx, task)
 		},
 		ReviewerLLM:  models.ReviewerGen,

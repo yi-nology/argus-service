@@ -258,7 +258,11 @@ func r3RepoTools(w *Workflow, ctx context.Context, task plugin.Task, pr plugin.P
 			// P0-1（43 MR!23 实测校准）：本地工作副本已就绪时优先直读本地文件，
 			// 避免每次都发远端 HTTP（GitLab client-go 对含 '.' 路径编码 %2E 易触发 500
 			// 造成 15×281B 重试风暴）。本地未命中/无工作副本时无缝回退 SDK.GetFileContent。
-			content, ok := readWorkcopyFile(w.CodeSearchDir, in.Path)
+			workDir := w.CodeSearchDir
+			if workDir == "" && task.Artifacts != nil {
+				workDir = task.Artifacts[plugin.ArtifactWorkcopyDir]
+			}
+			content, ok := readWorkcopyFile(workDir, in.Path)
 			if !ok {
 				var ferr error
 				content, ferr = w.SDK.GetFileContent(ctx, pr.Platform, pr.Owner, pr.Repo, in.Path, pr.HeadSHA)
