@@ -3,6 +3,15 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.7.2] — 2026-12-02
+
+### fix(platforms): MySQL key 列条件方言安全 + coverage 补课
+
+- v9.7.1 CI（Tests MySQL）实锤：WHERE key = ? 同样触发 1064。
+- 全部 key 条件改 GORM 结构化条件 / clause.Neq，由 dialector 引号
+- 迁移两处 UPDATE、单默认清理、账户 get/upsert/delete/list/updateTest
+- qa 新增 readQAWorkcopyFile/工具闭包覆盖（91.2% 回基线）；bootstrap 补基线测试（57.1%）
+
 ## [v9.7.1] — 2026-12-02
 
 ### fix(platforms): MySQL 保留字 key 的 ORDER BY 方言引用
