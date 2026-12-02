@@ -173,15 +173,21 @@ func buildWorkflow(r *Runner, ctx context.Context, budget *llm.Budget) *requirem
 		// 无 LLM 部署合法（boot 告警在案）——llmnoop 占位桩让 R2 降级、R1/R3 明确报错。
 		gen = llmnoop.Generator{}
 	}
-	// R3 ReAct 模型解析：阶段覆盖 > RawModel；配置了备模型则包 FailoverModel
-	//（ADK 直调 BaseChatModel，不走 Resilient 链）。⚠️ 这层包**不可删**：阶段覆盖的
-	// R3Model 是裸模型（buildStageModel 出 openai.NewChatModel，无降级），靠它补
-	// 主备切换；仅当来源是 RawModel（v0.10.9+ 自带 failover）时它才是冗余。
+	// R3 ReAct 模型解析：阶段覆盖 > 已包装主 React 模型（b.Model，含 Rate+Fit+Continue+Retry）
+	// > b.LLM.RawModel()（兜底仅配 LLM 的单测路径）。
+	// 43 MR!23 实弹教训：此前 b.R3Model == nil 时直接跳到裸 RawModel()，导致生产 R3/R3.5
+	// 彻底绕过 RateModel（7s 连发 4 次自撞 429）、retryChatModel（2ms 零退避重发）与 FitModel。
 	r3Chat := b.R3Model
+	fromWrappedReact := false
 	if r3Chat == nil && b.LLM != nil {
-		r3Chat = b.LLM.RawModel()
+		if b.Model != nil {
+			r3Chat = b.Model
+			fromWrappedReact = true
+		} else {
+			r3Chat = b.LLM.RawModel()
+		}
 	}
-	if r3Chat != nil && b.FallbackModel != nil {
+	if r3Chat != nil && !fromWrappedReact && b.FallbackModel != nil {
 		// v0.10.11：链节结构化（ChainLink{Model,Name}），消平行切片错位
 		fm := llm.NewFailoverModel(
 			llm.ChainLink{Model: r3Chat, Name: b.ModelName},
