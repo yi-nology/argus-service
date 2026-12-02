@@ -78,6 +78,11 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		"task_token_budget":    s.Cfg.EffectiveTaskTokenBudget(),
 		"max_diff_chars":       s.Cfg.MaxDiffCharsResolved(),
 	}
+	// report_mode 生效值透出（#137 易用性）：配置了不知道生效是什么等于没配。
+	// 裁决链与 runner 消费同判据（reportmode.Resolve：repo > env > detailed）。
+	effectiveStr := map[string]string{
+		"report_mode": reportmode.Resolve("", s.Cfg.ReportMode),
+	}
 	row, err := s.Store.GetRepoSetting(ctx, platform, owner, repo)
 	if err != nil {
 		s.log().Error("argus.api.repo_settings_get_failed", "error", err.Error())
@@ -100,6 +105,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 			effective["monthly_token_budget"] = rs.MonthlyTokenBudgetOr(effective["monthly_token_budget"])
 			effective["task_token_budget"] = rs.TaskTokenBudgetOr(effective["task_token_budget"])
 			effective["max_diff_chars"] = rs.MaxDiffCharsOr(effective["max_diff_chars"])
+			effectiveStr["report_mode"] = reportmode.Resolve(rs.ReportModeOr(""), s.Cfg.ReportMode)
 			out["found"] = true
 			out["source"] = "repo_override"
 		}
@@ -108,6 +114,9 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		out["updated_at"] = row.UpdatedAt
 	}
 	out["effective"] = effective
+	for k, v := range effectiveStr {
+		out[k] = v
+	}
 	return out, http.StatusOK
 }
 

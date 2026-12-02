@@ -83,6 +83,11 @@ func (p *Poster) Post(ctx context.Context, task *storage.Task, pr plugin.PRConte
 			"comment:decision:"+task.ID+":"+pr.HeadSHA, pr, rep.Decision); derr != nil {
 			p.Log.Warn("argus.poster.decision_failed", "task", task.ID,
 				"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number, "error", derr.Error())
+		} else {
+			// 成功面日志（易用性）：简报是独立评论面，无成功留痕时「配了但没看到」
+			// 无法与「没配」区分（v9.5.0 深度调试教训：MR2 静默排查无锚点）。
+			p.Log.Info("argus.poster.decision_posted", "task", task.ID,
+				"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number)
 		}
 	}
 

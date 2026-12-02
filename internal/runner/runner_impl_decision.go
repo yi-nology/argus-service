@@ -76,8 +76,9 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "## 📋 合入决策简报\n\n")
-	fmt.Fprintf(&b, "> 结论：**%s**｜意见：high %d · medium %d · low %d（共 %d 条）｜head=%s\n\n",
-		conclusion, high, medium, low, len(fs), shortSHA(pr.HeadSHA))
+	fmt.Fprintf(&b, "> 结论：**%s**｜意见：high %d · medium %d · low %d（共 %d 条）｜head=%s｜task=%s\n\n",
+		conclusion, high, medium, low, len(fs), shortSHA(pr.HeadSHA), task.ID)
+	fmt.Fprintf(&b, "> 结论图例：**Go**=无未解决意见可合入 · **有条件 Go**=可合入但须完成必做清单 · **No-Go**=审查裁决要求修改，禁止合入\n\n")
 
 	brief, err := (&writing.Service{LLM: r.LLM}).DecisionBrief(ctx, writing.DecisionInput{
 		Title:       pr.Title,
