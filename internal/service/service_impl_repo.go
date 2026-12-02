@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/yi-nology/argus/internal/reportmode"
 	"github.com/yi-nology/argus/internal/reposettings"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -126,6 +127,11 @@ func upsertRepoSettings(s *Service, ctx context.Context, platform, owner, repo s
 	rs, err := reposettings.Parse(body)
 	if err != nil {
 		return map[string]any{"error": err.Error()}, http.StatusBadRequest
+	}
+	// report_mode 词表预检（#137）：消费端 reportmode.IsValid 会告警回退，
+	// 但写面放行会让无效值静默落库（配置面脏）——写错比不生效更危险，此处拒。
+	if rs.ReportMode != nil && !reportmode.IsValid(*rs.ReportMode) {
+		return map[string]any{"error": fmt.Sprintf("report_mode 非法（词表 simple|detailed|both）: %q", *rs.ReportMode)}, http.StatusBadRequest
 	}
 	if rs.IsZero() {
 		return map[string]any{"error": "空覆盖无意义：不设置任何旋钮请用 DELETE 移除按仓配置"}, http.StatusBadRequest

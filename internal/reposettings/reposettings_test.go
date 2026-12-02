@@ -145,3 +145,16 @@ func TestParseReportTemplate(t *testing.T) {
 		}
 	}
 }
+
+// TestReportModeWriteGate 写面词表拒载（#137 补强）：service 层预检依赖本包
+// 形状校验+消费端复核两侧——此处钉形状层语义（非空 ≤16 单 token）。
+func TestReportModeShapeGate(t *testing.T) {
+	mode := "bogus"
+	if _, err := Parse([]byte(`{"report_mode":"bogus"}`)); err != nil {
+		t.Fatalf("形状层放行词表外值（词表归消费端）: %v", err)
+	}
+	if _, err := Parse([]byte(`{"report_mode":" has space"}`)); err == nil {
+		t.Fatal("含空白应形状拒载")
+	}
+	_ = mode
+}
