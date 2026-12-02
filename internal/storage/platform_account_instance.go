@@ -51,7 +51,9 @@ func migratePlatformAccountsInstance(s *Store, ctx context.Context) (int, error)
 	ctx = tenant.WithoutScope(ctx)
 	var all []platformAccountLegacy
 	if err := s.db.WithContext(ctx).
-		Order("key ASC, updated_at DESC").Find(&all).Error; err != nil {
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "key"}}).
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "updated_at"}, Desc: true}).
+		Find(&all).Error; err != nil {
 		return 0, err
 	}
 	byKey := map[string][]platformAccountLegacy{}
@@ -136,7 +138,9 @@ func migratePlatformAccountsInstance(s *Store, ctx context.Context) (int, error)
 	var defaults []PlatformAccount
 	if err := s.db.WithContext(ctx).
 		Where("tenant_id = ? AND is_default = ?", platformAccountDefaultTenant, true).
-		Order("updated_at DESC, key ASC").Find(&defaults).Error; err != nil {
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "updated_at"}, Desc: true}).
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "key"}}).
+		Find(&defaults).Error; err != nil {
 		return touched, err
 	}
 	if len(defaults) > 1 {

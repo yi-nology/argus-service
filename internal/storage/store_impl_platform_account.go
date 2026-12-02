@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/yi-nology/argus/internal/tenant"
 )
@@ -121,7 +122,8 @@ func listPlatformAccounts(s *Store, ctx context.Context) ([]*PlatformAccount, er
 	var rows []*PlatformAccount
 	err := s.db.WithContext(ctx).
 		Where("tenant_id = ?", platformAccountDefaultTenant).
-		Order("key ASC").Find(&rows).Error
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "key"}}).
+		Find(&rows).Error
 	return rows, err
 }
 
