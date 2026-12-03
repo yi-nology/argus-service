@@ -165,6 +165,7 @@ func TestPollOnce_PagingTruncated(t *testing.T) {
 	plat := &listFakePR{pages: [][]*model.ChangeRequest{full("a"), full("b"), full("c")}}
 	store := newTestStore(t)
 	p := newPoller(t, plat, store, oagentprogress.NewBus[progress.Event](), false)
+	p.MaxPages = 3
 	p.pollOnce(context.Background())
 
 	if tasks := pendingTasks(t, store); len(tasks) != 90 {

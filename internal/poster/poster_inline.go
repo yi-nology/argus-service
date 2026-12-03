@@ -40,6 +40,7 @@ func (p *Poster) prepareInline(task *storage.Task, diff *plugin.DiffContext, rep
 	// 精确 miss 时在 Included 文件中做唯一尾段匹配（/ 段边界），唯一命中才修正——
 	// 0/多命中维持剔除（错发位置比不发更糟）。剔除数进 rep.Degraded 用户可见。
 	dropped := 0
+	droppedOutOfHunk := 0
 	if diff != nil && len(inlineFindings) > 0 {
 		inDiff := make(map[string]bool, len(diff.Files))
 		var included []string
@@ -49,25 +50,41 @@ func (p *Poster) prepareInline(task *storage.Task, diff *plugin.DiffContext, rep
 				included = append(included, df.Path)
 			}
 		}
+		hunkLines := parseDiffHunkLines(diff.Text)
 		kept := inlineFindings[:0]
 		for _, f := range inlineFindings {
-			if inDiff[f.File] {
-				kept = append(kept, f)
-			} else if fixed, ok := uniqueSuffixMatch(included, f.File); ok {
-				p.Log.Warn("argus.poster.inline_path_normalized",
-					"task", task.ID, "from", f.File, "to", fixed, "line", f.Line)
-				f.File = fixed
-				kept = append(kept, f)
-			} else {
-				dropped++
-				p.Log.Warn("argus.poster.inline_dropped_not_in_diff",
-					"task", task.ID, "file", f.File, "line", f.Line)
+			if !inDiff[f.File] {
+				if fixed, ok := uniqueSuffixMatch(included, f.File); ok {
+					p.Log.Warn("argus.poster.inline_path_normalized",
+						"task", task.ID, "from", f.File, "to", fixed, "line", f.Line)
+					f.File = fixed
+				} else {
+					dropped++
+					p.Log.Warn("argus.poster.inline_dropped_not_in_diff",
+						"task", task.ID, "file", f.File, "line", f.Line)
+					continue
+				}
 			}
+			// diff 文本非空且该文件有解析出的 hunk 行号集合时，预剔除不在 diff 上下文内的行号，
+			// 防止 1 条行号越界连累整批行内意见被平台 422 拒收。
+			if allowed := hunkLines[f.File]; len(allowed) > 0 {
+				if _, ok := allowed[f.Line]; !ok {
+					droppedOutOfHunk++
+					p.Log.Warn("argus.poster.inline_dropped_out_of_hunk",
+						"task", task.ID, "file", f.File, "line", f.Line)
+					continue
+				}
+			}
+			kept = append(kept, f)
 		}
 		inlineFindings = kept
 		if dropped > 0 {
 			rep.Degraded = append(rep.Degraded, fmt.Sprintf(
 				"%d 条意见的文件路径无法对应 diff 中的文件（模型路径引用偏差），仅在总结中展示、未行内标注", dropped))
+		}
+		if droppedOutOfHunk > 0 {
+			rep.Degraded = append(rep.Degraded, fmt.Sprintf(
+				"%d 条意见的行号不在本次变更 diff 上下文中，仅在总结报告中展示、未行内标注", droppedOutOfHunk))
 		}
 	}
 	slices.SortStableFunc(inlineFindings, func(a, b domain.Finding) int {
@@ -88,26 +105,22 @@ func (p *Poster) prepareInline(task *storage.Task, diff *plugin.DiffContext, rep
 // 锚点查询回退）；CreateReview 三级降级（blocking 拒绝 → COMMENT → 无行内意见纯评论）。
 // 返回实际投递的行内评论条数——主路径与 COMMENT 降级（仍带 comments）为 len(comments)，
 // 无行内兜底为 0，幂等跳过与全失败也为 0。
+func buildReviewBody(rep reportview.Report, verdict string, inlineCount int) string {
+	reviewAnchor := "\n\n<!-- argus:review task_id=" + rep.TaskID + " head=" + rep.HeadSHA + " verdict=" + verdict + " -->"
+	return "Argus 审查结论：" + rep.VerdictText + "\n\n" +
+		reviewTLDR(rep, inlineCount) + "\n\n完整报告见总结评论（该评论随每次同步更新）。" + reviewAnchor
+}
+
 func (p *Poster) sendReview(ctx context.Context, pr plugin.PRContext, rep reportview.Report,
 	verdict string, comments []model.ReviewComment) int {
-	// verdict 映射评审事件：request_changes→REQUEST_CHANGES / comment→COMMENT / approve→APPROVE。
-	// 有行内 findings 时一并附上；无行内意见也提交评审事件（否则 PR 页看不到任何审查动作，
-	// 评审状态恒为"暂无评审员"——真实试点暴露的可用性缺陷）。
 	event := reviewEventFor(verdict)
-	reviewAnchor := "\n\n<!-- argus:review task_id=" + rep.TaskID + " head=" + rep.HeadSHA + " verdict=" + verdict + " -->"
-	// v6.1.5 结论 TL;DR 先行：VerdictText 行后插入结论摘要区（分级计数 + 重点关注
-	// top3，无意见退化为单行），用户在评审事件上先看结论再看总结评论详报。
-	// inlineCount 取本次评审实附的行内评论数（主路径与 COMMENT 降级路径一致；末级
-	// 「无行内兜底」路径评审未带行内意见，计数与事实的偏差随该降级日志可查——
-	// body 在投递前构造，不做回改）。
-	reviewBody := "Argus 审查结论：" + rep.VerdictText + "\n\n" +
-		reviewTLDR(rep, len(comments)) + "\n\n完整报告见总结评论（该评论随每次同步更新）。" + reviewAnchor
 	// 评审幂等锚点查重（库标记短路 → 平台锚点查询回退，详见 helper 注释）。
 	if p.reviewAlreadyPosted(ctx, pr, rep) {
 		return 0
 	}
-	// CreateReview 三级降级投递（平台策略拒绝 → COMMENT → 无行内意见纯评论）。
-	reviewSent, postedInline := p.createReviewWithFallback(ctx, pr, rep, event, reviewBody, comments)
+	// CreateReview 精准分类降级：区分平台自审限制 vs 行内评论位置 422，
+	// 非自审错误保留原 event（不削弱 REQUEST_CHANGES 门禁）且不伪造同作者告警。
+	reviewSent, postedInline := p.createReviewWithFallback(ctx, pr, rep, verdict, event, comments)
 	if reviewSent {
 		// 发成功落库标记（v3.36.0）：重跑短路平台锚点查询
 		if merr := p.Store.MarkReviewPosted(ctx, rep.TaskID); merr != nil {
@@ -157,59 +170,65 @@ func (p *Poster) reviewAlreadyPosted(ctx context.Context, pr plugin.PRContext, r
 	return alreadyPosted
 }
 
-// createReviewWithFallback CreateReview 三级降级投递：主路径被平台策略拒绝
-// （真实试点发现 PR 作者本人不能给自己提 blocking 评审）→ COMMENT 评论 →
-// 无行内意见纯评论兜底。返回是否投递成功与实附行内评论条数（末级兜底成功为 0）。
+// createReviewWithFallback 精准分类降级投递：
+//   - 仅当真实命中平台自审限制（isSelfReviewError）且 event != COMMENT 时降级 COMMENT 并附真实说明；
+//   - 其他错误（如行内位置 422）保留原始 event（不削弱 REQUEST_CHANGES 门禁），去行内并按 inlineCount=0 重建正文重试；
+//   - 仅在去行内后仍触发自审限制时才降为纯 COMMENT，彻底杜绝伪造同作者告警与正文谎报行内条数。
 func (p *Poster) createReviewWithFallback(ctx context.Context, pr plugin.PRContext,
-	rep reportview.Report, event, reviewBody string, comments []model.ReviewComment) (bool, int) {
-	reviewSent := false
-	postedInline := 0
-	if _, err := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
-		provider.CreateReviewOptions{
-			CommitID: pr.HeadSHA,
-			Event:    event,
-			Body:     reviewBody,
-			Comments: comments,
-		}); err != nil {
-		// 平台策略降级（真实试点发现）：PR 作者本人不能给自己提 blocking 评审
-		//（Forgejo/Gitea "reject your own pull is not allowed"）。生产部署应使用
-		// 独立 bot 账号；共用账号时自动降级为 COMMENT——审查记录仍然落地，
-		// 结论语义保留在评审 body 与总结评论中。
-		p.Log.Warn("argus.poster.review_failed", "error", err.Error(), "event", event,
-			"fallback", "COMMENT 评审")
-		fallbackBody := "⚠️ 平台限制：当前账号与 PR 作者相同，无法提交 " + event +
-			" 评审，已降级为评论。原判定：" + rep.VerdictText + "\n\n" + reviewBody
-		if _, err2 := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
-			provider.CreateReviewOptions{
-				CommitID: pr.HeadSHA,
-				Event:    "COMMENT",
-				Body:     fallbackBody,
-				Comments: comments,
-			}); err2 != nil {
-			// 行内意见可能整体非法（如全部行号越界）——去掉 comments 以纯评论事件兜底，
-			// 保住评审记录与结论语义（此前整轮评审事件直接丢失）。
-			p.Log.Warn("argus.poster.review_fallback_failed", "error", err2.Error(),
-				"fallback", "无行内意见评审")
-			if _, err3 := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
-				provider.CreateReviewOptions{
-					CommitID: pr.HeadSHA,
-					Event:    "COMMENT",
-					Body:     fallbackBody,
-				}); err3 != nil {
-				p.Log.Error("argus.poster.review_bare_failed", "error", err3.Error())
-				plugin.ReportPluginFailure(ctx, "poster:review")
-			} else {
-				reviewSent = true // 无行内兜底：postedInline 保持 0
-			}
-		} else {
-			reviewSent = true
-			postedInline = len(comments)
-		}
-	} else {
-		reviewSent = true
-		postedInline = len(comments)
+	rep reportview.Report, verdict, event string, comments []model.ReviewComment) (bool, int) {
+
+	primaryBody := buildReviewBody(rep, verdict, len(comments))
+	_, err := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+		provider.CreateReviewOptions{CommitID: pr.HeadSHA, Event: event, Body: primaryBody, Comments: comments})
+	if err == nil {
+		return true, len(comments)
 	}
-	return reviewSent, postedInline
+
+	selfPrefix := "⚠️ 平台限制：当前账号与 PR 作者相同，无法提交 " + event +
+		" 评审，已降级为评论。原判定：" + rep.VerdictText + "\n\n"
+	bareBody := buildReviewBody(rep, verdict, 0)
+
+	// 分支 A：真实命中自审限制 → 降级为 COMMENT 并先尝试保留行内评论
+	if isSelfReviewError(err) && event != "COMMENT" {
+		p.Log.Warn("argus.poster.review_self_restricted", "error", err.Error(), "event", event, "fallback", "COMMENT 评审")
+		if _, err2 := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+			provider.CreateReviewOptions{CommitID: pr.HeadSHA, Event: "COMMENT", Body: selfPrefix + primaryBody, Comments: comments}); err2 == nil {
+			return true, len(comments)
+		}
+		if len(comments) > 0 {
+			if _, err3 := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+				provider.CreateReviewOptions{CommitID: pr.HeadSHA, Event: "COMMENT", Body: selfPrefix + bareBody}); err3 == nil {
+				return true, 0
+			}
+		}
+		p.Log.Error("argus.poster.review_bare_failed", "error", err.Error())
+		plugin.ReportPluginFailure(ctx, "poster:review")
+		return false, 0
+	}
+
+	// 分支 B：非自审错误且附带行内意见 → 保留原始 event 去行内意见重试（不削弱合并门禁）
+	if len(comments) > 0 {
+		p.Log.Warn("argus.poster.review_inline_failed", "error", err.Error(), "event", event, "fallback", "保留原 event 无行内重试")
+		_, err2 := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+			provider.CreateReviewOptions{CommitID: pr.HeadSHA, Event: event, Body: bareBody})
+		if err2 == nil {
+			return true, 0
+		}
+		// 若去行内后仍暴露为自审限制，再降级为纯 COMMENT
+		if isSelfReviewError(err2) && event != "COMMENT" {
+			if _, err3 := p.SDK.CreateReview(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+				provider.CreateReviewOptions{CommitID: pr.HeadSHA, Event: "COMMENT", Body: selfPrefix + bareBody}); err3 == nil {
+				return true, 0
+			}
+		}
+		p.Log.Error("argus.poster.review_bare_failed", "error", err2.Error())
+		plugin.ReportPluginFailure(ctx, "poster:review")
+		return false, 0
+	}
+
+	p.Log.Error("argus.poster.review_bare_failed", "error", err.Error())
+	plugin.ReportPluginFailure(ctx, "poster:review")
+	return false, 0
 }
 
 // reviewTLDRMaxTop TL;DR「重点关注」最多列出的意见条数（severity 降序取顶）。

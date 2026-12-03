@@ -46,6 +46,9 @@ func runPostAndFinalize(r *Runner, ctx context.Context, task *storage.Task, pr *
 		plugin.ReportPluginFailure(ctx, "poster")
 		return fmt.Errorf("回帖失败: %w", err)
 	}
+	if res != nil && len(res.Degraded) > len(rep.Degraded) {
+		rep.Degraded = res.Degraded
+	}
 	r.recordReplyOutcome(ctx, task, storage.ReplyStatePosted, filterStats)
 	return r.finalizeAndAnnounce(ctx, task, pr, out, res, rep, diff, start)
 }

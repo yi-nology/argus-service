@@ -21,6 +21,11 @@ import (
 // postSummaryFor 生产路径：taskID 参与副作用幂等键（C1），Replayed 时直接取回
 // 既有 comment_id，不重复创建。
 func (p *Poster) postSummaryFor(ctx context.Context, taskID string, pr plugin.PRContext, body string) (int64, error) {
+	var clamped bool
+	body, clamped = clampCommentBody(body, maxCommentRunes)
+	if clamped {
+		p.Log.Warn("argus.poster.summary_clamped", "task", taskID, "limit", maxCommentRunes)
+	}
 	// ① review_targets.last_summary_comment_id 定位更新。
 	if id, ok, err := p.summaryFromTargetFor(ctx, taskID, pr, body); err != nil {
 		return 0, err

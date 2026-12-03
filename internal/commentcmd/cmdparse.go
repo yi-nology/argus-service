@@ -24,8 +24,12 @@ func isWordByte(b byte) bool {
 // 不命中），返回去空白剩余段。边界判定必须在 TrimSpace 之前做（参数本身可以
 // 字母开头，如 "testgen internal/x.go"）。
 func CutCommand(question, cmd string) (string, bool) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(question), cmd)
-	if !ok || (rest != "" && isWordByte(rest[0])) {
+	q := strings.TrimSpace(question)
+	if len(q) < len(cmd) || !strings.EqualFold(q[:len(cmd)], cmd) {
+		return "", false
+	}
+	rest := q[len(cmd):]
+	if rest != "" && isWordByte(rest[0]) {
 		return "", false
 	}
 	return strings.TrimSpace(rest), true

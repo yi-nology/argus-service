@@ -83,6 +83,9 @@ type Report struct {
 	// LLM 三段预渲染）。空 = detailed 模式不产出。Render 不消费——简报由
 	// poster 独立成第二条评论（决策者看简报、作者看深度报告，高低搭配）。
 	Decision string
+	// ReportMode 生效的报告模式（reportmode.Simple|Detailed|Both；空默认 detailed，
+	// 但 Decision 非空且 ReportMode 为空时 poster 兼容按 both 处理）。
+	ReportMode string
 
 	// TraceSection 需求追溯链段（批 F）：runner 从 Artifacts 预渲染
 	//（issue→AC→代码→测试四环+断链摘要），空 = 整段省略。零裁决影响。

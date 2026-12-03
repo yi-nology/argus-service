@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/notify"
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
@@ -71,7 +72,7 @@ func publishDelta(r *Runner, task *storage.Task, d plugin.AgentDelta) {
 		return
 	}
 	ev := progress.Event{
-		Type: progress.EventAgentDelta, TaskID: task.ID, Platform: task.Platform,
+		Type: progress.EventAgentDelta, TaskID: task.ID, Tenant: task.TenantID, Platform: task.Platform,
 		Owner: task.Owner, Repo: task.Repo, Number: task.Number,
 		AgentPhase: d.Phase, AgentIteration: d.Iteration,
 		Delta: d.Text, Seq: d.Seq, Final: d.Final,
@@ -92,8 +93,10 @@ func postStartMarker(r *Runner, ctx context.Context, task *storage.Task) {
 }
 
 // setStartMarker 的包级实现（转发壳见原文件）。
+// 评测模式（DryRun）、本地 diff 预审与无 PR 坐标任务严禁写入远端评论，
+// 防止违反零外部副作用契约或在生产 PR 永久残留“审查中”僵尸评论。
 func setStartMarker(r *Runner, ctx context.Context, task *storage.Task, body string) {
-	if r.SDK == nil {
+	if r.SDK == nil || task == nil || task.DryRun || task.Kind == domain.TaskKindDiffPreview || task.Number == "" {
 		return
 	}
 	if comments, err := r.SDK.ListIssueComments(ctx, task.Platform, task.Owner, task.Repo, task.Number); err == nil {

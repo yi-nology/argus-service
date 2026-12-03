@@ -8,6 +8,7 @@ import (
 	oekitbootstrap "github.com/oekit/bootstrap"
 	argusworker "github.com/yi-nology/argus/internal/worker"
 
+	"github.com/oekit/concurrency/async"
 	"github.com/oekit/logx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dream"
@@ -31,22 +32,34 @@ func startPollLeader(ctx context.Context, app *oekitbootstrap.App, store *storag
 	return pollElector
 }
 
+// startWorkerPoolLifecycle 启动 worker pool 并返回与 app.Context() 解耦的优雅关停函数：
+// SIGTERM 第一阶段先取消 app.Context()，若把 app.Context() 传给 wp.Start，上游
+// oagentkit/queue 会把 runCtx/hbCtx 一并级联取消，导致 ARGUS_WORKER_GRACE 排水窗口
+// 彻底失效。改用独立根 ctx，由 wp.Close(closeCtx) 在宽限期内先停抢新任务、等在途
+// 自然完成，超时再硬取消，最后 defer poolCancel() 兜底释放。
+func startWorkerPoolLifecycle(wp *oagentworker.Pool) func(context.Context) error {
+	poolCtx, poolCancel := context.WithCancel(context.Background())
+	wp.Start(poolCtx)
+	return func(closeCtx context.Context) error {
+		defer poolCancel()
+		return wp.Close(closeCtx)
+	}
+}
+
 // startWorkerPool worker pool 装配（§10.4 DB 即队列；两阶段优雅停机）。
 // GitHub App refresher 停机收编已随 v5.3.2 TokenSource 迁移移除：installation
 // token 改为每请求取值 + 临期懒续期，无后台 goroutine，停机序列无 SDKCtx 侧动作。
-func startWorkerPool(ctx context.Context, app *oekitbootstrap.App, store *storage.Store,
+func startWorkerPool(_ context.Context, app *oekitbootstrap.App, store *storage.Store,
 	sys *System, cfg *config.Config, log logx.Logger) {
 	wp := &oagentworker.Pool{Queue: &argusworker.StoreQueue{Store: store},
 		N: cfg.MaxConcurrentTasks, Log: log, Run: sys.Runner.Execute}
-	wp.Start(ctx)
+	closeFn := startWorkerPoolLifecycle(wp)
 	// 排水宽限可配（v3.8.0 ARGUS_WORKER_GRACE，默认 60s）：grace < 典型任务时长时
 	// 每次发布必打断重跑。排水时限经资源独立预算编码（queue v0.13.0 Close(ctx)
 	// 契约 + bootstrap AddResourceTimeout）：不与 close 阶段共享预算、不被全局
 	// ShutdownTimeout 封顶；硬取消后 worker 未退出时 Close 返回 ErrWorkersStuck
 	// 上抛（「停机不干净」从日志升级为返回值）。
-	app.AddResourceTimeout("worker", cfg.WorkerGrace, func(ctx context.Context) error {
-		return wp.Close(ctx)
-	})
+	app.AddResourceTimeout("worker", cfg.WorkerGrace, closeFn)
 }
 
 // addTicker fail-loud 注册 ticker：重名等注册失败 Warn 留痕（静默缺席 =
@@ -96,7 +109,8 @@ func addPruneTickers(ctx context.Context, wm *oekitbootstrap.WorkerManager, stor
 				log.Info("argus.boot.pruned_usage", "removed", n)
 			}
 		}
-		pruneOnce(ctx)
+		// 异步执行首轮清理：绝不在 StartSubsystems 主线同步全表扫库阻塞 startHTTP 就绪。
+		async.GoSafe(func() { pruneOnce(ctx) })
 		addTicker(wm, log, "task-prune", 24*time.Hour, pruneOnce)
 	} else {
 		log.Warn("argus.boot.retention_disabled", "hint",

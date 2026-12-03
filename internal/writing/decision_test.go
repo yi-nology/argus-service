@@ -80,24 +80,26 @@ func TestDecisionBriefLLMError(t *testing.T) {
 func TestFindingsDigest(t *testing.T) {
 	long := strings.Repeat("x", 130)
 	out := findingsDigest([]domain.Finding{
+		{File: "c1.go", Line: 9, Severity: "CRITICAL", Comment: "命令注入"},
 		{File: "h1.go", Line: 1, Severity: "HIGH", Comment: long},
 		{File: "h2.go", Line: 2, Severity: "high", Comment: "严重"},
 		{File: "m.go", Line: 3, Severity: "Medium", Comment: "中"},
 		{File: "l.go", Line: 4, Severity: "low", Comment: "轻"},
 		{File: "u.go", Line: 5, Severity: "URGENT", Comment: "未知词表"},
 	})
-	// 统计行：HIGH/URGENT/Medium 归一后 high=2 low=2 medium=1（共 5 条）。
-	if !strings.Contains(out, "意见统计：high=2 medium=1 low=2（共 5 条）") {
+	// 统计行：CRITICAL/HIGH/URGENT/Medium 归一后 critical=1 high=2 medium=1 low=2（共 6 条）。
+	if !strings.Contains(out, "意见统计：critical=1 high=2 medium=1 low=2（共 6 条）") {
 		t.Fatalf("统计行不符:\n%s", out)
 	}
 	// HIGH（截断）在 high 段，截断形态 117+"..."。
 	if !strings.Contains(out, "h1.go:1 "+long[:117]+"...") {
 		t.Fatalf("截断说明不符:\n%s", out)
 	}
-	// severity 降序：high 段先于 low 段；未知词表条目归 low 段末位。
+	// severity 降序：critical 先于 high，high 先于 low；未知词表归 low 末位。
+	iCrit := strings.Index(out, "c1.go:9")
 	iHigh := strings.Index(out, "h2.go:2")
 	iLow := strings.Index(out, "u.go:5")
-	if iHigh < 0 || iLow < 0 || iHigh > iLow {
-		t.Fatalf("severity 降序不符: high@%d low@%d\n%s", iHigh, iLow, out)
+	if iCrit < 0 || iHigh < 0 || iLow < 0 || iCrit > iHigh || iHigh > iLow {
+		t.Fatalf("severity 降序不符: crit@%d high@%d low@%d\n%s", iCrit, iHigh, iLow, out)
 	}
 }

@@ -130,14 +130,28 @@ func ensureWebhooksAtStartup(store *storage.Store, sys *System, cfg *config.Conf
 }
 
 // startPoller 轮询兜底任务源（v3.0.1 改造：平台入站 webhook 不可达环境）。
+// 合并静态 ARGUS_POLL_REPOS 与管理面动态登记的 tenant_repos 清单。
 func startPoller(ctx context.Context, sys *System, store *storage.Store, cfg *config.Config,
 	targets []poller.Target, log logx.Logger, pollElector *oagentworker.LeaderElector) {
-	if cfg.PollInterval <= 0 || len(targets) == 0 {
+	if cfg.PollInterval <= 0 {
 		return
 	}
-	pl := &poller.Poller{SDK: sys.SDK, Store: store, Targets: targets,
+	pl := &poller.Poller{
+		SDK: sys.SDK, Store: store, Targets: targets,
 		Interval: cfg.PollInterval, SkipDraft: cfg.SkipDraft, Log: log, Bus: sys.Bus,
-		IsLeader: pollElector.IsLeader}
+		IsLeader: pollElector.IsLeader,
+		DynamicTargets: func(c context.Context) []poller.Target {
+			rows, err := store.ListTenantRepos(c)
+			if err != nil {
+				return nil
+			}
+			out := make([]poller.Target, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, poller.Target{Platform: r.Platform, Owner: r.Owner, Repo: r.Repo})
+			}
+			return out
+		},
+	}
 	if sys.Service != nil {
 		pl.Allowed = sys.Service.PlatformAllowedForTenant
 	}

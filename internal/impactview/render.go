@@ -87,18 +87,18 @@ func RenderReportSection(s *Snapshot) string {
 		b.WriteString("```mermaid\n" + mermaid + "```\n")
 		// v5.6.3 caller 预算图注：被剪边必须让读者知道是视图剪裁而非完整面
 		if trimmedCallers > 0 {
-			fmt.Fprintf(&b, "\n> 调用方边按评论图预算剪裁 %d 条（每符号≤%d）；函数级细节用交互视图（`GET /tasks/:id/impact`）。\n",
+			fmt.Fprintf(&b, "\n> 调用方边按评论图预算剪裁 %d 条（每符号≤%d）；函数级细节可在 Argus 控制台任务影响面交互视图查看。\n",
 				trimmedCallers, maxCallerPerSym)
 		}
 		// 截断注明（渲染端点在 keep 集外的边会静默消失——与悬挂边同形态，
 		// 必须让读者知道这是视图截断而非完整面）
 		if len(s.Nodes) > MaxMermaidNodes {
-			fmt.Fprintf(&b, "\n> 图示按影响权重截断至 %d 节点；完整影响面见交互视图（`GET /tasks/:id/impact`）或 MCP `get_impact`。\n", MaxMermaidNodes)
+			fmt.Fprintf(&b, "\n> 图示按影响权重截断至 %d 节点；完整影响面请在 Argus 控制台任务影响面交互视图查看。\n", MaxMermaidNodes)
 		}
 	} else if l := RenderList(s); l != "" {
 		b.WriteString(l + "\n")
 		if len(s.Nodes) > MaxMermaidNodes {
-			b.WriteString("\n> 清单已截断；完整影响面见交互视图（`GET /tasks/:id/impact`）或 MCP `get_impact`。\n")
+			b.WriteString("\n> 清单已截断；完整影响面请在 Argus 控制台任务影响面交互视图查看。\n")
 		}
 	}
 	// 函数级图 diff（v3.185.0）：图 + 清单双形态，无数据整块省略

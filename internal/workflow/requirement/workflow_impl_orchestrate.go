@@ -81,6 +81,8 @@ func run(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budget)
 func runReviewOnly(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budget) (*plugin.WorkflowOutput, error) {
 	start := time.Now()
 	task.Budget = budget
+	// 与 Run 同步记录本轮起点的主备切换基线，防进程内历史 failover 永久触发 R5.L。
+	w.llmFailoverBase = obs.LLMFailoverTotal()
 	rc := w.loadRepoConfig(ctx, task)
 	// R2 摘要供 R4 插件复用（失败降级，同 Run）；checkpoint 复用/落库与 Run 同款
 	//（v3.49.0 补齐：此前 code_review/visual_check 任务重试时 R2 每次全量重跑）。

@@ -48,14 +48,17 @@ func injectOCRDelegate(r *Runner, ctx context.Context, pr *plugin.PRContext,
 		return
 	}
 	key := worktreeKey(pr)
-	dir, err := r.wcFor(ctx).Ensure(ctx, key)
+	pool := r.wcFor(ctx)
+	dir, err := ensureWorkcopyWithRetry(ctx, r.Log, "ocr", func(c context.Context) (string, error) {
+		return pool.Ensure(c, key)
+	})
 	if err != nil {
 		// workcopy 错误链可能携带带凭证 clone URL（git 回显 origin URL），进日志前
 		// 统一脱敏——与 §10.2 任务失败信息同纪律
 		r.Log.Warn("argus.ocrdeleg.workcopy_failed", "error", logredact.Redact(err.Error()))
 		return
 	}
-	defer r.wcFor(ctx).Release(key)
+	defer pool.Release(key)
 	r.injectOCRDelegateInDir(ctx, dir, pr, paths, ptask)
 }
 
@@ -310,6 +313,10 @@ var workcopyRetryBase = 2 * time.Second
 // 单次失败后 4 秒内即可恢复；原零重试会让整单审查丧失本地工作副本、search_code 与 0ms get_file。
 func ensureWorkcopyWithRetry(ctx context.Context, log interface{ Warn(string, ...any) },
 	caller string, fn func(context.Context) (string, error)) (string, error) {
+	gate := workcopyGateFrom(ctx)
+	if prevErr, tripped := gate.shortCircuit(); tripped {
+		return "", prevErr
+	}
 	const maxAttempts = 3
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -319,6 +326,7 @@ func ensureWorkcopyWithRetry(ctx context.Context, log interface{ Warn(string, ..
 		}
 		lastErr = err
 		if attempt == maxAttempts || !isTransientWorkcopyErr(err) {
+			gate.markFailed(err)
 			return "", err
 		}
 		delay := workcopyRetryBase * time.Duration(1<<uint(attempt-1))
@@ -334,6 +342,7 @@ func ensureWorkcopyWithRetry(ctx context.Context, log interface{ Warn(string, ..
 		case <-timer.C:
 		}
 	}
+	gate.markFailed(lastErr)
 	return "", lastErr
 }
 

@@ -70,8 +70,8 @@ func budgetGate(r *Runner, ctx context.Context, task *storage.Task, knobs taskKn
 
 // rejectByBudget 的包级实现（转发壳见原文件）。
 func rejectByBudget(r *Runner, ctx context.Context, task *storage.Task, reason, markerTail string) {
-	// 原顺序「写库 → marker → 公告」：marker 经 AfterWrite 在 fenced 判定前执行
-	// （fenced 时也照旧运行），写库失败时错误分支补跑。
+	// 预算拒绝属永久性失败（NoRetry=true），且 marker 走 AfterWriteLive：仅未 fenced
+	// 时更新 PR 评论，防止僵尸实例篡改接管方状态。
 	updateMarker := func() {
 		r.setStartMarker(ctx, task, fmt.Sprintf(
 			"❌ Argus 审查失败：%s——%s\n\n<!-- argus:start task_id=%s -->",
@@ -79,10 +79,10 @@ func rejectByBudget(r *Runner, ctx context.Context, task *storage.Task, reason, 
 	}
 	_, ferr := finishTask(r, ctx, terminalWrite{
 		Task: task, Cause: causeFailed, FailReason: reason,
-		Announce: true, AfterWrite: updateMarker,
+		Announce: true, NoRetry: true, AfterWriteLive: updateMarker,
 	})
 	if ferr != nil {
-		// 写库失败：AfterWrite 未执行，按原失败路径补跑 marker 后公告并记指标。
+		// 写库失败：AfterWriteLive 未执行，按原失败路径补跑 marker 后公告并记指标。
 		r.Log.Warn("argus.runner.finish_failed", "task", task.ID, "error", ferr.Error())
 		updateMarker()
 		r.announceTerminal(ctx, task, storage.StatusFailed, "", nil, reason)

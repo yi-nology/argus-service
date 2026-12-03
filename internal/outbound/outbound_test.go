@@ -59,7 +59,7 @@ func (l *recordLogger) first() string {
 
 func resetSettings(t *testing.T) {
 	t.Helper()
-	t.Cleanup(func() { Configure(ModeWarn, nil, nil) })
+	t.Cleanup(func() { Configure(ModeEnforce, nil, nil) })
 }
 
 // TestCheckSemiTrusted 半可信判据表：公网放行；私网/回环/链路本地/元数据/
@@ -163,12 +163,12 @@ func TestNormalizeAllow(t *testing.T) {
 	}
 }
 
-func TestConfigureInvalidModeFallsBackWarn(t *testing.T) {
+func TestConfigureInvalidModeFallsBackEnforce(t *testing.T) {
 	resetSettings(t)
 	lg := newRecordLogger()
 	Configure(Mode("bogus"), nil, lg)
-	if s := loadSettings(); s.mode != ModeWarn {
-		t.Fatalf("非法模式应回退 warn，got %s", s.mode)
+	if s := loadSettings(); s.mode != ModeEnforce {
+		t.Fatalf("非法模式应 fail-closed 回退 enforce，got %s", s.mode)
 	}
 	if lg.first() != "argus.outbound.mode_invalid" {
 		t.Fatalf("非法模式应记录告警: %v", lg.warns)
@@ -177,12 +177,12 @@ func TestConfigureInvalidModeFallsBackWarn(t *testing.T) {
 
 func TestConfigureFromEnv(t *testing.T) {
 	resetSettings(t)
-	t.Setenv(envMode, "enforce")
+	t.Setenv(envMode, "warn")
 	t.Setenv(envAllow, " example.com , 1.1.1.1 ")
 	lg := newRecordLogger()
 	ConfigureFromEnv(lg)
 	s := loadSettings()
-	if s.mode != ModeEnforce || len(s.allow) != 2 {
+	if s.mode != ModeWarn || len(s.allow) != 2 {
 		t.Fatalf("环境配置不符: mode=%s allow=%v", s.mode, s.allow)
 	}
 	if lg.firstInfo() != "argus.outbound.configured" {
@@ -191,15 +191,15 @@ func TestConfigureFromEnv(t *testing.T) {
 
 	t.Setenv(envMode, "BOGUS")
 	ConfigureFromEnv(newRecordLogger())
-	if loadSettings().mode != ModeWarn {
-		t.Fatal("非法模式环境变量应回退 warn")
+	if loadSettings().mode != ModeEnforce {
+		t.Fatal("非法模式环境变量应 fail-closed 回退 enforce")
 	}
 
 	t.Setenv(envMode, "")
 	t.Setenv(envAllow, "")
 	ConfigureFromEnv(logx.Nop())
-	if loadSettings().mode != ModeWarn {
-		t.Fatal("未配置模式应缺省 warn")
+	if loadSettings().mode != ModeEnforce {
+		t.Fatal("未配置模式应缺省 enforce")
 	}
 }
 
@@ -228,13 +228,13 @@ func TestNoRawURLLeak(t *testing.T) {
 	}
 }
 
-// TestDefaultModeIsWarn 未 Configure 时缺省 warn（首版不改变线上行为）。
-func TestDefaultModeIsWarn(t *testing.T) {
+// TestDefaultModeIsEnforce 未 Configure 时默认 fail-closed（enforce）。
+func TestDefaultModeIsEnforce(t *testing.T) {
 	old := current.Load()
 	t.Cleanup(func() { current.Store(old) })
 	current.Store(nil)
-	if s := loadSettings(); s.mode != ModeWarn {
-		t.Fatalf("缺省模式应为 warn，got %s", s.mode)
+	if s := loadSettings(); s.mode != ModeEnforce {
+		t.Fatalf("缺省模式应为 enforce，got %s", s.mode)
 	}
 }
 
