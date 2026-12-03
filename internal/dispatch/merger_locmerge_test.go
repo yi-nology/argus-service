@@ -69,3 +69,36 @@ func TestMergeKeepsDistinctLocationsSeparate(t *testing.T) {
 		t.Fatalf("不同位置应保持独立，实际 %d: %+v", len(mf.Findings), mf.Findings)
 	}
 }
+
+// TestMergeDeduplicatesRedundantLongComments 回归 43 生产 dubbo.rs:459 / basic.vue:337：
+// 两专家在同位置写两篇高度同义的 200+ 字分析时，只合署名不拼双份全文。
+func TestMergeDeduplicatesRedundantLongComments(t *testing.T) {
+	c1 := "错误计数并没有真正落在黑名单判定之内，本 PR 声明的目的未达成。新增的 match info.resp_status 与前面的闭合花括号处于同一层级，位于黑名单 if 块之外执行，被黑名单丢弃的响应仍会执行 inc_req_err/inc_resp_err 污染错误指标。修法：把 match 整体移入黑名单 if 块内。"
+	c2 := "新增的错误计数块并没有落在黑名单判定之内，本 PR 声明的目的没有达成。diff 上下文显示闭合黑名单 if 块之后才插入 match info.resp_status，位于黑名单 if 块之外。后果：命中黑名单的响应仍会执行 inc_req_err/inc_resp_err 污染错误指标。修复：把该 match 块移入黑名单 if 块之内。"
+	m := NewMerger(nil, logx.Nop())
+	mf, err := m.Merge(context.Background(), regretTestPR(), "t-dup",
+		[]Outcome{
+			{Name: "correctness", Result: &plugin.Result{Findings: []domain.Finding{
+				{File: "dubbo.rs", Line: 459, Severity: plugin.SeverityMedium, Comment: c1},
+			}}},
+			{Name: "security", Result: &plugin.Result{Findings: []domain.Finding{
+				{File: "dubbo.rs", Line: 459, Severity: plugin.SeverityHigh, Comment: c2, SuggestedFix: "move inside if"},
+			}}},
+		}, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mf.Findings) != 1 {
+		t.Fatalf("应合并为 1 条: %d", len(mf.Findings))
+	}
+	f := mf.Findings[0]
+	if f.By != "correctness,security" || f.Severity != plugin.SeverityHigh {
+		t.Fatalf("署名与高严重度应合并: by=%q sev=%q", f.By, f.Severity)
+	}
+	if strings.Contains(f.Comment, "同位置补充") {
+		t.Fatalf("高相似长评语不应拼出双份复读: %q", f.Comment)
+	}
+	if f.SuggestedFix != "move inside if" {
+		t.Fatalf("主条目缺 SuggestedFix 时应补齐: %q", f.SuggestedFix)
+	}
+}

@@ -32,14 +32,16 @@ func traceSection(artifacts map[string]string) string {
 	if tc.SourceRef != "" {
 		tb.WriteString("- 来源锚: " + tc.SourceRef + "\n")
 	}
-	tb.WriteString("\n| AC | 代码 | 测试 | 断链 |\n|---|---|---|---|\n")
-	for _, tr := range rows {
-		tests := tr.TestStatus
-		if len(tr.Tests) > 0 {
-			tests = strings.Join(tr.Tests, ",") + "（" + tr.TestStatus + "）"
+	if len(rows) > 0 {
+		tb.WriteString("\n| AC | 代码 | 测试 | 断链 |\n|---|---|---|---|\n")
+		for _, tr := range rows {
+			tests := tr.TestStatus
+			if len(tr.Tests) > 0 {
+				tests = strings.Join(tr.Tests, ",") + "（" + tr.TestStatus + "）"
+			}
+			tb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
+				tr.ACID, strings.Join(tr.CodeFiles, ","), tests, tr.CodeStatus))
 		}
-		tb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
-			tr.ACID, strings.Join(tr.CodeFiles, ","), tests, tr.CodeStatus))
 	}
 	if len(tc.Broken) > 0 {
 		tb.WriteString("\n断链: " + strings.Join(tc.Broken, "、") + "\n")

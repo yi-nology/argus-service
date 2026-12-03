@@ -37,8 +37,10 @@ func TestRenderFullReport(t *testing.T) {
 		"## 📋 Argus 需求复核报告（需求源: issue #12）",
 		"### 验收清单完成度: 1/2 ⛔",
 		"❌ **AC-2** 支持登出 — missing",
-		"### ⚠️ 需求外改动（scope creep）",
+		"<summary>已实现 1 条（点击展开）</summary>",
+		"<summary>⚠️ 需求外改动（1 处，供参考）</summary>",
 		"`a.go:10` **[HIGH]** SQL 拼接 — by ocr",
+		"<summary>💡 低危建议（1 条，可选参考）</summary>",
 		"### 结论: ⛔ 需求未完成（1 项未达标）（R5.1）",
 		"> task `t-abc` · 插件: correctness,ocr · 耗时 1s · tokens 12345",
 		"2 条历史意见已被标记为误报",
@@ -316,13 +318,61 @@ func TestRenderAllPassComplianceFolds(t *testing.T) {
 	if !strings.Contains(out, "✅ **AC-1** 支持登录") {
 		t.Fatalf("折叠内应保留逐条清单:\n%s", out)
 	}
-	// 对照组：未全过不折叠
+	// 对照组：部分未达标时只展开问题行、已实现行折进 details
 	rep.ACs[1].Status = plugin.ACMissing
 	out2 := Render(rep)
-	if strings.Contains(out2, "（点击展开）") {
-		t.Fatalf("未全过清单不应折叠:\n%s", out2)
+	if strings.Contains(out2, "验收清单 2 条全部实现") {
+		t.Fatalf("未全过清单不应走全过折叠:\n%s", out2)
+	}
+	if !strings.Contains(out2, "<summary>已实现 1 条（点击展开）</summary>") {
+		t.Fatalf("部分通过时已实现条应单独折叠:\n%s", out2)
 	}
 	if !strings.Contains(out2, "❌ **AC-2** 支持登出 — missing") {
-		t.Fatalf("未全过应逐条展开:\n%s", out2)
+		t.Fatalf("未全过问题项应直接展开:\n%s", out2)
+	}
+}
+
+// TestRenderSlim20Layout 验证报告瘦身 2.0：结论先行、LOW 折叠、重复修复去重、
+// 超长修复折叠、降级与完备性合一去重。
+func TestRenderSlim20Layout(t *testing.T) {
+	dupFix := "IpProtocol::UDP | IpProtocol::ICMPV4 => flow_config.rrt_udp_timeout,"
+	longFix := "line1\nline2\nline3\nline4\nline5\nline6\nline7"
+	rep := Report{
+		TaskID: "t-s2", HeadSHA: "abc", Version: "v9.9.1",
+		ShowCompliance: true,
+		ACs: []ACCheckView{
+			{ID: "AC-1", Text: "已完", Status: plugin.ACImplemented, Evid: "a.go:1"},
+			{ID: "AC-2", Text: "缺项", Status: plugin.ACMissing, Evid: "缺失"},
+		},
+		Findings: []domain.Finding{
+			{File: "a.go", Line: 10, Severity: plugin.SeverityMedium, Comment: "中危问题，改法见 " + dupFix, By: "ocr", SuggestedFix: dupFix},
+			{File: "b.go", Line: 20, Severity: plugin.SeverityHigh, Comment: "高危问题", By: "security", SuggestedFix: longFix},
+			{File: "c.go", Line: 30, Severity: plugin.SeverityLow, Comment: "低危提示一", By: "correctness"},
+		},
+		Degraded:     []string{"ocr 未参与（exit 1）"},
+		Completeness: []string{"以下插件未实际产出：ocr（执行失败）", "diff 被截断"},
+		VerdictText:  "⛔ 存在高危问题", Rule: "R5.2",
+	}
+	out := Render(rep)
+	if strings.Index(out, "### 结论:") > strings.Index(out, "### 🔍 代码审查意见") {
+		t.Fatalf("结论必须置于代码审查意见之前:\n%s", out)
+	}
+	if !strings.Contains(out, "> 验收 1/2 ｜ 意见 🔴 1 高危 · 🟡 1 中危 · ⚪ 1 低危") {
+		t.Fatalf("缺顶部紧凑统计行:\n%s", out)
+	}
+	if strings.Contains(out, "**建议修复：**") {
+		t.Fatalf("正文已含相同代码时应跳过重复 SuggestedFix 块:\n%s", out)
+	}
+	if !strings.Contains(out, "<details><summary>建议修复（7 行）</summary>") {
+		t.Fatalf("超过 6 行的修复块应折叠:\n%s", out)
+	}
+	if !strings.Contains(out, "<summary>💡 低危建议（1 条，可选参考）</summary>") {
+		t.Fatalf("存在中高危时低危建议应折叠:\n%s", out)
+	}
+	if !strings.Contains(out, "<details><summary>⚠️ 完备性检查与运行注记（2 项）</summary>") {
+		t.Fatalf("降级与完备性应合一折叠并去重重复插件失败项:\n%s", out)
+	}
+	if strings.Contains(out, "以下插件未实际产出") {
+		t.Fatalf("已在降级说明中的插件失败项不应在完备性中重复出现:\n%s", out)
 	}
 }

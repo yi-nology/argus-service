@@ -8,18 +8,23 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
-// renderCompliance 验收清单完成度节（含 scope creep）。
-func renderCompliance(b *strings.Builder, r Report) {
+// renderComplianceSource 续写标题行尾的「（需求源: …）」并换行（保持标题相邻契约）。
+func renderComplianceSource(b *strings.Builder, r Report) {
 	src := r.ReqSource
 	if src == "" {
 		src = "未关联"
 	}
 	fmt.Fprintf(b, "（需求源: %s）\n", fence.EscapeUntrusted(src))
+}
 
+// renderCompliance 验收清单完成度节（含 scope creep）。
+// 报告瘦身 2.0：仅展开未达标项（❌/⚠️/❓），已实现项（✅）自动折叠进 details；
+// 需求外改动（scope creep）同样折叠进 details，不把主屏挤到下方。
+func renderCompliance(b *strings.Builder, r Report) {
 	done, total := complianceProgress(r.ACs)
 	switch {
 	case total == 0:
-		b.WriteString("\n\n### 验收清单完成度\n\n**无验收清单（需求模糊或未关联，需人工确认）**\n")
+		b.WriteString("\n### 验收清单完成度\n\n**无验收清单（需求模糊或未关联，需人工确认）**\n")
 	default:
 		icon := "✅"
 		if done < total {
@@ -31,7 +36,7 @@ func renderCompliance(b *strings.Builder, r Report) {
 				}
 			}
 		}
-		fmt.Fprintf(b, "\n\n### 验收清单完成度: %d/%d %s\n", done, total, icon)
+		fmt.Fprintf(b, "\n### 验收清单完成度: %d/%d %s\n", done, total, icon)
 		// v5.7.1 运行中断 banner：全灭/大面积中断时收敛为顶部一段说明，
 		// AC 行只留短后缀（jianmu MR47 实弹：24-30 行同款长文案刷屏）。
 		rtFail := 0
@@ -44,36 +49,46 @@ func renderCompliance(b *strings.Builder, r Report) {
 			fmt.Fprintf(b, "\n> ⚠️ **本轮 %d/%d 条判定被运行中断**（限流/超时类瞬时故障）：判定作废、非需求不可验证；下方逐条仅留短注，建议错峰重跑任务。\n",
 				rtFail, total)
 		}
-		if done == total {
-			// 报告瘦身（2026-12-03）：全部实现时逐条清单与结论行重复占屏，
-			// 折叠进 details；未全过保持逐条展开——问题行需要醒目。
+		switch {
+		case done == total:
 			fmt.Fprintf(b, "\n<details>\n<summary>验收清单 %d 条全部实现（点击展开）</summary>\n\n", total)
-			for _, ac := range r.ACs {
-				detail := ac.Evid
-				if detail == "" {
-					detail = "—"
-				}
-				fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
-					fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
-			}
+			writeACLines(b, r.ACs)
 			b.WriteString("\n</details>\n")
-		} else {
+		case done > 0:
+			var pending, passed []ACCheckView
 			for _, ac := range r.ACs {
-				detail := ac.Evid
-				if detail == "" {
-					detail = "—"
+				if ac.Status == plugin.ACImplemented {
+					passed = append(passed, ac)
+				} else {
+					pending = append(pending, ac)
 				}
-				fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
-					fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
 			}
+			writeACLines(b, pending)
+			fmt.Fprintf(b, "\n<details>\n<summary>已实现 %d 条（点击展开）</summary>\n\n", len(passed))
+			writeACLines(b, passed)
+			b.WriteString("\n</details>\n")
+		default:
+			writeACLines(b, r.ACs)
 		}
 	}
 
 	if len(r.ScopeCreep) > 0 {
-		b.WriteString("\n### ⚠️ 需求外改动（scope creep）\n")
+		fmt.Fprintf(b, "\n<details>\n<summary>⚠️ 需求外改动（%d 处，供参考）</summary>\n\n", len(r.ScopeCreep))
 		for _, sc := range r.ScopeCreep {
 			fmt.Fprintf(b, "- %s: %s\n", fence.EscapeUntrusted(sc.File), fence.EscapeUntrusted(sc.Note))
 		}
+		b.WriteString("\n</details>\n")
+	}
+}
+
+func writeACLines(b *strings.Builder, acs []ACCheckView) {
+	for _, ac := range acs {
+		detail := ac.Evid
+		if detail == "" {
+			detail = "—"
+		}
+		fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
+			fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
 	}
 }
 
