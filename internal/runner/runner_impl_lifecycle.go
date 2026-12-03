@@ -236,8 +236,12 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 
 	resultJSON, _ := json.Marshal(toResultPayload(out, diff.Text))
 	cause := causeDone
+	failReason := ""
 	if res.Stale {
-		cause = causeStale // findings/指纹已入库，不回帖不覆盖（§10.2）
+		// findings/指纹已入库，不回帖不覆盖（§10.2）；过期原因落库供详情页
+		// 解释「已过期」语义，避免控制台只显示状态不给原因（v9.9.1）。
+		cause = causeStale
+		failReason = "结果过期：该 PR 已有更晚创建的任务接管本次审查，结果已入库但未回帖（报告可查看）"
 	}
 	status := terminalStatus(cause)
 	// 写后旁路（base 顺序：debug → sink → marker → 公告）：fenced 时 base 早退，
@@ -309,6 +313,7 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 		Verdict:          out.Verdict,
 		Report:           reportview.Render(rep),
 		ResultJSON:       string(resultJSON),
+		FailReason:       failReason,
 		Tokens:           out.Tokens,
 		SummaryCommentID: res.SummaryCommentID,
 		Out:              out,

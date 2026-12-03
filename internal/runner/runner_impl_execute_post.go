@@ -49,6 +49,12 @@ func runPostAndFinalize(r *Runner, ctx context.Context, task *storage.Task, pr *
 	if res != nil && len(res.Degraded) > len(rep.Degraded) {
 		rep.Degraded = res.Degraded
 	}
-	r.recordReplyOutcome(ctx, task, storage.ReplyStatePosted, filterStats)
+	// 回帖结果如实记账（v9.9.1）：stale=结果过期未回帖，不得记 posted——
+	// 否则详情页出现「已过期 + 已回帖」自相矛盾（20 环境 t-527b0822 实测抓获）。
+	replyState := storage.ReplyStatePosted
+	if res != nil && res.Stale {
+		replyState = storage.ReplyStateStale
+	}
+	r.recordReplyOutcome(ctx, task, replyState, filterStats)
 	return r.finalizeAndAnnounce(ctx, task, pr, out, res, rep, diff, start)
 }
