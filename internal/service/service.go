@@ -118,6 +118,14 @@ type Service struct {
 	// FixPushConfirm T4 confirm 推送执行体（bootstrap 注入 runner.ConfirmFixPush；
 	// nil = /fix-push/confirm 回 503）。
 	FixPushConfirmFn FixPushConfirmFunc
+
+	// loginGuard 登录防暴力破解滑窗守卫（IP + 用户名双维度锁定）。
+	loginGuardMu sync.Mutex
+	loginGuard   *loginBruteGuard
+
+	// sso 企业级 OIDC / OAuth2 单点登录状态管理器（PKCE + 一次性换票）。
+	ssoMu sync.Mutex
+	sso   *ssoManager
 }
 
 // Logger service 层的最小日志接口（logx.Logger 满足）。

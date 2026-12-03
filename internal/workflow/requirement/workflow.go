@@ -7,6 +7,7 @@ package requirement
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
@@ -153,6 +154,10 @@ type Workflow struct {
 	// MergeTaskStageArtifacts 是读-改-写合并，fan-out 并发落键不加锁会丢更新。
 	// 任务级实例锁，与 R1/R2 的顺序落库互不竞争。
 	ckptMu sync.Mutex
+
+	// R3RateLimitCooldown R3 遭遇上游 429 限流中断时的错峰冷却时长（<=0 默认 60s；
+	// <0 禁用错峰重试；单测可设极短值如 time.Millisecond 验证重试链）。
+	R3RateLimitCooldown time.Duration
 }
 
 // skillsForKind 任务类型 → R4 分派的技能词表。

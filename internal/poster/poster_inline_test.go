@@ -215,18 +215,35 @@ func TestSendReview_ThreeLevelFallback(t *testing.T) {
 // 全部降级失败 → 0 条且不 panic（report 面已计失败）。
 func TestSendReview_AllFallbacksFail(t *testing.T) {
 	fp := newFakePlatform()
-	always := fmt.Errorf("boom")
-	fp.reviewErrs = []error{always, always, always}
+	selfErr := fmt.Errorf("reject your own pull is not allowed")
+	boom := fmt.Errorf("boom")
+	fp.reviewErrs = []error{selfErr, boom, boom}
 	p, store := newTestPoster(t, fp)
 	task := mkTask("t-all-fail")
 	if err := store.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
 	rep := mkRep(task.ID)
-	if n := p.sendReview(context.Background(), mkPR(), rep, "comment", nil); n != 0 {
+	comments := []model.ReviewComment{{Path: "pkg/a.go", Line: 1, Body: "x"}}
+	if n := p.sendReview(context.Background(), mkPR(), rep, "request_changes", comments); n != 0 {
 		t.Fatalf("全失败应返回 0: %d", n)
 	}
 	if fp.reviewCount() != 3 {
-		t.Fatalf("仍应尝试三次: %d", fp.reviewCount())
+		t.Fatalf("自审+带行内全失败应尝试三次: %d", fp.reviewCount())
+	}
+
+	// 本身已是 COMMENT 且无行内评论时，失败一次即收口，不再无意义重放相同请求。
+	fp2 := newFakePlatform()
+	fp2.reviewErrs = []error{boom, boom, boom}
+	p2, store2 := newTestPoster(t, fp2)
+	task2 := mkTask("t-bare-fail")
+	if err := store2.CreateTask(context.Background(), task2); err != nil {
+		t.Fatal(err)
+	}
+	if n := p2.sendReview(context.Background(), mkPR(), mkRep(task2.ID), "comment", nil); n != 0 {
+		t.Fatalf("纯 COMMENT 失败应返回 0: %d", n)
+	}
+	if fp2.reviewCount() != 1 {
+		t.Fatalf("纯 COMMENT 无行内失败不应无意义重放: got %d", fp2.reviewCount())
 	}
 }

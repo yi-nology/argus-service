@@ -165,6 +165,32 @@ func TestCloseFlushesResidualAsFinal(t *testing.T) {
 	}
 }
 
+// P1-2 回归测试（43 MR!23 Ask SSE 实测）：多轮工具调用留下的 reasoning 残尾
+// 必须在终答 PhaseText 快照之前冲刷，Close 后不得在答案之后尾泄 reasoning。
+func TestTextSnapshotFlushesPendingReasoningBeforeAnswer(t *testing.T) {
+	s, got := collect()
+	s.OnDelta(PhaseReasoning, "round1-think")
+	s.OnToolCall()
+	s.OnDelta(PhaseReasoning, "round2-think")
+	s.OnToolCall()
+	s.OnDelta(PhaseReasoning, "round3-think")
+	s.OnSnapshot(PhaseText, "final-answer")
+	s.Close()
+
+	if len(*got) == 0 {
+		t.Fatal("应有事件输出")
+	}
+	last := (*got)[len(*got)-1]
+	if last.Phase != PhaseText || last.Text != "final-answer" || !last.Final {
+		t.Fatalf("末条事件应为终答 text 快照，避免尾部泄漏 reasoning: got=%+v", *got)
+	}
+	for i := 0; i < len(*got)-1; i++ {
+		if (*got)[i].Phase != PhaseReasoning {
+			t.Fatalf("终答前事件应为 reasoning，index=%d got=%+v", i, (*got)[i])
+		}
+	}
+}
+
 // emit 为 nil 时所有路径都不 panic。
 func TestNilEmitSafe(t *testing.T) {
 	s := New(nil)

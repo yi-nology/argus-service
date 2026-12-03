@@ -23,4 +23,5 @@ type LLMConfig struct {
 	// 降级链调优（可选）：
 	LLMResilienceRetries   int           // 每模型重试次数（默认 2）
 	LLMResilienceBaseDelay time.Duration // 重试退避基准（默认 2s）
+	LLMResilienceMaxDelay  time.Duration // 重试退避封顶（默认 65s，跨过分钟级 RPM 桶）
 }

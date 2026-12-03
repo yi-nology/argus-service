@@ -13,11 +13,16 @@ import (
 
 	"github.com/oekit/logx"
 
+	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
 func openBusStore(t *testing.T) *storage.Store {
 	t.Helper()
+	// 单测投递目标是本机 httptest 127.0.0.1 与假域名 example.invalid；
+	// 生产默认已切 ModeEnforce，测试中显式置 ModeOff 并在 Cleanup 恢复。
+	outbound.Configure(outbound.ModeOff, nil, nil)
+	t.Cleanup(func() { outbound.Configure(outbound.ModeEnforce, nil, nil) })
 	s, err := storage.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)

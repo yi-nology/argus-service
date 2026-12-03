@@ -18,7 +18,7 @@ import (
 // 前缀 → PostgreSQL；"mysql://" 前缀或含 "@tcp("（go-sql-driver 形态）→ MySQL；
 // 否则 SQLite——不做子串 "mysql" 判断：路径含 mysql 的 SQLite 文件会误判。
 func Open(dsn string) (*Store, error) {
-	s := &Store{}
+	s := &Store{secrets: loadSecretBoxFromEnv()}
 	if strings.HasPrefix(strings.ToLower(dsn), "postgres://") || strings.HasPrefix(strings.ToLower(dsn), "postgresql://") {
 		db, err := gorm.Open(postgresOpen(dsn), &gorm.Config{
 			Logger: logger.Default.LogMode(logger.Warn),
@@ -152,8 +152,10 @@ func autoMigrateModels() []any {
 		&WebhookSubscription{}, &WebhookOutDelivery{}, &WebhookInboundPayload{},
 		// G11 控制面审计查询面。
 		&ControlPlaneAudit{},
-		// v8.11.0 平台账户管理面（/platforms CRUD）。
+		// v8.11.0 平台账户管理面（/platforms CRUD）；v9.7.0 起实例级。
 		&PlatformAccount{},
+		// v9.7.0 租户平台准入（显式开关 + 启用基线快照）。
+		&TenantPlatformOverride{}, &PlatformEnableBaseline{},
 		// v9.4.0 /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）。
 		&PluginOverride{}}
 }

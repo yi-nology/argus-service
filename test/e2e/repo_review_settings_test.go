@@ -45,10 +45,10 @@ func TestScenarioRepoReviewMaxComments(t *testing.T) {
 	s := newStack(t, stackOpts{
 		r1: `{"source":"issue #12","acceptance_criteria":[{"id":"AC-1","text":"完成变更所述功能"}],"ambiguous":[]}`,
 		r3: `{"checks":[{"id":"AC-1","status":"implemented","evidence":"internal/api/user.go:3"}],"scope_creep":[],"summary":"完成"}`,
-		// 2 条 medium 行内意见 + min_severity=medium（均保留）→ max_comments=1 钳行内
+		// 2 条 medium 行内意见（均位于 diff hunk 合法行 2/3）+ min_severity=medium → max_comments=1 钳行内
 		correctness: `{"findings":[` +
 			`{"file":"internal/api/user.go","line":3,"severity":"medium","comment":"错误被吞","by":"correctness"},` +
-			`{"file":"internal/api/user.go","line":7,"severity":"medium","comment":"缺超时","by":"correctness"}],"notes":""}`,
+			`{"file":"internal/api/user.go","line":2,"severity":"medium","comment":"缺超时","by":"correctness"}],"notes":""}`,
 		diffFiles: twoFilesWithGenerated(),
 		repoFiles: map[string]string{
 			".reviewagents.yaml": "review:\n  exclude_paths: [\"**/generated/**\"]\n  min_severity: medium\n  max_comments: 1\n",

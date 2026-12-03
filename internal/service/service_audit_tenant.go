@@ -17,13 +17,30 @@ import (
 	"github.com/yi-nology/argus/internal/tenant"
 )
 
-// audit 租户感知审计：ctx 租户 + 操作者 token 指纹自动并入字段（已有同名字段
-// 后者不覆盖——调用方显式值优先）。日志面 + 持久化面同口径。
+// audit 租户感知审计：ctx 租户 + 自然人操作员/角色 + 客户端 IP/UA + token 指纹自动并入
+// （已有同名字段后者不覆盖——调用方显式值优先）。日志面 + 持久化面同口径。
 func (s *Service) audit(ctx context.Context, action audit.Action, fields ...any) {
 	fields = append(fields, "tenant", tenant.FromContext(ctx))
 	fp := TokenFPFromContext(ctx)
 	if fp != "" {
 		fields = append(fields, "operator_fp", fp)
+	}
+	if user, role, ok := SessionFromContext(ctx); ok && user != "" {
+		fields = append(fields, "operator", user, "operator_role", role)
+	} else if fp != "" {
+		fields = append(fields, "operator", "(static-token)")
+	}
+	if meta := ClientMetaFromContext(ctx); meta.IP != "" || meta.UserAgent != "" {
+		if meta.IP != "" {
+			fields = append(fields, "client_ip", meta.IP)
+		}
+		if meta.UserAgent != "" {
+			ua := meta.UserAgent
+			if len(ua) > 160 {
+				ua = ua[:160]
+			}
+			fields = append(fields, "user_agent", ua)
+		}
 	}
 	if s.Audit != nil {
 		s.Audit.Log(action, fields...)

@@ -67,16 +67,16 @@ func (s *Service) DecisionBrief(ctx context.Context, in DecisionInput) (string, 
 }
 
 // findingsDigest 意见清单 → 紧凑文本（severity 降序、每档截前若干条、
-// 说明截断）：简报是决策面，喂全量只会稀释归纳质量。
+// 说明按 rune 安全截断）：简报是决策面，喂全量只会稀释归纳质量。
 func findingsDigest(fs []domain.Finding) string {
-	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	rank := map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3}
 	counts := map[string]int{}
-	var picked [3][]string
+	var picked [4][]string
 	for _, f := range fs {
 		sev := strings.ToLower(strings.TrimSpace(f.Severity))
 		r, ok := rank[sev]
 		if !ok {
-			r = 2
+			r = 3
 			sev = "low"
 		}
 		counts[sev]++
@@ -84,16 +84,16 @@ func findingsDigest(fs []domain.Finding) string {
 			continue
 		}
 		comment := strings.TrimSpace(f.Comment)
-		if len(comment) > 120 {
-			comment = comment[:117] + "..."
+		if runes := []rune(comment); len(runes) > 120 {
+			comment = string(runes[:117]) + "..."
 		}
 		picked[r] = append(picked[r],
 			fmt.Sprintf("- [%s] %s:%d %s", sev, f.File, f.Line, comment))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "意见统计：high=%d medium=%d low=%d（共 %d 条）\n",
-		counts["high"], counts["medium"], counts["low"], len(fs))
-	for _, sev := range []string{"high", "medium", "low"} {
+	fmt.Fprintf(&b, "意见统计：critical=%d high=%d medium=%d low=%d（共 %d 条）\n",
+		counts["critical"], counts["high"], counts["medium"], counts["low"], len(fs))
+	for _, sev := range []string{"critical", "high", "medium", "low"} {
 		for _, l := range picked[rank[sev]] {
 			b.WriteString(l + "\n")
 		}

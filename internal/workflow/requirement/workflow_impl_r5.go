@@ -68,7 +68,11 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 		Analyst:        analyst,
 		ReportTemplate: reportTemplate,
 	}
-	out.Tokens = w.LLM.UsedTokens()
+	if budget != nil {
+		out.Tokens = budget.Used()
+	} else if w.LLM != nil {
+		out.Tokens = w.LLM.UsedTokens()
+	}
 	return out, nil
 }
 

@@ -21,6 +21,19 @@ func verifySchemaReady(s *Store, ctx context.Context) error {
 		if !s.db.Migrator().HasTable(m) {
 			return fmt.Errorf("storage: ARGUS_MIGRATE_MODE=verify 校验失败：表（模型 %T）缺失——先以 ARGUS_MIGRATE_MODE=job 跑 Migration Job", m)
 		}
+		stmt := &gorm.Statement{DB: s.db}
+		if err := stmt.Parse(m); err != nil {
+			return fmt.Errorf("storage: ARGUS_MIGRATE_MODE=verify 解析模型 %T 失败: %w", m, err)
+		}
+		for _, f := range stmt.Schema.Fields {
+			if f.DBName == "" || f.IgnoreMigration {
+				continue
+			}
+			if !s.db.Migrator().HasColumn(m, f.DBName) {
+				return fmt.Errorf("storage: ARGUS_MIGRATE_MODE=verify 校验失败：列 %s.%s 缺失——先以 ARGUS_MIGRATE_MODE=job 跑 Migration Job",
+					stmt.Schema.Table, f.DBName)
+			}
+		}
 	}
 	// C1 副作用闸表（方言化 DDL，不在 AutoMigrate 模型清单）：verify 副本同样
 	// fail-closed——旧 Migration Job 建的库没有这两张表，缺表时回帖闸会在运行期

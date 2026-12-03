@@ -140,12 +140,6 @@ func RandomSalt() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// HashPassword sha256(salt + ":" + password) hex（最小集；见包注释升级说明）。
-func HashPassword(salt, password string) string {
-	sum := sha256.Sum256([]byte(salt + ":" + password))
-	return hex.EncodeToString(sum[:])
-}
-
 // CreateUser 建用户（username 唯一）。
 func (s *AuthStore) CreateUser(ctx context.Context, u *User) error {
 	return s.withWrite(func() error {
@@ -210,8 +204,11 @@ func (s *AuthStore) CreateInvite(ctx context.Context, role, username, createdBy 
 
 // AcceptInvite 校验邀请并建用户（事务内：标记 used + 建用户）。
 func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password string) (*User, error) {
-	if strings.TrimSpace(username) == "" || len(password) < 8 {
+	if strings.TrimSpace(username) == "" {
 		return nil, errors.New("auth: 用户名非空且密码至少 8 位")
+	}
+	if err := ValidatePasswordStrength(password); err != nil {
+		return nil, err
 	}
 	var user *User
 	err := s.withWrite(func() error {
@@ -236,8 +233,8 @@ func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password 
 			return err
 		}
 		uname := strings.TrimSpace(username)
-		if inv.Username != "" && inv.Username != uname {
-			// 预定用户名不匹配：仍允许（管理员可不锁定）——不强制。
+		if inv.Username != "" && !strings.EqualFold(inv.Username, uname) {
+			return errors.New("auth: 邀请已绑定指定用户名")
 		}
 		u := &User{
 			ID: "u-" + NewTaskID()[2:], Username: uname, Role: inv.Role,
@@ -258,7 +255,7 @@ func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password 
 	return user, err
 }
 
-// VerifyLogin 用户名密码校验；成功返回用户。
+// VerifyLogin 用户名密码校验（常数时间比较）；历史单轮 SHA-256 登录成功后透明升级为 PBKDF2。
 func (s *AuthStore) VerifyLogin(ctx context.Context, username, password string) (*User, error) {
 	u, err := s.GetUserByUsername(ctx, username)
 	if err != nil {
@@ -267,8 +264,16 @@ func (s *AuthStore) VerifyLogin(ctx context.Context, username, password string) 
 	if u.Disabled {
 		return nil, errors.New("auth: 账号已停用")
 	}
-	if HashPassword(u.Salt, password) != u.PasswordHash {
+	if !VerifyPassword(u.Salt, password, u.PasswordHash) {
 		return nil, errors.New("auth: 用户名或密码错误")
+	}
+	if IsLegacyPasswordHash(u.PasswordHash) {
+		upgraded := HashPassword(u.Salt, password)
+		_ = s.withWrite(func() error {
+			return s.db.WithContext(ctx).Model(&User{}).Where("id = ?", u.ID).
+				Updates(map[string]any{"password_hash": upgraded, "updated_at": time.Now()}).Error
+		})
+		u.PasswordHash = upgraded
 	}
 	return u, nil
 }

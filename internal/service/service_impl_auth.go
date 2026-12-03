@@ -78,9 +78,13 @@ func bearerMiddleware(s *Service) app.HandlerFunc {
 				fmt.Sprintf("token 权限档不足（%s < %s）", res.scope, need)))
 			return
 		}
-		// ctx 注入五件套 + 会话身份（消费侧零改动）。
+		// ctx 注入五件套 + 会话身份 + 客户端来源元信息（IP/UA 供审计与风控消费）。
 		ctx = tenant.NewContext(ctx, res.tenant)
 		ctx = ContextWithTokenFP(ContextWithTokenRepos(ContextWithScope(ctx, res.scope), res.repos), res.fp)
+		ctx = ContextWithClientMeta(ctx, ClientMeta{
+			IP:        c.ClientIP(),
+			UserAgent: string(c.UserAgent()),
+		})
 		if res.username != "" {
 			ctx = ContextWithSession(ctx, res.username, res.role)
 		}

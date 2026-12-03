@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oagentkit/llm"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reportview"
@@ -17,11 +18,35 @@ import (
 	"github.com/yi-nology/go-git-platform/provider"
 )
 
+// tenantLLMFor 按 ctx 租户解析可用 LLM 生成器（nil 显式报错防 panic）。
+func tenantLLMFor(r *Runner, ctx context.Context) (llm.Generator, error) {
+	b := r.modelBundle(ctx)
+	if b == nil || b.LLM == nil {
+		return nil, fmt.Errorf("当前租户未配置可用 LLM 模型")
+	}
+	return b.LLM, nil
+}
+
+// usedTokenDelta 计算本次调用的 token 增量（非负），避免把进程全局累计值记到单任务头上。
+func usedTokenDelta(g llm.Generator, before int) int {
+	if g == nil {
+		return 0
+	}
+	if d := g.UsedTokens() - before; d > 0 {
+		return d
+	}
+	return 0
+}
+
 // runWriting 的包级实现（转发壳见原文件）。
 func runWriting(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
 	diff *plugin.DiffContext, start time.Time) error {
 
-	svc := &writing.Service{LLM: r.LLM}
+	gen, err := tenantLLMFor(r, ctx)
+	if err != nil {
+		return err
+	}
+	svc := &writing.Service{LLM: gen}
 	in := writing.Input{
 		Platform:     pr.Platform,
 		Owner:        pr.Owner,
@@ -96,6 +121,7 @@ func runWriting(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.P
 func writeDescribe(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
 	svc *writing.Service, in writing.Input, prov provider.Provider) (*plugin.WorkflowOutput, error) {
 
+	before := svc.LLM.UsedTokens()
 	d, err := svc.Describe(ctx, in)
 	if err != nil {
 		return nil, err
@@ -112,7 +138,7 @@ func writeDescribe(r *Runner, ctx context.Context, task *storage.Task, pr *plugi
 		Verdict:    "comment",
 		PluginsRun: []string{"writing"},
 		Summary:    "**" + d.Title + "**\n\n" + d.Body,
-		Tokens:     svc.LLM.UsedTokens(),
+		Tokens:     usedTokenDelta(svc.LLM, before),
 	}, nil
 }
 
@@ -120,6 +146,7 @@ func writeDescribe(r *Runner, ctx context.Context, task *storage.Task, pr *plugi
 func writeChangelog(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
 	svc *writing.Service, in writing.Input, prov provider.Provider) (*plugin.WorkflowOutput, int64, error) {
 
+	before := svc.LLM.UsedTokens()
 	entry, err := svc.Changelog(ctx, in)
 	if err != nil {
 		return nil, 0, err
@@ -138,7 +165,7 @@ func writeChangelog(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 		Verdict:    "comment",
 		PluginsRun: []string{"writing"},
 		Summary:    entry,
-		Tokens:     svc.LLM.UsedTokens(),
+		Tokens:     usedTokenDelta(svc.LLM, before),
 	}, commentID, nil
 }
 
@@ -163,7 +190,12 @@ func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start tim
 			Name: j.Name, Stage: j.Stage, WebURL: j.WebURL, Trace: j.Trace, Truncated: j.Truncated,
 		})
 	}
-	analysis, err := (&writing.Service{LLM: r.LLM}).AnalyzeCIFailure(ctx, writing.CIInput{
+	gen, err := tenantLLMFor(r, ctx)
+	if err != nil {
+		return err
+	}
+	before := gen.UsedTokens()
+	analysis, err := (&writing.Service{LLM: gen}).AnalyzeCIFailure(ctx, writing.CIInput{
 		Platform: task.Platform, Owner: task.Owner, Repo: task.Repo,
 		Number: task.Number, Commit: task.HeadSHA, Jobs: ciJobs,
 	})
@@ -186,7 +218,7 @@ func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start tim
 		Verdict:    "comment",
 		PluginsRun: []string{"writing"},
 		Summary:    analysis.Conclusion,
-		Tokens:     r.LLM.UsedTokens(),
+		Tokens:     usedTokenDelta(gen, before),
 	}
 	resultJSON, _ := json.Marshal(map[string]any{"kind": task.Kind, "analysis": analysis})
 	body := "## ✍️ CI 失败归因\n\n**结论**：" + analysis.Conclusion + "\n\n**根因**：" + analysis.RootCause
@@ -215,8 +247,13 @@ func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start tim
 
 // runDiffPreview 的包级实现（转发壳见原文件）。
 func runDiffPreview(r *Runner, ctx context.Context, task *storage.Task, start time.Time) error {
+	gen, err := tenantLLMFor(r, ctx)
+	if err != nil {
+		return err
+	}
 	diff := storage.DecodeJSONMap(task.ArtifactsJSON)[plugin.ArtifactDiffInput]
-	report, err := (&writing.Service{LLM: r.LLM}).ReviewDiff(ctx, diff)
+	before := gen.UsedTokens()
+	report, err := (&writing.Service{LLM: gen}).ReviewDiff(ctx, diff)
 	if err != nil {
 		return err
 	}
@@ -224,7 +261,7 @@ func runDiffPreview(r *Runner, ctx context.Context, task *storage.Task, start ti
 		Verdict:    "comment", // 预审无合并门语义，只出意见报告
 		PluginsRun: []string{"writing"},
 		Summary:    report,
-		Tokens:     r.LLM.UsedTokens(),
+		Tokens:     usedTokenDelta(gen, before),
 	}
 	resultJSON, _ := json.Marshal(map[string]any{"kind": task.Kind, "report": report})
 	fenced, ferr := finishTask(r, ctx, terminalWrite{

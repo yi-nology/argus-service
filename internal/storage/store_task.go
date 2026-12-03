@@ -7,15 +7,22 @@ import (
 	"time"
 )
 
+// DefaultMaxReclaims 失联复位的死信上限：attempt 达到该值仍反复中断的任务
+// 视为毒任务（如触发 OOM/SIGKILL 的超大 diff），直接落 failed 终态阻断无限重跑。
+const DefaultMaxReclaims = 3
+
 // ResetRunningToPending 把心跳过期的 running 任务重置回 pending
-// （§10.4：崩溃任务否则静默丢失）。staleAfter 取心跳间隔的 ≥3 倍：
+// （§10.4：崩溃任务否则静默丢失）。staleAfter 取心跳间隔的 ≥5 倍：
 // 只有 heartbeat_at 已死（或遗留的 NULL 心跳旧行）才重置——多副本共库时，
 // 一个实例滚动重启不会把其他存活实例正在执行的任务也重置（那会双执行、双回帖）。
-// #32 崩溃恢复：被复位任务的未核销预留就地释放（心跳已死 = 持有进程不会
-// 再续租，不等租约过期）——逐 id 条件更新（心跳在挑选与复位之间复活的任务
-// 不被复位、也不误释放预留），复位成功才释放。
+// #32 崩溃恢复：被复位/死信任务的未核销预留就地释放。
 func (s *Store) ResetRunningToPending(ctx context.Context, staleAfter time.Duration) (n int64, err error) {
 	return resetRunningToPending(s, ctx, staleAfter)
+}
+
+// ResetRunningToPendingWithLimit 失联复位并按 maxAttempts 执行毒任务死信隔离。
+func (s *Store) ResetRunningToPendingWithLimit(ctx context.Context, staleAfter time.Duration, maxAttempts int) (int64, int64, error) {
+	return resetRunningToPendingWithLimit(s, ctx, staleAfter, maxAttempts)
 }
 
 // TouchRunningHeartbeats 续本实例全部 running 任务的心跳（worker 池周期调用）。

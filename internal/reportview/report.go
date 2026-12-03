@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/oagentkit/guardx/fence"
-	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reporttmpl"
 )
+
+// severityCritical 严重度四档扩展词（与 report_analyst.go 同口径）。
+const severityCritical = "critical"
 
 // ReportHeaderPrefix 报告评论 HTML 注释头前缀（人不可见，机器定位用：§10.1 审计可追溯 +
 // review_targets 记录损坏时的扫描兜底）。
@@ -83,6 +85,9 @@ type Report struct {
 	// LLM 三段预渲染）。空 = detailed 模式不产出。Render 不消费——简报由
 	// poster 独立成第二条评论（决策者看简报、作者看深度报告，高低搭配）。
 	Decision string
+	// ReportMode 生效的报告模式（reportmode.Simple|Detailed|Both；空默认 detailed，
+	// 但 Decision 非空且 ReportMode 为空时 poster 兼容按 both 处理）。
+	ReportMode string
 
 	// TraceSection 需求追溯链段（批 F）：runner 从 Artifacts 预渲染
 	//（issue→AC→代码→测试四环+断链摘要），空 = 整段省略。零裁决影响。
@@ -167,16 +172,32 @@ func reportTitle(kind string) string {
 	}
 }
 
-// renderStandard 标准模板（v6.10.0 前唯一形态，行为逐字节保留）。
+// renderStandard 标准模板（报告瘦身 2.0：结论先行 + 一行计数摘要 → 问题 AC /
+// 已实现折叠 → 高中危意见 / 低危与长修复折叠 → 影响面/追溯链 → 降级与完备性合一折叠）。
 func renderStandard(r Report) string {
 	var b strings.Builder
 	b.WriteString(ReportHeaderHTML(r.TaskID, r.HeadSHA, r.Version))
 	b.WriteString("\n" + reportTitle(r.Kind))
 
 	if r.ShowCompliance {
-		renderCompliance(&b, r) // 续写「（需求源: …）」并收行
+		renderComplianceSource(&b, r)
 	} else {
 		b.WriteString("\n")
+	}
+
+	// 结论先行：打开 MR 第一屏即见裁决与问题分布，不再滑到最底部找结论。
+	b.WriteString("\n### 结论: ")
+	b.WriteString(r.VerdictText)
+	if r.Rule != "" {
+		fmt.Fprintf(&b, "（%s）", r.Rule)
+	}
+	b.WriteString("\n")
+	if sum := summaryOverviewLine(r); sum != "" {
+		fmt.Fprintf(&b, "> %s\n", sum)
+	}
+
+	if r.ShowCompliance {
+		renderCompliance(&b, r)
 	}
 
 	if len(r.Findings) > 0 {
@@ -190,27 +211,7 @@ func renderStandard(r Report) string {
 		b.WriteString(r.TraceSection)
 	}
 
-	if len(r.Degraded) > 0 {
-		b.WriteString("\n<details><summary>插件降级说明</summary>\n\n")
-		for _, d := range r.Degraded {
-			fmt.Fprintf(&b, "- %s\n", fence.EscapeUntrusted(d))
-		}
-		b.WriteString("\n</details>\n")
-	}
-
-	if len(r.Completeness) > 0 {
-		b.WriteString("\n### ⚠️ 完备性检查（覆盖可能不完整）\n")
-		for _, c := range r.Completeness {
-			fmt.Fprintf(&b, "- %s\n", fence.EscapeUntrusted(c))
-		}
-	}
-
-	b.WriteString("\n### 结论: ")
-	b.WriteString(r.VerdictText)
-	if r.Rule != "" {
-		fmt.Fprintf(&b, "（%s）", r.Rule)
-	}
-	b.WriteString("\n")
+	renderOpsNotes(&b, r)
 
 	if r.Meta {
 		renderMeta(&b, r)
@@ -221,108 +222,74 @@ func renderStandard(r Report) string {
 	return b.String()
 }
 
-// renderCompliance 验收清单完成度节（含 scope creep）。
-func renderCompliance(b *strings.Builder, r Report) {
-	src := r.ReqSource
-	if src == "" {
-		src = "未关联"
+// summaryOverviewLine 结论正下方一行紧凑统计（验收进度 + 按严重度计数），全零返回空串。
+func summaryOverviewLine(r Report) string {
+	var parts []string
+	if r.ShowCompliance && len(r.ACs) > 0 {
+		done, total := complianceProgress(r.ACs)
+		parts = append(parts, fmt.Sprintf("验收 %d/%d", done, total))
 	}
-	fmt.Fprintf(b, "（需求源: %s）\n", fence.EscapeUntrusted(src))
-
-	done, total := complianceProgress(r.ACs)
-	switch {
-	case total == 0:
-		b.WriteString("\n\n### 验收清单完成度\n\n**无验收清单（需求模糊或未关联，需人工确认）**\n")
-	default:
-		icon := "✅"
-		if done < total {
-			icon = "⚠️"
-			for _, ac := range r.ACs {
-				if ac.Status == plugin.ACMissing || ac.Status == plugin.ACPartial {
-					icon = "⛔"
-					break
-				}
+	if len(r.Findings) > 0 {
+		var crit, high, med, low int
+		for _, f := range r.Findings {
+			switch strings.ToLower(f.Severity) {
+			case severityCritical:
+				crit++
+			case plugin.SeverityHigh:
+				high++
+			case plugin.SeverityMedium:
+				med++
+			default:
+				low++
 			}
 		}
-		fmt.Fprintf(b, "\n\n### 验收清单完成度: %d/%d %s\n", done, total, icon)
-		// v5.7.1 运行中断 banner：全灭/大面积中断时收敛为顶部一段说明，
-		// AC 行只留短后缀（jianmu MR47 实弹：24-30 行同款长文案刷屏）。
-		rtFail := 0
-		for _, ac := range r.ACs {
-			if plugin.IsRuntimeFailDetail(ac.Evid) {
-				rtFail++
-			}
+		var sevParts []string
+		if crit > 0 {
+			sevParts = append(sevParts, fmt.Sprintf("🔴 %d 严重", crit))
 		}
-		if rtFail > 0 {
-			fmt.Fprintf(b, "\n> ⚠️ **本轮 %d/%d 条判定被运行中断**（限流/超时类瞬时故障）：判定作废、非需求不可验证；下方逐条仅留短注，建议错峰重跑任务。\n",
-				rtFail, total)
+		if high > 0 {
+			sevParts = append(sevParts, fmt.Sprintf("🔴 %d 高危", high))
 		}
-		for _, ac := range r.ACs {
-			detail := ac.Evid
-			if detail == "" {
-				detail = "—"
-			}
-			fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
-				fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
+		if med > 0 {
+			sevParts = append(sevParts, fmt.Sprintf("🟡 %d 中危", med))
 		}
+		if low > 0 {
+			sevParts = append(sevParts, fmt.Sprintf("⚪ %d 低危", low))
+		}
+		parts = append(parts, "意见 "+strings.Join(sevParts, " · "))
 	}
-
-	if len(r.ScopeCreep) > 0 {
-		b.WriteString("\n### ⚠️ 需求外改动（scope creep）\n")
-		for _, sc := range r.ScopeCreep {
-			fmt.Fprintf(b, "- %s: %s\n", fence.EscapeUntrusted(sc.File), fence.EscapeUntrusted(sc.Note))
-		}
-	}
+	return strings.Join(parts, " ｜ ")
 }
 
-// renderFindings 代码审查意见节（指纹短码 + 多行 comment 缩进续行 + 建议修复块）。
-func renderFindings(b *strings.Builder, r Report) {
-	b.WriteString("\n### 🔍 代码审查意见\n")
-	for _, f := range r.Findings {
-		by := f.By
-		if by == "" {
-			by = "argus"
-		}
-		// 指纹短码：/findings/suppress 可按 fp 直达（反馈闭环，§3.3）。
-		// 必须用 merger 写定的入库指纹 f.FP（prints 表身份）；终稿文本已被
-		// 复现/R3.5 标注改写，重算必漂移——漂移短码让"最需要抑制的条目"
-		// 恰好无法抑制（v3.8.0 修复）。零值回退仅兜底未经 merger 的测试桩。
-		fp := f.FP
-		if fp == "" {
-			fp = plugin.Fingerprint(f.File, f.Comment, f.Line)
-		}
-		fp = fp[:8]
-		// 修复入口（v3.85.0）：服务启用 fixer 时每条意见附一键修复命令
-		fpnote := fmt.Sprintf("（fp:%s）", fp)
-		if r.FixHint {
-			fpnote = fmt.Sprintf("（fp:%s，修复：`@argus fix fp:%s`）", fp, fp)
-		}
-		// 多行 comment 以两空格缩进续行，保持 markdown 列表结构
-		comment := strings.ReplaceAll(strings.TrimSpace(fence.EscapeUntrusted(f.Comment)), "\n", "\n  ")
-		if ann := dispatch.SamplesAnnotation(f); ann != "" {
-			comment += ann // best-of-N 复现计数（结构化字段，指纹不受影响）
-		}
-		if ann := dispatch.ConfidenceAnnotation(f); ann != "" {
-			comment += ann
-		}
-		if f.Verified {
-			comment += "（✅ 沙箱验证通过）"
-		}
-		fmt.Fprintf(b, "- `%s:%d` **[%s]** %s — by %s%s\n",
-			fence.EscapeUntrusted(f.File), f.Line, strings.ToUpper(f.Severity), comment,
-			fence.EscapeUntrusted(by), fpnote)
-		b.WriteString(evidenceLine(f, "  "))
-		if f.SuggestedFix != "" {
-			// v3.91.2 围栏安全渲染：裸内容 + 按内容中最长反引号串动态加长围栏。
-			// 此前经 EscapeUntrusted 再进围栏——零宽实体（&#8203;）在围栏内
-			// 原样可见、反引号被 ′ 替换污染复制内容；围栏内本无 markdown 语义，
-			// 正文流转义在这里帮倒忙（与 poster 行内 suggestion 的裸内容纪律对齐）。
-			n := codeFenceLen(f.SuggestedFix)
-			fenceStr := strings.Repeat("`", n)
-			fix := strings.ReplaceAll(f.SuggestedFix, "\n", "\n  ")
-			fmt.Fprintf(b, "  \n  **建议修复：**\n  %s\n  %s\n  %s\n", fenceStr, fix, fenceStr)
-		}
+// renderOpsNotes 降级说明与完备性检查合一折叠（报告瘦身 2.0）：避免「插件降级说明」
+// 与「完备性检查」把同一个失败插件连续说两遍。
+func renderOpsNotes(b *strings.Builder, r Report) {
+	if len(r.Degraded) == 0 && len(r.Completeness) == 0 {
+		return
 	}
+	var notes []string
+	for _, d := range r.Degraded {
+		notes = append(notes, fence.EscapeUntrusted(d))
+	}
+	for _, c := range r.Completeness {
+		// 若 Degraded 已记录插件失败原因，完备性里重复出现的「以下插件未实际产出：…」去重跳过。
+		if len(r.Degraded) > 0 && strings.Contains(c, "以下插件未实际产出") {
+			continue
+		}
+		notes = append(notes, "覆盖不完整："+fence.EscapeUntrusted(c))
+	}
+	if len(notes) == 0 {
+		return
+	}
+	title := fmt.Sprintf("插件降级说明（%d 项）", len(notes))
+	if len(r.Completeness) > 0 {
+		title = fmt.Sprintf("⚠️ 完备性检查与运行注记（%d 项）", len(notes))
+	}
+	fmt.Fprintf(b, "\n<details><summary>%s</summary>\n\n", title)
+	for _, n := range notes {
+		fmt.Fprintf(b, "- %s\n", n)
+	}
+	b.WriteString("\n</details>\n")
 }
 
 // evidenceLine Finding.Evidence 证据行（v6.18.0）：非空返回 indent 前缀的
@@ -376,15 +343,4 @@ func silencedLine(r Report) string {
 	}
 	return fmt.Sprintf("> 🔇 按仓库设置静默 %d 条（%s）；完整审查结果保留在任务记录。\n",
 		r.SilencedFloor+r.SilencedCap, strings.Join(reasons, "，"))
-}
-
-// complianceProgress 统计达成数（implemented 计为达成；partial/missing/unverifiable 不计）。
-func complianceProgress(acs []ACCheckView) (done, total int) {
-	total = len(acs)
-	for _, ac := range acs {
-		if ac.Status == plugin.ACImplemented {
-			done++
-		}
-	}
-	return done, total
 }

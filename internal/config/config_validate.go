@@ -2,10 +2,14 @@
 package config
 
 import (
+	"fmt"
 	"strings"
+
+	"github.com/yi-nology/argus/internal/reportmode"
+	"github.com/yi-nology/argus/internal/reporttmpl"
 )
 
-// Validate 启动期校验：无 LLM 配置时 builtin 插件不可用，仍允许启动（cli 插件可独立工作）。
+// Validate 启动期校验：规整并发/突发下界并对显式非法枚举 fail-closed 拒启。
 func (c *Config) Validate() error {
 	if c.PluginMaxConcurrent <= 0 {
 		c.PluginMaxConcurrent = 1
@@ -19,9 +23,21 @@ func (c *Config) Validate() error {
 	if c.WebhookMaxBody <= 0 {
 		c.WebhookMaxBody = 1 << 20 // 1MB
 	}
-	// TaskTokenBudget=0 合法：按 EffectiveTaskTokenBudget 从模型窗口派生，不强制回填。
-	// 零平台凭证不再是硬错误（v8.11.0）：平台账户可经管理面（/platforms）热添加，
-	// 零 env 冷启动 + UI 配账户是合法运维路径——告警见 WarnOnly 的 platforms_empty。
+	if c.ReportMode != "" && !reportmode.IsValid(c.ReportMode) {
+		return fmt.Errorf("config: ARGUS_REPORT_MODE 非法（词表 simple|detailed|both）: %q", c.ReportMode)
+	}
+	if c.ReportTemplate != "" && !reporttmpl.IsValid(c.ReportTemplate) {
+		return fmt.Errorf("config: ARGUS_REPORT_TEMPLATE 非法（词表 standard|analyst|minimal）: %q", c.ReportTemplate)
+	}
+	if c.FixPushMode != "" && c.FixPushMode != "branch" && c.FixPushMode != "direct" && c.FixPushMode != "confirm" {
+		return fmt.Errorf("config: ARGUS_FIX_PUSH 非法（词表 branch|direct|confirm）: %q", c.FixPushMode)
+	}
+	if c.CommentGate != "" && !strings.EqualFold(c.CommentGate, "open") && !strings.EqualFold(c.CommentGate, "collaborator") {
+		return fmt.Errorf("config: ARGUS_COMMENT_GATE 非法（词表 open|collaborator）: %q", c.CommentGate)
+	}
+	if strings.EqualFold(strings.TrimSpace(c.SSO.DefaultRole), "admin") {
+		return fmt.Errorf("config: ARGUS_SSO_DEFAULT_ROLE 禁止设为 admin（管理员须由部署方显式授予）")
+	}
 	return nil
 }
 
@@ -59,6 +75,10 @@ func (c *Config) WarnOnly(log WarnLogger) {
 		log.Warn("argus.config.fallback_partial",
 			"effect", "LLM 降级链未启用（需 FALLBACK_BASE_URL/API_KEY/MODEL 三项全配）",
 			"has_base_url", c.LLM.FallbackBaseURL != "", "has_api_key", c.LLM.FallbackAPIKey != "")
+	}
+	if c.DreamInterval > 0 && !c.RegretLearning {
+		log.Warn("argus.config.dream_without_learning",
+			"hint", "ARGUS_DREAM_INTERVAL>0 但 ARGUS_REGRET_LEARNING 未开启，离线反刍无误报样本可消费")
 	}
 }
 

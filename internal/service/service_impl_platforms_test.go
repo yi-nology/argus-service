@@ -142,7 +142,7 @@ func TestDeployedPlatformsDefaultFirst(t *testing.T) {
 		t.Fatal("seed default failed")
 	}
 	// SupportedPlatforms 序是 gitea 在前；is_default=gitlab 应前置。
-	out := deployedPlatforms(s)
+	out := deployedPlatforms(s, ctx, platformAccessSet(s, ctx))
 	if len(out) < 2 || out[0] != "gitlab" {
 		t.Fatalf("default 未前置：%v", out)
 	}

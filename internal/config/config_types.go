@@ -30,12 +30,12 @@ type Config struct {
 	WorkRoot     string
 	KnowledgeDir string // RAG 知识库目录（markdown）；目录不存在时知识检索禁用
 	Platforms    map[string]PlatformConfig
+	platformEnv  map[string]PlatformConfig // env 装配快照（v9.7.0：覆盖继承 + 删除回退）
 	LLM          LLMConfig
 	// TenantProfiles 每租户覆盖表（#95/#96/#97/#101/#90，ARGUS_TENANT_PROFILES
 	// JSON 文件装载）。resolver ProfileFor 单点消费；空 = 全租户回落全局默认。
 	TenantProfiles map[string]TenantProfile
 	Version        string
-
 	// 轮询兜底任务源（v3.0.1 改造）：平台入站 webhook 不可达时的替代来源。
 	PollInterval time.Duration // 0 = 关闭
 	PollRepos    string        // "platform:owner/repo" 逗号分隔
@@ -389,12 +389,12 @@ type Config struct {
 	// TestGenVerifyTimeout 包装命令硬上限（ARGUS_TESTGEN_VERIFY_TIMEOUT，0 = 5m）。
 	TestGenVerifyTimeout time.Duration
 
-	// Milvus 向量检索配置（ARGUS_MILVUS_ADDR 非空时启用）。
+	// Milvus 向量检索与 Embedding 配置（ARGUS_MILVUS_ADDR 非空时启用）。
 	MilvusAddr       string // Milvus 地址，如 "localhost:19530"
 	MilvusCollection string // 集合名，默认 "agentkit_knowledge"
-	// Embedding 配置（Milvus 向量化）。
 	EmbeddingBaseURL string // OpenAI 兼容端点
 	EmbeddingAPIKey  string
-	EmbeddingModel   string // 如 text-embedding-3-small / text-embedding-v3
-	EmbeddingDim     int    // 向量维度
+	EmbeddingModel   string    // 如 text-embedding-3-small / text-embedding-v3
+	EmbeddingDim     int       // 向量维度
+	SSO              SSOConfig // 企业级 OIDC / GitLab / GitHub OAuth2 单点登录
 }

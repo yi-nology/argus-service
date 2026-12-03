@@ -15,6 +15,7 @@ import (
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/effect"
 	"github.com/yi-nology/argus/internal/plugin"
+	"github.com/yi-nology/argus/internal/reportmode"
 	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -41,6 +42,7 @@ type Result struct {
 	Stale            bool // 命中 staleness：未回帖
 	SummaryCommentID int64
 	InlinePosted     int
+	Degraded         []string // prepareInline 新增的降级注记，供 runner 合并回落库报告
 }
 
 // Post 执行回帖。报告内容由 runner 组装成 reportview.Report（本包只管发到哪里、怎么降级）。
@@ -61,6 +63,47 @@ func (p *Poster) Post(ctx context.Context, task *storage.Task, pr plugin.PRConte
 		return &Result{Stale: true}, nil
 	}
 
+	// ---- report_mode 三态分流（simple / both / detailed）----
+	mode := rep.ReportMode
+	if mode == "" {
+		if rep.Decision != "" {
+			mode = reportmode.Both // 兼容旧调用方（仅设 Decision 未设 ReportMode）
+		} else {
+			mode = reportmode.Detailed
+		}
+	}
+
+	// simple 模式：仅合入决策简报 + 纯结论评审事件（不附行内评论、不发深度报告）。
+	if mode == reportmode.Simple && rep.Decision != "" {
+		commentID, derr := p.postDecisionFor(ctx, task.ID, pr, rep.Decision)
+		if derr != nil {
+			plugin.ReportPluginFailure(ctx, "poster")
+			return nil, derr
+		}
+		p.Log.Info("argus.poster.decision_posted", "task", task.ID,
+			"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number, "mode", mode)
+		p.sendReview(ctx, pr, rep, verdict, nil)
+		if err := p.Store.UpsertReviewTarget(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
+			commentID, pr.HeadSHA); err != nil {
+			p.Log.Error("argus.poster.target_update_failed", "error", err.Error())
+		}
+		if err := p.Store.AppendReviewTargetComment(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number, commentID); err != nil {
+			p.Log.Warn("argus.poster.known_comment_append_failed", "error", err.Error())
+		}
+		return &Result{SummaryCommentID: commentID, InlinePosted: 0}, nil
+	}
+
+	// both 模式：简报在前、深度报告在后（best-effort：简报失败告警不阻断深度报告）。
+	if mode == reportmode.Both && rep.Decision != "" {
+		if _, derr := p.postDecisionFor(ctx, task.ID, pr, rep.Decision); derr != nil {
+			p.Log.Warn("argus.poster.decision_failed", "task", task.ID,
+				"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number, "error", derr.Error())
+		} else {
+			p.Log.Info("argus.poster.decision_posted", "task", task.ID,
+				"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number, "mode", mode)
+		}
+	}
+
 	// ---- 行内意见准备（过滤/路径归一化/排序/钳制/构造评论）----
 	comments := p.prepareInline(task, diff, &rep)
 
@@ -75,17 +118,6 @@ func (p *Poster) Post(ctx context.Context, task *storage.Task, pr plugin.PRConte
 		return nil, err
 	}
 
-	// ---- 合入决策简报（#137 report_mode=simple/both）：独立第二条评论
-	//（决策者看简报、作者看深度报告）。best-effort：失败只告警不阻断——
-	// 简报是增强面，深度报告/行内意见已发成功即完成主契约。
-	if rep.Decision != "" {
-		if _, derr := p.createCommentWithEffect(ctx, task.ID,
-			"comment:decision:"+task.ID+":"+pr.HeadSHA, pr, rep.Decision); derr != nil {
-			p.Log.Warn("argus.poster.decision_failed", "task", task.ID,
-				"pr", pr.Owner+"/"+pr.Repo+"#"+pr.Number, "error", derr.Error())
-		}
-	}
-
 	// ---- 回帖成功：更新 review_targets（staleness 不读它；同 SHA 去重读 last_head_sha）----
 	if err := p.Store.UpsertReviewTarget(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number,
 		commentID, pr.HeadSHA); err != nil {
@@ -97,5 +129,5 @@ func (p *Poster) Post(ctx context.Context, task *storage.Task, pr plugin.PRConte
 		p.Log.Warn("argus.poster.known_comment_append_failed", "error", err.Error())
 	}
 
-	return &Result{SummaryCommentID: commentID, InlinePosted: inline}, nil
+	return &Result{SummaryCommentID: commentID, InlinePosted: inline, Degraded: rep.Degraded}, nil
 }

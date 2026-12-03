@@ -3,29 +3,37 @@ package commentcmd
 
 import "strings"
 
-// ExtractQuestion 从评论正文提取 @bot 后的指令文本（v5.2.0：mention 不再要求
-// 行首）。三种形态都触发：句首「@bot 评审一下」、句中「请 @bot 复核 fp:…」、
-// 句尾「帮我看看这个 @bot」（句尾无后文时取整条评论去 mention 的文本作指令）。
-// 守卫：词边界（邮箱样式 a@bot、更长用户名 @bot2 不误命中）；引用行（> …）里的
-// mention 是转述不是指令，跳过。无 mention 或纯 mention 评论返回空串（忽略）。
+// ExtractQuestion 从评论正文提取 @bot 或 /argus 后的指令文本。
+// 同时支持 @bot（句首/句中/句尾）与主流斜杠命令 /argus <指令>；跳过引用行（> ...）。
 func ExtractQuestion(body, botUsername string) string {
-	if botUsername == "" {
-		return ""
-	}
-	mention := "@" + strings.ToLower(botUsername)
-	lower := strings.ToLower(body)
-	idx := indexMention(lower, mention, 0)
-	if idx < 0 {
-		return ""
-	}
-	rest := strings.TrimSpace(body[idx+len(mention):])
-	if rest != "" {
-		if r, ok := CutCommand(rest, "ask"); ok {
-			rest = r
+	if botUsername != "" {
+		mention := "@" + strings.ToLower(botUsername)
+		lower := strings.ToLower(body)
+		if idx := indexMention(lower, mention, 0); idx >= 0 {
+			rest := strings.TrimSpace(body[idx+len(mention):])
+			if rest != "" {
+				if r, ok := CutCommand(rest, "ask"); ok {
+					rest = r
+				}
+				return rest
+			}
+			return strings.TrimSpace(stripMentions(body, botUsername))
 		}
-		return rest
 	}
-	return strings.TrimSpace(stripMentions(body, botUsername))
+	// 斜杠命令兜底：支持 /argus <指令>（兼容 GitHub/GitLab 开发者直觉）
+	for _, line := range strings.Split(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, ">") {
+			continue
+		}
+		if rest, ok := CutCommand(trimmed, "/argus"); ok && rest != "" {
+			if r, ok2 := CutCommand(rest, "ask"); ok2 {
+				return r
+			}
+			return rest
+		}
+	}
+	return ""
 }
 
 // mentionBoundaryBefore 前边界：@ 前是字母/数字/_.-（邮箱 a@bot、user@host）
@@ -94,15 +102,20 @@ func stripMentions(body, botUsername string) string {
 	}
 }
 
-// ExtractSuppressFP 解析 "suppress fp:xxxxxxxx" 指令（fp 短码 ≥6 位十六进制）。
+// ExtractSuppressFP 解析 "suppress fp:xxxxxxxx" 指令（大小写不敏感 + 词边界校验，fp 短码 ≥6 位十六进制）。
 func ExtractSuppressFP(question string) (string, bool) {
-	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(question), "suppress"))
+	rest, ok := CutCommand(strings.TrimSpace(question), "suppress")
+	if !ok {
+		return "", false
+	}
 	return ParseFPHex(rest)
 }
 
-// ExtractRestoreFP 解析 "restore fp:xxxxxxxx" 指令。与 ExtractSuppressFP 同形
-// 但路由独立：restore 指令不得被 suppress 分支截胡。
+// ExtractRestoreFP 解析 "restore fp:xxxxxxxx" 指令（大小写不敏感 + 词边界校验）。
 func ExtractRestoreFP(question string) (string, bool) {
-	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(question), "restore"))
+	rest, ok := CutCommand(strings.TrimSpace(question), "restore")
+	if !ok {
+		return "", false
+	}
 	return ParseFPHex(rest)
 }

@@ -67,8 +67,8 @@ type settings struct {
 	log   logx.Logger
 }
 
-// defaultSettings 未显式配置时的缺省：warn（记录但放行）。
-var defaultSettings = &settings{mode: ModeWarn}
+// defaultSettings 未显式配置时的企业级安全缺省：enforce（拒绝半可信内网/元数据 SSRF）。
+var defaultSettings = &settings{mode: ModeEnforce}
 
 var current atomic.Pointer[settings]
 
@@ -87,19 +87,19 @@ func Configure(mode Mode, allow []string, log logx.Logger) {
 	case ModeOff, ModeWarn, ModeEnforce:
 	default:
 		if log != nil {
-			log.Warn("argus.outbound.mode_invalid", "mode", string(mode), "fallback", string(ModeWarn))
+			log.Warn("argus.outbound.mode_invalid", "mode", string(mode), "fallback", string(ModeEnforce))
 		}
-		m = ModeWarn
+		m = ModeEnforce
 	}
 	current.Store(&settings{mode: m, allow: normalizeAllow(allow), log: log})
 }
 
 // ConfigureFromEnv 从 ARGUS_OUTBOUND_MODE / ARGUS_OUTBOUND_ALLOW 装配全局守卫；
-// bootstrap 装配早期调用。未配置时缺省 warn。
+// bootstrap 装配早期调用。未配置时默认 fail-closed（enforce）。
 func ConfigureFromEnv(log logx.Logger) {
 	mode := Mode(strings.TrimSpace(os.Getenv(envMode)))
 	if mode == "" {
-		mode = ModeWarn
+		mode = ModeEnforce
 	}
 	var allow []string
 	if raw := strings.TrimSpace(os.Getenv(envAllow)); raw != "" {

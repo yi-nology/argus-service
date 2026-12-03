@@ -55,6 +55,7 @@ type terminalWrite struct {
 	SummaryCommentID int64
 	Out              *plugin.WorkflowOutput
 	Announce         bool
+	NoRetry          bool
 	AfterWrite       func()
 	AfterWriteLive   func()
 }
@@ -75,8 +76,8 @@ type terminalWrite struct {
 // 请求 ctx 已取消时终态仍要落库，通知也不应因取消而丢失。
 func finishTask(r *Runner, ctx context.Context, w terminalWrite) (fenced bool, err error) {
 	status := terminalStatus(w.Cause)
-	fenced, err = r.Store.FinishTaskFenced(context.WithoutCancel(ctx), w.Task.ID, status, w.Verdict, w.Report,
-		w.ResultJSON, w.FailReason, w.Tokens, w.SummaryCommentID)
+	fenced, err = r.Store.FinishTaskFencedWithOpts(context.WithoutCancel(ctx), w.Task.ID, status, w.Verdict, w.Report,
+		w.ResultJSON, w.FailReason, w.Tokens, w.SummaryCommentID, storage.FinishOptions{NoRetry: w.NoRetry})
 	if err != nil {
 		return false, err
 	}

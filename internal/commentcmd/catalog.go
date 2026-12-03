@@ -30,8 +30,8 @@ type cmdSpec struct {
 // cmdCatalog 指令目录（help 单源）。order 即 help 展示序。
 var cmdCatalog = []cmdSpec{
 	{word: "review", aliases: []string{"评审", "重审", "重新审查", "重新评审", "再审", "重跑评审", "rerun", "re-review"},
-		usage: "review [补充说明]", example: "请 @argus review 重点看登录模块",
-		desc: "触发一轮全量重审并回执任务面", drive: true},
+		usage: "review [--template standard|analyst|minimal] [补充说明]", example: "请 @argus review --template analyst 重点看登录模块",
+		desc: "触发一轮全量重审（支持指定报告模板）并回执任务面", drive: true},
 	{word: "recheck", aliases: []string{"复核"},
 		usage: "recheck fp:短码 [补充]", example: "@argus recheck fp:ab12cd34 是不是误报",
 		desc: "复核单条意见：对照 diff 裁决 成立/误报/存疑，附证据与处置建议", drive: true},
@@ -58,10 +58,10 @@ var cmdCatalog = []cmdSpec{
 		desc: "沙箱自动修复该意见并回帖 diff（需 ARGUS_FIX_AGENT 启用）", drive: true},
 	{word: "suppress", aliases: []string{},
 		usage: "suppress fp:短码", example: "@argus suppress fp:ab12cd34",
-		desc: "误报反馈：后续轮次自动抑制 + 知识回流"},
+		desc: "误报反馈：后续轮次自动抑制 + 知识回流（需写权限）", drive: true},
 	{word: "restore", aliases: []string{},
 		usage: "restore fp:短码", example: "@argus restore fp:ab12cd34",
-		desc: "误抑制恢复：意见重新可见"},
+		desc: "误抑制恢复：意见重新可见（需写权限）", drive: true},
 }
 
 // cmdWords 目录全部触发词（主词 + 同义词），MatchAnyCommand 共用。
@@ -81,6 +81,17 @@ func MatchAnyCommand(question string) bool {
 		if _, ok := CutCommand(question, w); ok {
 			return true
 		}
+	}
+	return false
+}
+
+// IsSuppressionCommand question 是否为修改抑制状态的治理指令（suppress/restore）。
+func IsSuppressionCommand(question string) bool {
+	if _, ok := ExtractSuppressFP(question); ok {
+		return true
+	}
+	if _, ok := ExtractRestoreFP(question); ok {
+		return true
 	}
 	return false
 }

@@ -3,7 +3,8 @@
 #   ekit（git.example.com 私有）走 BuildKit SSH 挂载直拉（insteadOf 重写为 git@），
 #   其余公共依赖走 GOPROXY。构建机器需：DOCKER_BUILDKIT=1 且 ssh-agent 装有 forgejo key
 #   （make docker 已带 --ssh default）。glebarez/sqlite 为纯 Go 驱动，CGO_ENABLED=0 静态编译；
-#   运行层需要 git（workcopy 浅克隆）与 ca-certificates（平台/LLM HTTPS）。
+#   运行层需要 git（>= 2.41，workcopy 浅克隆 + OCR review）与 ca-certificates（平台/LLM HTTPS）。
+#   默认内置最新 alibaba/open-code-review（/opt/argus/bin/ocr），按 TARGETARCH 双架构 sha256 校验。
 # syntax=docker/dockerfile:1
 
 FROM golang:1.27-alpine AS builder
@@ -27,6 +28,25 @@ RUN --mount=type=ssh \
     CGO_ENABLED=0 GOARCH=${TARGETARCH} \
     go build -mod=mod -trimpath -ldflags "-s -w -X main.version=${VERSION} -X github.com/oekit/core/version.Version=${VERSION} -X github.com/oekit/core/version.BuildCommit=${GIT_COMMIT}" -o /out/argus .
 
+# OCR（alibaba/open-code-review）默认内置阶段：在宿主架构零 QEMU 下载目标架构静态二进制，
+# 按版本 + 双架构 sha256 双钉死（§8 供应链信任），独立层缓存不随 Go 源码变更失效。
+FROM --platform=$BUILDPLATFORM alpine:3.20 AS ocr-fetch
+ARG TARGETARCH
+ARG OCR_VERSION=v1.14.8
+ARG OCR_SHA256_AMD64=fd82b5ddc1599fbad0680231a74e5292d4d7158522642e06c9229ed6ef32365f
+ARG OCR_SHA256_ARM64=09b9eef03fc433742ba224dfdc9036603ca4d4e5c9b58cb8716009332bded040
+RUN apk add --no-cache ca-certificates curl && \
+    case "${TARGETARCH}" in \
+      amd64) WANT="${OCR_SHA256_AMD64}" ;; \
+      arm64) WANT="${OCR_SHA256_ARM64}" ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL --retry 4 --retry-delay 2 \
+      -o /tmp/ocr \
+      "https://github.com/alibaba/open-code-review/releases/download/${OCR_VERSION}/opencodereview-linux-${TARGETARCH}" && \
+    echo "${WANT}  /tmp/ocr" | sha256sum -c - && \
+    chmod 0755 /tmp/ocr
+
 FROM alpine:3.20
 RUN apk add --no-cache git ca-certificates tzdata && \
     addgroup -S argus -g 1000 && adduser -S argus -G argus -u 1000
@@ -34,15 +54,17 @@ WORKDIR /app
 COPY --from=builder /out/argus /app/argus
 # 旧 sidecar 清单以 /app/ocrshim 启动；单二进制 + argv0 路由保持兼容。
 RUN ln -s /app/argus /app/ocrshim
+# 默认内置最新 open-code-review CLI（§8 白名单路径 /opt/argus/bin/ocr）
+COPY --from=ocr-fetch /tmp/ocr /opt/argus/bin/ocr
 COPY plugins.example.yaml /app/plugins.yaml
 COPY skills /app/skills
-# 工作副本沙箱与 SQLite 库放卷上，容器重建不丢任务
-RUN mkdir -p /data && chown -R argus:argus /app /data
+# 工作副本沙箱、SQLite 库与 OCR 配置/会话目录归属非 root 用户
+RUN mkdir -p /data /home/argus/.opencodereview && chown -R argus:argus /app /data /home/argus
 USER 1000:1000
 
 LABEL org.opencontainers.image.title="argus" \
       org.opencontainers.image.description="可插拔多 Agent 审查平台（PR Bot / TaskAPI）" \
-      org.opencontainers.image.source="https://git.example.com/demo-user/argus-pilot" \
+      org.opencontainers.image.source="https://github.com/yi-nology/argus-service" \
       org.opencontainers.image.vendor="enjoydream"
 
 ENV ARGUS_ADDR=:8899 \

@@ -102,6 +102,46 @@ render_env   # 复用同一渲染逻辑（他文件调用位）
 	}
 }
 
+// TestScriptLayerFiltersGenericAndShadowedCallers 验证 P1-4：通用短名（err/info/usage）
+// 跨目录无 source 关系不误连；调用方自身定义了同名局部函数且未装载定义方时不误连。
+func TestScriptLayerFiltersGenericAndShadowedCallers(t *testing.T) {
+	dir := t.TempDir()
+	sgFile(t, dir, "agent/ctl.sh", `#!/usr/bin/env bash
+err() { echo err; }
+usage() { echo usage; }
+ctl_unique_fn() { echo ok; }
+`)
+	// 跨目录无 source，且自己也定义了 err/usage
+	sgFile(t, dir, "db-init/db.sh", `#!/usr/bin/env bash
+err() { echo db err; }
+usage() { echo db usage; }
+err
+usage
+`)
+	// 跨目录显式 source agent/ctl.sh 并调用 err：真实依赖，应保留
+	sgFile(t, dir, "tests/test_ctl.sh", `#!/usr/bin/env bash
+source "../agent/ctl.sh"
+err
+ctl_unique_fn
+`)
+	s := sgSnap("agent/ctl.sh")
+	_, _ = buildScriptLayer(context.Background(), dir, s, time.Now().Add(5*time.Second))
+	for _, e := range s.Edges {
+		if e.Rel == RelCaller && e.To == "file:db-init/db.sh" {
+			t.Fatalf("跨目录无装载的通用/同名局部函数不应产生伪 caller 边: %+v", e)
+		}
+	}
+	foundReal := false
+	for _, e := range s.Edges {
+		if e.Rel == RelCaller && e.From == "sym:agent/ctl.sh:ctl_unique_fn" && e.To == "file:tests/test_ctl.sh" {
+			foundReal = true
+		}
+	}
+	if !foundReal {
+		t.Fatalf("显式装载的真实调用方边不应被误滤: %+v", s.Edges)
+	}
+}
+
 func TestScriptLayerSQLLineage(t *testing.T) {
 	dir := t.TempDir()
 	sgFile(t, dir, "sql/01_schema.sql", `

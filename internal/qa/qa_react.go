@@ -9,6 +9,7 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 	"github.com/oagentkit/llm"
+	"github.com/oagentkit/llm/obsx"
 
 	"github.com/yi-nology/goagent-runtime/agentloop"
 	"github.com/yi-nology/goagent-runtime/pipeline"
@@ -75,6 +76,8 @@ func (e *Engine) react(ctx context.Context, platform, owner, repo, number, quest
 			e.ToolEvents(name, d, err) // v9.5.0 控制台取证事件（nil = 静默）
 		}
 	}
+	// P1-3：注入 qa 阶段名到 ctx，使 ReAct 内 llm.call.* 日志与 Langfuse span 可按 qa 聚合。
+	ctx = obsx.WithStage(ctx, "qa")
 	// trace 八问（S2）：collector 同步喂入（FanoutEmitter），不改变流式开关语义。
 	collector := trace.NewCollector()
 	answer, err := loopadapt.RunReAct(ctx, loopadapt.ReActSpec{

@@ -1,0 +1,69 @@
+# argus-frontend（镜像形态：dist + nginx 参数化反代 ARGUS_UPSTREAM）。
+# NodePort 30897（30898 被 fuxi DNAT 占用、30899 是 43 后端，均避让；iptables-save 实测空闲）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argus-frontend
+  namespace: argus-rpi5
+  labels:
+    app: argus-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: argus-frontend
+  template:
+    metadata:
+      labels:
+        app: argus-frontend
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: rpi5-021   # 与后端同节点（本地镜像导入在该节点；env 单机承载）
+      tolerations:
+        - key: CriticalAddonsOnly
+          operator: Exists
+          effect: NoExecute
+      containers:
+        - name: frontend
+          image: argus-frontend:sha-f20a8ff
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ARGUS_UPSTREAM
+              value: argus:8899
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argus-frontend
+  namespace: argus-rpi5
+  labels:
+    app: argus-frontend
+spec:
+  type: NodePort
+  selector:
+    app: argus-frontend
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30897

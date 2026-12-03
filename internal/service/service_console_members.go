@@ -23,7 +23,9 @@ func (s *Service) Members(ctx context.Context) (map[string]any, int) {
 		items = append(items, map[string]any{
 			"username":   u.Username,
 			"role":       u.Role,
+			"disabled":   u.Disabled,
 			"created_at": u.CreatedAt.Unix(),
+			"updated_at": u.UpdatedAt.Unix(),
 		})
 	}
 	return map[string]any{"members": items}, http.StatusOK

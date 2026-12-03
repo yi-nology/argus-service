@@ -1,4 +1,4 @@
-// service_impl_platforms.go —— 平台账户管理面（v8.11.0，参考 git-ferry 平台管理）：
+// service_impl_platforms.go —— 平台账户管理面（v8.11.0，v9.7.0 实例级重构）：
 // /platforms CRUD + 连接测试，替代「改 env 才能换凭证」的运维盲区。
 //
 // 安全纪律（三件套，缺一即破）：
@@ -8,6 +8,15 @@
 //     同门，maintainer 不可及（平台凭证 = 实例主权）。
 //   - 生效面：写后即热更新（cfg.SetPlatform + SDKCtx.UpsertProvider）——
 //     webhook/API/poller/clone 下一请求即走新凭证，免重启。
+//
+// v9.7.0 语义：
+//   - 账户是**实例级**（canonical 行 tenant_id='default'），所有租户共享；
+//   - 覆盖是**字段级继承** env（空串继承；ConditionalRequests/WebhookEvents/
+//     GitHub App 三件套恒继承），不再整行替换；
+//   - 删除覆盖 = 回退 env（有则恢复并重建 provider，无则摘除）；
+//   - 列表是合并视图：DB 账户（source=account）+ 仅 env 装配（source=env）；
+//   - 运行时装配失败不再静默：响应带 runtime_applied=false + warning。
+
 package service
 
 import (
@@ -23,7 +32,7 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
-// platformKeyRe 平台键词表判据：SupportedPlatforms（requirePlatform 同单源）。
+// platformKeyValid 平台键词表判据：SupportedPlatforms（requirePlatform 同单源）。
 func platformKeyValid(key string) bool {
 	key = strings.ToLower(key)
 	for _, p := range config.SupportedPlatforms {
@@ -32,23 +41,6 @@ func platformKeyValid(key string) bool {
 		}
 	}
 	return false
-}
-
-// PlatformAccountView 平台账户 API 视图（凭据只出布尔/掩码，不出明文）。
-type PlatformAccountView struct {
-	Key            string `json:"key"`
-	Name           string `json:"name"`
-	Type           string `json:"type"`
-	BaseURL        string `json:"base_url"`
-	TokenStyle     string `json:"token_style,omitempty"`
-	SkipTLS        bool   `json:"skip_tls"`
-	IsDefault      bool   `json:"is_default"`
-	HasToken       bool   `json:"has_token"`
-	HasWriteToken  bool   `json:"has_write_token"`
-	HasSecret      bool   `json:"has_secret"`
-	LastTestAt     string `json:"last_test_at,omitempty"`
-	LastTestResult string `json:"last_test_result,omitempty"`
-	UpdatedAt      string `json:"updated_at,omitempty"`
 }
 
 // PlatformAccountInput 平台账户写入面（凭据字段 write-only：空=保持原值）。
@@ -66,56 +58,15 @@ type PlatformAccountInput struct {
 
 var tokenStyleValid = regexp.MustCompile(`^(|bearer|private)$`)
 
-func platformAccountView(row *storage.PlatformAccount) PlatformAccountView {
-	v := PlatformAccountView{
-		Key: row.Key, Name: row.Name, Type: row.Type, BaseURL: row.BaseURL,
-		TokenStyle: row.TokenStyle, SkipTLS: row.SkipTLS, IsDefault: row.IsDefault,
-		HasToken: row.Token != "", HasWriteToken: row.WriteToken != "", HasSecret: row.Secret != "",
-		LastTestResult: row.LastTestResult,
-	}
-	if row.LastTestAt != nil {
-		v.LastTestAt = row.LastTestAt.UTC().Format(time.RFC3339)
-	}
-	if !row.UpdatedAt.IsZero() {
-		v.UpdatedAt = row.UpdatedAt.UTC().Format(time.RFC3339)
-	}
-	return v
-}
-
-// ListPlatformAccounts GET /platforms：全量账户（掩码视图）。
-func (s *Service) ListPlatformAccounts(ctx context.Context) (map[string]any, int) {
-	return platformAccountsList(s, ctx)
-}
-
-// platformAccountsList 的包级实现（转发壳见原文件）。
-func platformAccountsList(s *Service, ctx context.Context) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
-	}
-	if s.Store == nil {
-		return nil, http.StatusServiceUnavailable
-	}
-	rows, err := s.Store.ListPlatformAccounts(ctx)
-	if err != nil {
-		s.log().Warn("argus.platforms.list_failed", "error", err.Error())
-		return map[string]any{"error": "平台账户读取失败"}, http.StatusInternalServerError
-	}
-	views := make([]PlatformAccountView, 0, len(rows))
-	for _, r := range rows {
-		views = append(views, platformAccountView(r))
-	}
-	return map[string]any{"platforms": views, "total": len(views)}, http.StatusOK
-}
-
-// CreatePlatformAccount POST /platforms：新建账户并热生效。
+// CreatePlatformAccount POST /platforms：新建实例账户并热生效。
 func (s *Service) CreatePlatformAccount(ctx context.Context, in PlatformAccountInput) (map[string]any, int) {
 	return platformAccountCreate(s, ctx, in)
 }
 
 // platformAccountCreate 的包级实现（转发壳见原文件）。
 func platformAccountCreate(s *Service, ctx context.Context, in PlatformAccountInput) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -128,8 +79,9 @@ func platformAccountCreate(s *Service, ctx context.Context, in PlatformAccountIn
 	if in.Name == "" {
 		return map[string]any{"error": "name 必填"}, http.StatusBadRequest
 	}
-	if in.Token == "" {
-		return map[string]any{"error": "token 必填（新建账户必须提供访问令牌）"}, http.StatusBadRequest
+	// v9.7.0：env 已有凭证时 token 可留空（纯字段覆盖/继承场景）；否则必填。
+	if in.Token == "" && !envHasCredentials(s.Cfg, in.Key) {
+		return map[string]any{"error": "token 必填（env 未装配该平台凭证时，新建账户必须提供访问令牌）"}, http.StatusBadRequest
 	}
 	if !tokenStyleValid.MatchString(in.TokenStyle) {
 		return map[string]any{"error": "token_style 须为空/bearer/private"}, http.StatusBadRequest
@@ -147,11 +99,21 @@ func platformAccountCreate(s *Service, ctx context.Context, in PlatformAccountIn
 		s.log().Warn("argus.platforms.create_failed", "key", in.Key, "error", err.Error())
 		return map[string]any{"error": "平台账户写入失败"}, http.StatusInternalServerError
 	}
-	if data, status := applyPlatformRuntime(s, ctx, row); status != http.StatusOK {
-		return data, status
-	}
+	warning := applyPlatformRuntime(s, row)
 	s.audit(ctx, "platform.create", "platform", in.Key)
-	return map[string]any{"platform": platformAccountView(row)}, http.StatusOK
+	eff, _ := s.Cfg.Platform(in.Key)
+	resp := map[string]any{
+		"platform":        platformAccountView(row, eff, envHasCredentials(s.Cfg, in.Key)),
+		"runtime_applied": warning == "",
+	}
+	if warning != "" {
+		resp["warning"] = warning
+	}
+	// 新平台默认关（基线快照）：建完账户不等于租户可用——如实提示去矩阵页启用。
+	if baseline, captured, berr := s.Store.GetPlatformBaseline(ctx); berr == nil && captured && !baseline[in.Key] {
+		resp["notice"] = "新平台默认对租户关闭：请到「租户平台」页为租户启用"
+	}
+	return resp, http.StatusOK
 }
 
 // UpdatePlatformAccount PUT /platforms/:key：更新账户（凭据留空=保持原值）。
@@ -161,8 +123,8 @@ func (s *Service) UpdatePlatformAccount(ctx context.Context, key string, in Plat
 
 // platformAccountUpdate 的包级实现（转发壳见原文件）。
 func platformAccountUpdate(s *Service, ctx context.Context, key string, in PlatformAccountInput) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -197,22 +159,28 @@ func platformAccountUpdate(s *Service, ctx context.Context, key string, in Platf
 	if merged == nil {
 		merged = row
 	}
-	if data, status := applyPlatformRuntime(s, ctx, merged); status != http.StatusOK {
-		return data, status
-	}
+	warning := applyPlatformRuntime(s, merged)
 	s.audit(ctx, "platform.update", "platform", key)
-	return map[string]any{"platform": platformAccountView(merged)}, http.StatusOK
+	eff, _ := s.Cfg.Platform(key)
+	resp := map[string]any{
+		"platform":        platformAccountView(merged, eff, envHasCredentials(s.Cfg, key)),
+		"runtime_applied": warning == "",
+	}
+	if warning != "" {
+		resp["warning"] = warning
+	}
+	return resp, http.StatusOK
 }
 
-// DeletePlatformAccount DELETE /platforms/:key：删除账户并摘除运行时。
+// DeletePlatformAccount DELETE /platforms/:key：删除账户并回退 env（无 env 才摘除）。
 func (s *Service) DeletePlatformAccount(ctx context.Context, key string) (map[string]any, int) {
 	return platformAccountDelete(s, ctx, key)
 }
 
 // platformAccountDelete 的包级实现（转发壳见原文件）。
 func platformAccountDelete(s *Service, ctx context.Context, key string) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -223,25 +191,44 @@ func platformAccountDelete(s *Service, ctx context.Context, key string) (map[str
 		s.log().Warn("argus.platforms.delete_failed", "key", key, "error", err.Error())
 		return map[string]any{"error": "平台账户删除失败"}, http.StatusInternalServerError
 	}
-	s.Cfg.DeletePlatform(key)
-	if s.SDK != nil {
+	// v9.7.0：删除覆盖 = 回退 env（有则恢复并重建 provider；无则摘除）。
+	restored, hasEnv := config.RestoreEnvPlatform(s.Cfg, key)
+	runtimeApplied := true
+	hint := "已摘除该平台（env 无同名装配）"
+	if hasEnv {
+		hint = "已删除账户覆盖，回退 env 装配"
+		if s.SDK != nil {
+			if restored.Token != "" || restored.GitHubAppEnabled() {
+				if uerr := s.SDK.UpsertProvider(key, restored); uerr != nil {
+					msg := logredact.Redact(uerr.Error())
+					runtimeApplied = false
+					s.log().Warn("argus.platforms.restore_failed", "key", key, "error", msg)
+					hint = "已删除账户覆盖；env 回退运行时装配失败：" + msg
+				}
+			} else {
+				s.SDK.RemoveProvider(key)
+			}
+		}
+	} else if s.SDK != nil {
 		s.SDK.RemoveProvider(key)
 	}
 	s.audit(ctx, "platform.delete", "platform", key)
-	return map[string]any{"deleted": deleted,
-		"hint": "env 装配的同名平台会在下次重启后恢复"}, http.StatusOK
+	return map[string]any{
+		"deleted": deleted, "restored_env": hasEnv,
+		"runtime_applied": runtimeApplied, "hint": hint,
+	}, http.StatusOK
 }
 
 // TestPlatformAccount POST /platforms/:key/test：连通性 + 能力面实测
-// （git-ferry TestConnection 同语义）；结果回填行内留痕。
+// （git-ferry TestConnection 同语义）；结果回填行内留痕（env-only 无行则跳过）。
 func (s *Service) TestPlatformAccount(ctx context.Context, key string) (map[string]any, int) {
 	return platformAccountTest(s, ctx, key)
 }
 
 // platformAccountTest 的包级实现（转发壳见原文件）。
 func platformAccountTest(s *Service, ctx context.Context, key string) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	key = strings.ToLower(strings.TrimSpace(key))
 	if s.SDK == nil {
@@ -272,10 +259,12 @@ func platformAccountTest(s *Service, ctx context.Context, key string) (map[strin
 	return result, http.StatusOK
 }
 
-// applyPlatformRuntime 账户行 → 运行时生效（cfg 覆盖 + SDK 客户端重建）。
-// 失败不回滚 DB（配置已落库，重启/下次写自动重试生效）——返回原因供调用方透出。
-func applyPlatformRuntime(s *Service, ctx context.Context, row *storage.PlatformAccount) (map[string]any, int) {
-	pc := config.PlatformConfig{
+// applyPlatformRuntime 账户行 → 运行时生效（env 字段级合并 + cfg 覆盖 + SDK 重建）。
+// 失败不回滚 DB（配置已落库，重启/下次写自动重试生效）；返回脱敏 warning
+// 供响应透出——v9.7.0 起不再静默成功。
+func applyPlatformRuntime(s *Service, row *storage.PlatformAccount) string {
+	env, _ := config.EnvPlatform(s.Cfg, row.Key)
+	override := config.PlatformConfig{
 		BaseURL:    row.BaseURL,
 		Token:      row.Token,
 		WriteToken: row.WriteToken,
@@ -283,17 +272,16 @@ func applyPlatformRuntime(s *Service, ctx context.Context, row *storage.Platform
 		TokenStyle: row.TokenStyle,
 		SkipTLS:    row.SkipTLS,
 	}
+	pc := config.MergePlatformConfig(env, override, true)
 	s.Cfg.SetPlatform(row.Key, pc)
 	if s.SDK != nil {
 		if err := s.SDK.UpsertProvider(row.Key, pc); err != nil {
-			// token 形态坏/实例不可达：DB 已留痕，运行时保持旧客户端（若有）。
-			s.log().Warn("argus.platforms.runtime_apply_failed", "key", row.Key,
-				"error", logredact.Redact(err.Error()))
-			return map[string]any{"error": "账户已保存，但运行时装配失败：" + logredact.Redact(err.Error()),
-				"saved": true}, http.StatusOK
+			msg := logredact.Redact(err.Error())
+			s.log().Warn("argus.platforms.runtime_apply_failed", "key", row.Key, "error", msg)
+			return "账户已保存，但运行时装配失败：" + msg
 		}
 	}
-	return nil, http.StatusOK
+	return ""
 }
 
 // recordPlatformTest 测试结果回填（best-effort，失败只告警）。

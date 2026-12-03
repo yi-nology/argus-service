@@ -138,3 +138,26 @@ func TestBuildRepoMapIsolatedDirs(t *testing.T) {
 		t.Errorf("文件节点 Detail 应带导出符号清单: %+v", validator)
 	}
 }
+
+// TestBuildRepoMapNonGoIsolatedDirs 非 Go 脚本仓孤岛目录兜底（P1-1，43 obs/ops/tools 实测）：
+// 动态 source 路径导致静态零边时，不应空图返回 502，应按脚本所在目录产出目录节点。
+func TestBuildRepoMapNonGoIsolatedDirs(t *testing.T) {
+	dir := t.TempDir()
+	rmWrite(t, dir, "agent/ctl.sh", "#!/usr/bin/env bash\n. \"$(dirname \"${BASH_SOURCE[0]}\")/../lib/common.sh\"\n")
+	rmWrite(t, dir, "lib/common.sh", "#!/usr/bin/env bash\nsk_load() { :; }\n")
+	rmWrite(t, dir, "qa/check.py", "def main():\n    pass\n")
+	snap := BuildRepoMap(dir, 5*time.Second)
+	got := map[string]bool{}
+	for _, n := range snap.Nodes {
+		got[n.ID] = true
+	}
+	for _, want := range []string{"pkg:agent", "pkg:lib", "pkg:qa"} {
+		if !got[want] {
+			t.Fatalf("非 Go 仓目录节点 %s 缺失: got=%v notes=%v", want, got, snap.Notes)
+		}
+	}
+	emptyHTML := RenderEmptyRepoHTML("obs/doc", []string{"地图为空"})
+	if !strings.Contains(emptyHTML, "Argus 仓库代码地图") || !strings.Contains(emptyHTML, "地图为空") {
+		t.Fatalf("空态页内容异常: %q", emptyHTML)
+	}
+}

@@ -84,7 +84,7 @@ func guidelinesPrompt(task plugin.Task) string {
 	if p := strings.TrimSpace(task.Artifacts[plugin.ArtifactPrevFindings]); p != "" {
 		b.WriteString("\n\n===【上轮已提出的意见（同 PR 此前轮次，结论一致性参照）】===\n")
 		b.WriteString(p)
-		b.WriteString("以上是该 PR 此前轮次已向作者提出的意见。若你同意某条仍成立，可再次提出并注明「上轮已提出」；" +
+		b.WriteString("以上是该 PR 此前轮次已向作者提出的意见。若你同意某条仍成立，可在开头简注「上轮已提出」后直接陈述核心问题（勿展开长段客套）；" +
 			"若你判断某条已不成立或不再适用，直接不输出；除此之外不要因这份清单新增泛化意见。" +
 			"文件路径仍须遵守【路径纪律】。\n")
 	}

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -21,20 +22,35 @@ import (
 const (
 	// anomalyThreshold 连续同签名调用达到该次数即短路提醒（前 anomalyThreshold-1 次放行）。
 	anomalyThreshold = 3
-	// anomalyMaxNudges 单 run 提醒封顶：防提醒本身成为新的刷屏源（ZCode 同款封顶）。
+	// anomalyTotalThreshold 非连续累计同签名调用达到该次数即短路（防 A/B 交替重读 +
+	// microcompact 清空后反复重读同一大文件死循环，43 MR!23 实测 security 45 次 get_file）。
+	anomalyTotalThreshold = 5
+	// anomalyFailThreshold 同签名调用累计出错达到该次数后，后续无论是否连续一律短路
+	// （防远端 API 报错反复重试空转，43 MR!23 实测 15×281B 错误循环）。
+	anomalyFailThreshold = 2
+	// anomalyMaxNudges 单 run 重复提醒封顶：防提醒本身成为新的刷屏源（ZCode 同款封顶）。
 	anomalyMaxNudges = 3
+	// anomalyMaxFailBlocks 单 run 错误短路封顶（独立于重复提醒计数，更高以压制连续报错重试）。
+	anomalyMaxFailBlocks = 8
 )
 
 // anomalyGuard 单个 ReAct run 一个实例（r3Tools 每次构造工具表时新建）。
 type anomalyGuard struct {
-	mu      sync.Mutex
-	consec  map[string]int // 签名 -> 连续次数（链断即重计）
-	lastSig string
-	nudges  int
+	mu         sync.Mutex
+	consec     map[string]int // 签名 -> 连续次数（链断即重计）
+	total      map[string]int // 签名 -> 本 run 累计调用次数（不因链断清零）
+	fails      map[string]int // 签名 -> 本 run 累计出错次数（不因链断清零）
+	lastSig    string
+	nudges     int
+	failBlocks int
 }
 
 func newAnomalyGuard() *anomalyGuard {
-	return &anomalyGuard{consec: map[string]int{}}
+	return &anomalyGuard{
+		consec: map[string]int{},
+		total:  map[string]int{},
+		fails:  map[string]int{},
+	}
 }
 
 // check 记录一次调用并判定是否短路；返回的提醒文本已按 system-reminder 纪律包装。
@@ -42,19 +58,54 @@ func (g *anomalyGuard) check(ctx context.Context, toolName, rawArgs string) (str
 	sig := toolName + "|" + canonicalArgs(rawArgs)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+
+	if g.fails[sig] >= anomalyFailThreshold && g.failBlocks < anomalyMaxFailBlocks {
+		g.failBlocks++
+		obs.IncrToolAnomaly(ctx, toolName)
+		return plugin.ReminderNote("loop-anomaly",
+			fmt.Sprintf("工具 %q 在相同参数下已连续/累计失败 %d 次，本次调用被跳过。不要重复尝试会报错的同一路径或参数：改查其他文件、核对路径，或基于已有证据直接推进结论。", toolName, g.fails[sig])), true
+	}
+
+	g.total[sig]++
 	if sig != g.lastSig {
 		g.lastSig = sig
 		g.consec[sig] = 1
-		return "", false
+	} else {
+		g.consec[sig]++
 	}
-	g.consec[sig]++
-	if g.consec[sig] < anomalyThreshold || g.nudges >= anomalyMaxNudges {
+
+	hitConsec := g.consec[sig] >= anomalyThreshold
+	hitTotal := g.total[sig] >= anomalyTotalThreshold
+	if (!hitConsec && !hitTotal) || g.nudges >= anomalyMaxNudges {
 		return "", false
 	}
 	g.nudges++
 	obs.IncrToolAnomaly(ctx, toolName)
+	if hitConsec {
+		return plugin.ReminderNote("loop-anomaly",
+			fmt.Sprintf("你已连续 %d 次以完全相同的参数调用工具 %q，本次调用被跳过。不要重复同一调用：换个查询目标、缩小范围，或基于已获取的信息直接推进结论。", g.consec[sig], toolName)), true
+	}
 	return plugin.ReminderNote("loop-anomaly",
-		fmt.Sprintf("你已连续 %d 次以完全相同的参数调用工具 %q，本次调用被跳过。不要重复同一调用：换个查询目标、缩小范围，或基于已获取的信息直接推进结论。", g.consec[sig], toolName)), true
+		fmt.Sprintf("你在本轮已累计 %d 次以相同参数调用工具 %q，本次调用被跳过。不要反复重读同一目标（若旧结果被压缩，请改用 get_detail 或基于已获取的信息直接收尾输出结论）。", g.total[sig], toolName)), true
+}
+
+// recordResult 根据工具返回判定是否发生错误，供累计失败短路消费。
+func (g *anomalyGuard) recordResult(toolName, rawArgs, out string, err error) {
+	if !isToolCallError(out, err) {
+		return
+	}
+	sig := toolName + "|" + canonicalArgs(rawArgs)
+	g.mu.Lock()
+	g.fails[sig]++
+	g.mu.Unlock()
+}
+
+// isToolCallError 判断工具调用是否报错：含 Go error 与工具回注的 tool-error 提醒信封。
+func isToolCallError(out string, err error) bool {
+	if err != nil {
+		return true
+	}
+	return strings.Contains(out, "【"+plugin.NoteToolError+"】")
 }
 
 // canonicalArgs 规范化参数 JSON：解析后重序列化（Go map 序列化键排序确定），
@@ -82,7 +133,9 @@ func (g *guardedTool) InvokableRun(ctx context.Context, argumentsInJSON string, 
 	if nudge, blocked := g.guard.check(ctx, g.name, argumentsInJSON); blocked {
 		return nudge, nil
 	}
-	return g.InvokableTool.InvokableRun(ctx, argumentsInJSON)
+	out, err := g.InvokableTool.InvokableRun(ctx, argumentsInJSON)
+	g.guard.recordResult(g.name, argumentsInJSON, out, err)
+	return out, err
 }
 
 // wrapAnomalyGuard 给整表套循环异常守卫（不可调用或无名字的工具原样透传）。

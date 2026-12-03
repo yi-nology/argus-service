@@ -21,6 +21,7 @@ import (
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // Target 一个被 watch 的仓库。
@@ -45,18 +46,72 @@ type Poller struct {
 	// nil = 单实例语义恒为 leader）。非 leader 的 tick 直接跳过——轮询任务源
 	// 本身幂等（同 SHA 双查），双跑无害只浪费，收敛为单份省 API 配额。
 	IsLeader func() bool
+	// Allowed 租户平台准入判定（v9.7.0；nil = 不拦，兼容旧测试/嵌入形态）。
+	// 每仓按 tenant_repos 反查租户后调用；false 的仓整轮跳过（含 API 调用）。
+	Allowed func(ctx context.Context, platform string) bool
+	// DynamicTargets 动态仓库清单（来自管理面 tenant_repos），每轮与静态 Targets 去重合并。
+	DynamicTargets func(ctx context.Context) []Target
+	// MaxPages 每仓单轮最大分页数（每页 30 条；<=0 默认 5 页 = 150 个 open PR）。
+	MaxPages int
+	// Now 时钟源（nil 用 time.Now，供单测确定性验证冷却窗）。
+	// @seam: no-reentry no-blocking panic-caller
+	Now func() time.Time
 
-	// missStreak 已删仓库三振跳过（生产实锤：ARGUS_POLL_REPOS 残留已删仓
-	// 每轮 ListCRs 404 → 永久 WARN，48h 64 条且每轮白烧 API）。仅对
-	// ErrNotFound/404 计振（403/5xx/网络错误保持逐轮可见——权限/故障不静默）；
-	// 连续 3 振暂停该仓并一次性告警，成功即复位。pollOnce 单协程串行，无锁。
+	// missStreak 已删仓库三振跳过（连续 3 次 404 后进入 1h 冷却窗，冷却期内真正跳过
+	// ListCRs 调用，到期自动探活 1 次以支持仓库恢复自愈）。pollOnce 单协程串行，无锁。
 	missStreak map[string]*repoMiss
 }
 
-// repoMiss 单仓 404 连续计数。
+const (
+	defaultPollerMaxPages = 5
+	pollerMissCooldown    = time.Hour
+)
+
+// repoMiss 单仓 404 连续计数与冷却窗。
 type repoMiss struct {
-	n      int
-	warned bool
+	n           int
+	warned      bool
+	pausedUntil time.Time
+}
+
+func (p *Poller) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+func (p *Poller) maxPages() int {
+	if p.MaxPages > 0 {
+		return p.MaxPages
+	}
+	return defaultPollerMaxPages
+}
+
+func (p *Poller) effectiveTargets(ctx context.Context) []Target {
+	seen := make(map[string]struct{}, len(p.Targets))
+	out := make([]Target, 0, len(p.Targets))
+	add := func(t Target) {
+		if t.Platform == "" || t.Owner == "" || t.Repo == "" {
+			return
+		}
+		k := strings.ToLower(t.Platform) + ":" + t.Owner + "/" + t.Repo
+		if _, ok := seen[k]; ok {
+			return
+		}
+		seen[k] = struct{}{}
+		t.Platform = strings.ToLower(t.Platform)
+		out = append(out, t)
+	}
+	for _, t := range p.Targets {
+		add(t)
+	}
+	if p.DynamicTargets != nil {
+		for _, t := range p.DynamicTargets(ctx) {
+			add(t)
+		}
+	}
+	return out
 }
 
 // ParseTargets 解析 "platform:owner/repo" 列表（逗号分隔）；非法项跳过并记入错误。
@@ -111,16 +166,31 @@ func (p *Poller) Start(ctx context.Context) {
 }
 
 func (p *Poller) pollOnce(ctx context.Context) {
-	for _, t := range p.Targets {
+	now := p.now()
+	maxPages := p.maxPages()
+	for _, t := range p.effectiveTargets(ctx) {
 		select {
 		case <-ctx.Done():
 			return
 		default:
 		}
+		missKey := t.Platform + ":" + t.Owner + "/" + t.Repo
+		if st := p.missStreak[missKey]; st != nil && st.n >= 3 && now.Before(st.pausedUntil) {
+			continue // 三振冷却期内真正跳过该仓，不再发 404 HTTP 请求
+		}
+		// v9.7.0：按 tenant_repos 反查归属租户（无映射 = default），后续 API/
+		// 建任务一律带租户 ctx——既修 poller 任务租户归属，也让准入按租户判定。
+		tid, _ := p.Store.ResolveTenantRepo(ctx, t.Platform, t.Owner, t.Repo)
+		ctxT := tenant.NewContext(ctx, tid)
+		if p.Allowed != nil && !p.Allowed(ctxT, t.Platform) {
+			p.Log.Info("argus.poller.platform_disabled_for_tenant",
+				"platform", t.Platform, "tenant", tid, "repo", t.Owner+"/"+t.Repo)
+			continue
+		}
 		var prs []*model.ChangeRequest
 		pagingTruncated := false
-		for page := 1; page <= 3; page++ { // 上限 3 页 × 30：超大盘仓库另议
-			pagePrs, _, err := p.SDK.ListCRs(ctx, t.Platform, provider.ListCROptions{
+		for page := 1; page <= maxPages; page++ {
+			pagePrs, _, err := p.SDK.ListCRs(ctxT, t.Platform, provider.ListCROptions{
 				Owner: t.Owner, Repo: t.Repo, State: model.CRStateOpened,
 				Page: page, PerPage: 30,
 			})
@@ -130,19 +200,18 @@ func (p *Poller) pollOnce(ctx context.Context) {
 					if p.missStreak == nil {
 						p.missStreak = map[string]*repoMiss{}
 					}
-					st := p.missStreak[key]
+					st := p.missStreak[missKey]
 					if st == nil {
 						st = &repoMiss{}
-						p.missStreak[key] = st
+						p.missStreak[missKey] = st
 					}
 					st.n++
 					if st.n >= 3 {
-						// 三振出局：跳过该仓（每轮 404 白烧 API + 淹日志）；
-						// 一次性告警指向配置清理，恢复可达即复位。
+						st.pausedUntil = now.Add(pollerMissCooldown)
 						if !st.warned {
 							p.Log.Warn("argus.poller.repo_dropped", "repo", key,
-								"hint", "连续 3 次 404（仓库已删除/改名/无权）——已暂停轮询该仓；"+
-									"请从 ARGUS_POLL_REPOS 移除对应条目以消警")
+								"cooldown", pollerMissCooldown.String(),
+								"hint", "连续 3 次 404（仓库已删除/改名/无权）——已暂停轮询该仓 1h（到期自动探活）；请从配置移除无效仓库")
 							obs.IncrPollerFailure(ctx, "repo_missing")
 							st.warned = true
 						}
@@ -163,23 +232,22 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			}
 			// 成功即复位该仓 404 计数（仓库恢复/配置修正后自动续跑）。
 			if p.missStreak != nil {
-				if st, ok := p.missStreak[t.Owner+"/"+t.Repo]; ok && st.n > 0 {
-					delete(p.missStreak, t.Owner+"/"+t.Repo)
+				if st, ok := p.missStreak[missKey]; ok && st.n > 0 {
+					delete(p.missStreak, missKey)
 				}
 			}
 			prs = append(prs, pagePrs...)
 			if len(pagePrs) < 30 {
 				break
 			}
-			if page == 3 {
-				// 分页上限截断静默是盲区：第 91+ 个 open PR 永远不被轮询发现（v3.8.0）
+			if page == maxPages {
 				pagingTruncated = true
 			}
 		}
 		if pagingTruncated {
 			obs.IncrPollerFailure(ctx, "page_truncated")
 			p.Log.Warn("argus.poller.paging_truncated", "repo", t.Owner+"/"+t.Repo,
-				"limit", 90, "hint", "open PR 超过轮询分页上限，超出部分不被发现；如需覆盖请调大分页上限")
+				"limit", maxPages*30, "hint", "open PR 超过轮询分页上限，超出部分不被发现；如需覆盖请调大 MaxPages")
 		}
 		for _, cr := range prs {
 			// 防线：平台 state 过滤失灵时（实测 Forgejo 曾因 state=opened 被忽略而
@@ -196,7 +264,7 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			task := storage.NewTask(domain.TaskKindRequirementCompliance, t.Platform, t.Owner, t.Repo, cr.Number)
 			task.HeadSHA = cr.HeadSHA
 			// 轮询来源无事件类型（零值即通过触发器 Events 条件）。
-			dupReason, _, err := p.Store.CreateTaskForWebhook(ctx, task)
+			dupReason, _, err := p.Store.CreateTaskForWebhook(ctxT, task)
 			if err != nil {
 				obs.IncrPollerFailure(ctx, "task_create_failed")
 				p.Log.Warn("argus.poller.task_create_failed", "error", err.Error())
@@ -219,7 +287,7 @@ func (p *Poller) publishCreated(t *storage.Task) {
 		return
 	}
 	ev := progress.Event{
-		Type: progress.EventTaskCreated, TaskID: t.ID, Platform: t.Platform,
+		Type: progress.EventTaskCreated, TaskID: t.ID, Tenant: t.TenantID, Platform: t.Platform,
 		Owner: t.Owner, Repo: t.Repo, Number: t.Number,
 	}
 	ev.ID = progress.NewEventID()

@@ -1,20 +1,22 @@
 // Package adapter_cli cli 形态适配器（design §3.2）：包装外部命令行（首个实战对象是
-// alibaba/open-code-review）。子进程托管整体委托 internal/execx 的 procx 门面（v0.7.1 起）——
+// alibaba/open-code-review v1.14+）。子进程托管整体委托 internal/execx 的 procx 门面——
 // 进程组（Setpgid）→ 超时/取消 TERM 整组 → 3s grace 后 KILL、环境白名单、stdout 限容、
-// ErrProcessTimeout/ErrProcessCanceled sentinel 全部由底座提供；本包只保留 OCR JSON 容错解析。
+// ErrProcessTimeout/ErrProcessCanceled sentinel 全部由底座提供。
 // 供应链信任（§8）：cmd 只能来自 Hub plugins.yaml 白名单，仓库配置无权声明（§3.4 红线 2）。
 package adapter_cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/oagentkit/textx/reportutil"
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/textx/textutil"
 	"github.com/oagentkit/tools/workcopy"
 	"github.com/oekit/logx"
@@ -24,171 +26,306 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
+const (
+	// findingCommentMaxRunes 单条 finding 文本上限（rune）。
+	findingCommentMaxRunes = 2000
+	// unshallowTimeout 浅克隆补全 merge-base 的独立超时预算（与 ocrshim/adapter_remote 同口径）。
+	unshallowTimeout = 5 * time.Minute
+)
+
+// maxCLIStdout CLI 输出上限（8MB，与 ocrshim 对齐，防大 PR 完整 JSON 被截断；测试可收窄覆盖截断守门）。
+var maxCLIStdout = 8 << 20
+
+// WorkcopyPool CLI 插件按需的工作副本能力（*workcopy.Pool 结构性满足）。
+// EnsureMergeBase 自带工作副本池凭证，解决私有仓库浅克隆下 `ocr review --from origin/<base>`
+// 计算 merge-base 失败的问题。
+type WorkcopyPool interface {
+	Ensure(ctx context.Context, key workcopy.WorktreeKey) (string, error)
+	Release(key workcopy.WorktreeKey)
+	EnsureMergeBase(ctx context.Context, dir string, key workcopy.WorktreeKey, baseBranch string, timeout time.Duration, opts ...workcopy.DeepenOption) error
+}
+
 // CLIPlugin 通用 cli 插件。
 type CLIPlugin struct {
 	manifest plugin.AgentManifest
 	Cmd      []string
-	Mode     string   // full | delegate（delegate v3.0 留接口，§2）
+	Mode     string   // full | delegate（delegate 已由 runner 前置实装：ARGUS_OCR_BIN）
 	Env      []string // 额外透传的环境变量名白名单（来自 plugins.yaml env 声明）
-	wc       *workcopy.Pool
+	wc       WorkcopyPool
 	log      logx.Logger
 }
 
 // New 构造 cli 插件。
 func New(m plugin.AgentManifest, cmd []string, mode string, env []string,
-	wc *workcopy.Pool, log logx.Logger) *CLIPlugin {
+	wc WorkcopyPool, log logx.Logger) *CLIPlugin {
 	if m.Timeout <= 0 {
 		m.Timeout = 300 * time.Second
+	}
+	if log == nil {
+		log = logx.Nop()
 	}
 	return &CLIPlugin{manifest: m, Cmd: cmd, Mode: mode, Env: env, wc: wc, log: log}
 }
 
 func (p *CLIPlugin) Manifest() plugin.AgentManifest { return p.manifest }
 
-// Invoke 执行链：工作副本就绪 → exec 白名单命令 → 解析 JSON → Result。
+// Invoke 执行链：工作副本就绪 →（OCR review 自动补齐 merge-base + 注入 range/background/预算）
+// → 白名单环境 exec → 截断守门 → 解析 JSON（含 token 记账）→ Result。
 func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, error) {
 	if strings.EqualFold(p.Mode, "delegate") {
-		// delegate 产物是"审查输入"（文件筛选+规则）而非 findings，且 Dispatcher
-		// 并发 fan-out 无插件间传递管道——不在插件层实装。已实装为 runner 层
-		// dispatch 前置步骤（internal/ocrdeleg，ARGUS_OCR_BIN 启用，v3.9.0）。
 		return plugin.Result{}, fmt.Errorf("cli 插件不支持 delegate 模式（delegate 已由 runner 前置实装：ARGUS_OCR_BIN）")
 	}
-	if p.wc == nil {
+	if isNilPool(p.wc) {
 		return plugin.Result{}, fmt.Errorf("cli 插件未接入工作副本服务")
 	}
-	dir, err := p.wc.Ensure(ctx, plugin.PRToKey(task.PR))
+	key := plugin.PRToKey(task.PR)
+	dir, err := p.wc.Ensure(ctx, key)
 	if err != nil {
 		return plugin.Result{}, fmt.Errorf("准备工作副本失败: %w", err)
 	}
-	defer p.wc.Release(plugin.PRToKey(task.PR))
+	defer p.wc.Release(key)
 
-	// 进程托管委托 oagentkit/tools/acpx（env 白名单按 plugins.yaml env 声明按名透传；
-	// MaxStdout 维持 1MB 上限防异常 cli 刷屏）
-	stdout, _, _, err := execx.ProcessRun(ctx, execx.ProcessRequest{
-		Argv:      p.Cmd,
+	argv := append([]string(nil), p.Cmd...)
+	if isOCRReviewCmd(argv) {
+		base := reviewBaseBranch(task.PR)
+		if base != "" && !hasDiffModeFlag(argv) {
+			if merr := p.wc.EnsureMergeBase(ctx, dir, key, base, unshallowTimeout); merr != nil {
+				p.log.Warn("cli.workcopy_unshallow_failed",
+					"plugin", p.manifest.Name, "error", logredact.Redact(merr.Error()))
+			}
+			argv = append(argv, "--from", "origin/"+base, "--to", "HEAD")
+		}
+		if title := strings.TrimSpace(task.PR.Title); title != "" && !hasBackgroundFlag(argv) {
+			argv = append(argv, "--background", title)
+		}
+		if task.Budget != nil && task.Budget.Remaining() > 0 && !hasFlag(argv, "--max-tokens-budget") {
+			argv = append(argv, "--max-tokens-budget", strconv.Itoa(task.Budget.Remaining()))
+		}
+	}
+
+	env := resolveCLIEnv(p.Env, argv)
+
+	rr, err := execx.ProcessRunDetailed(ctx, execx.ProcessRequest{
+		Argv:      argv,
 		Dir:       dir,
-		Env:       p.Env,
+		Env:       env,
 		Timeout:   p.manifest.Timeout,
-		MaxStdout: 1 << 20,
+		MaxStdout: maxCLIStdout,
 	})
 	if err != nil {
-		// v0.7.0 sentinel：超时与取消可程序化区分（观测/告警不再靠文案猜）
 		switch {
 		case errors.Is(err, execx.ErrProcessTimeout):
 			return plugin.Result{}, fmt.Errorf("cli 执行超时（%s）", p.manifest.Name)
-		case errors.Is(err, execx.ErrProcessCanceled):
+		case errors.Is(err, execx.ErrProcessCanceled) || errors.Is(err, context.Canceled):
 			return plugin.Result{}, fmt.Errorf("cli 执行被取消（%s）: %w", p.manifest.Name, err)
 		}
-		return plugin.Result{}, fmt.Errorf("cli 执行失败: %w", err)
+		// OCR v1.14+ 部分分组超时但其余分组已审完时，会返回 exit 1 并在 stdout 输出
+		// status="partial" 的有效 findings：挽救保留已产出的意见与 token 记账，
+		// 仅在零有效意见时按完整失败上抛。
+		if !rr.StdoutTruncated && strings.TrimSpace(rr.Stdout) != "" {
+			if salvaged, tok, perr := ParseOutput(rr.Stdout); perr == nil && len(salvaged) > 0 {
+				if task.Budget != nil && tok > 0 {
+					task.Budget.Add(tok)
+				}
+				p.finalizeFindings(salvaged)
+				p.log.Warn("cli.partial_result_salvaged",
+					"plugin", p.manifest.Name, "findings", len(salvaged), "tokens", tok,
+					"error", logredact.Redact(err.Error()))
+				return plugin.Result{
+					Findings: salvaged,
+					Notes:    "部分文件审查未完成，已保留已完成分组的审查意见",
+				}, nil
+			}
+		}
+		// 报告面降噪（43 实弹 2026-12-03）：procx 错误串自身内嵌整段 stderr 尾巴
+		//（OCR 的 JSON 进度可达数 KB），直接 %w 会把它双份带进报告「插件降级说明」。
+		// RunResult 已带结构化 ExitCode/Stderr——拼紧凑错误：退出码 + stderr 里
+		// 最后一条有意义行（优先 Error: 前缀行）。
+		if line := lastMeaningfulLine(rr.Stderr); line != "" {
+			return plugin.Result{}, fmt.Errorf("cli 执行失败（exit %d）: %s", rr.ExitCode, logredact.Redact(line))
+		}
+		return plugin.Result{}, fmt.Errorf("cli 执行失败（exit %d）", rr.ExitCode)
 	}
-	findings, err := ParseFindings(stdout)
+	if rr.StdoutTruncated {
+		return plugin.Result{}, fmt.Errorf("cli 输出超过采集上限被截断，拒绝解析不完整 JSON（%s）", p.manifest.Name)
+	}
+
+	findings, tokensUsed, err := ParseOutput(rr.Stdout)
 	if err != nil {
 		return plugin.Result{}, fmt.Errorf("解析 cli JSON 输出失败: %w", err)
 	}
-	for i := range findings {
-		findings[i].By = p.manifest.Name
-		// finding 文本截断（v3.39.0）：cli stdout 半可信且文本无上限——超长
-		// comment 经 R3.5 反思 wire 与报告进入上下文（条数有封顶、文本此前没有）
-		// 截断留痕尾注经 textutil.TruncNote 单源（v3.64.0）
-		findings[i].Comment = textutil.TruncNote(findings[i].Comment, findingCommentMaxRunes, "截断")
+	if task.Budget != nil && tokensUsed > 0 {
+		task.Budget.Add(tokensUsed)
 	}
+	p.finalizeFindings(findings)
 	return plugin.Result{Findings: findings}, nil
 }
 
-// findingCommentMaxRunes 单条 finding 文本上限（rune）。
-const findingCommentMaxRunes = 2000
-
-// ---------- OCR JSON → Findings 容错解析 ----------
-// OCR（open-code-review）`--format json` 的字段名存在变体（path/file、level/severity、
-// comment/message），且输出可能是裸数组或 {comments:[...]} 包装——全部做容错归一。
-
-// ParseFindings 解析 cli 的 JSON 输出为 Findings（severity 经词表归一化）。
-func ParseFindings(stdout string) ([]domain.Finding, error) {
-	trimmed := strings.TrimSpace(stdout)
-	if trimmed == "" {
-		return nil, fmt.Errorf("cli 无输出")
+func (p *CLIPlugin) finalizeFindings(findings []domain.Finding) {
+	for i := range findings {
+		findings[i].By = p.manifest.Name
+		findings[i].Comment = textutil.TruncNote(findings[i].Comment, findingCommentMaxRunes, "截断")
 	}
-	items, err := extractArray(trimmed)
-	if err != nil {
-		return nil, err
-	}
-	var out []domain.Finding
-	for _, it := range items {
-		obj, ok := it.(map[string]any)
-		if !ok {
-			continue
-		}
-		file := firstString(obj, "path", "Path", "file", "File", "filename", "Filename")
-		if file == "" {
-			continue
-		}
-		line, _ := strconv.Atoi(strings.TrimSpace(firstString(obj, "line", "Line", "Line_number", "line_number")))
-		comment := firstString(obj, "comment", "Comment", "message", "Message", "body", "Body", "description", "Description")
-		rawSev := firstString(obj, "level", "Level", "severity", "Severity", "priority", "Priority")
-		sev, ok := reportutil.Normalize(rawSev)
-		if !ok {
-			sev = reportutil.Low // 越界归 low（Merger 亦会兜底告警）
-		}
-		if comment == "" {
-			continue
-		}
-		suggestedFix := firstString(obj, "suggested_fix", "SuggestedFix", "suggestedFix", "fix", "Fix")
-		// v6.18.0 证据字段变体（缺省空）：外部 CLI 插件可选产出 file:line 证据，
-		// 进 Finding.Evidence 走同一交叉校验面（可选透传，不参与必填判定）。
-		evidence := firstString(obj, "evidence", "Evidence")
-		// v7.5 #68 内容对账字段（可选透传，与 builtin 协议同名）。
-		snippet := firstString(obj, "evidence_snippet", "EvidenceSnippet")
-		out = append(out, domain.Finding{File: file, Line: line, Severity: sev, Comment: comment,
-			SuggestedFix: suggestedFix, Evidence: evidence, EvidenceSnippet: snippet})
-	}
-	if len(out) == 0 {
-		if len(items) == 0 {
-			// 合法的"零意见"输出（干净 PR 的 [] / {"comments":[]}）——
-			// 以前这里返回 error，连续 3 个干净 PR 会把插件熔断摘除 5 分钟。
-			return nil, nil
-		}
-		return nil, fmt.Errorf("cli JSON 中未解析出任何 finding（输出前 200 字节: %.200s）", trimmed)
-	}
-	return out, nil
 }
 
-// extractArray 支持三种形态：[...]、{"comments":[...]}、{"data":{"comments":[...]}} 等。
-func extractArray(s string) ([]any, error) {
-	var raw []any
-	if err := json.Unmarshal([]byte(s), &raw); err == nil {
-		return raw, nil
+// isOCRReviewCmd 判定是否为 open-code-review 的 review 子命令调用。
+func isOCRReviewCmd(argv []string) bool {
+	if len(argv) < 2 {
+		return false
 	}
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(s), &obj); err != nil {
-		return nil, fmt.Errorf("输出不是合法 JSON: %w", err)
+	base := strings.ToLower(filepath.Base(argv[0]))
+	if base != "ocr" && base != "opencodereview" && base != "open-code-review" &&
+		!strings.HasPrefix(base, "opencodereview-") {
+		return false
 	}
-	for _, key := range []string{"comments", "findings", "issues", "data", "result", "results"} {
-		if v, ok := obj[key]; ok {
-			switch t := v.(type) {
-			case []any:
-				return t, nil
-			case map[string]any:
-				for _, k2 := range []string{"comments", "findings", "issues", "items"} {
-					if v2, ok := t[k2].([]any); ok {
-						return v2, nil
-					}
+	for _, a := range argv[1:] {
+		if a == "review" || a == "r" {
+			return true
+		}
+		if !strings.HasPrefix(a, "-") {
+			return false
+		}
+	}
+	return false
+}
+
+// resolveCLIEnv 严格遵守 §8 白名单纪律构建子进程透传环境：
+//   - 保留 plugins.yaml 声明的全部白名单条目；
+//   - 针对 OCR review：确保 HOME 透传（以便读取 ~/.opencodereview/config.json）；
+//   - 若白名单显式授权了 OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL 且 cmd 未显式指定 --provider，
+//     在宿主未单独设置 OCR_LLM_* 时自动回落桥接 Argus 自身的 OPENAI_BASE_URL/OPENAI_API_KEY/OPENAI_MODEL，
+//     并在未显式设置 OCR_LLM_PROTOCOL/OCR_USE_ANTHROPIC 时自动注入 OCR_LLM_PROTOCOL=openai
+//     （避免 OCR v1.14+ 缺省走 Anthropic 协议把 OpenAI 兼容网关打 404）。
+func resolveCLIEnv(allow []string, argv []string) []string {
+	out := make([]string, 0, len(allow)+4)
+	seen := make(map[string]bool, len(allow)+4)
+	addEntry := func(entry string) {
+		k := entry
+		if i := strings.IndexByte(entry, '='); i >= 0 {
+			k = entry[:i]
+		}
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, entry)
+	}
+
+	ocrReview := isOCRReviewCmd(argv)
+	hasProviderFlag := hasFlag(argv, "--provider")
+	bridgedAny := false
+
+	openaiFallbacks := map[string]string{
+		"OCR_LLM_URL":   "OPENAI_BASE_URL",
+		"OCR_LLM_TOKEN": "OPENAI_API_KEY",
+		"OCR_LLM_MODEL": "OPENAI_MODEL",
+	}
+
+	for _, name := range allow {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if strings.ContainsRune(name, '=') {
+			addEntry(name)
+			continue
+		}
+		if ocrReview && !hasProviderFlag {
+			if fbKey, ok := openaiFallbacks[name]; ok && strings.TrimSpace(os.Getenv(name)) == "" {
+				if v := strings.TrimSpace(os.Getenv(fbKey)); v != "" {
+					addEntry(name + "=" + v)
+					bridgedAny = true
+					continue
 				}
 			}
 		}
+		addEntry(name)
 	}
-	return nil, fmt.Errorf("JSON 中未找到 comments/findings 数组")
-}
 
-func firstString(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := m[k]; ok {
-			switch t := v.(type) {
-			case string:
-				return strings.TrimSpace(t)
-			case float64:
-				return strconv.Itoa(int(t))
-			}
+	if ocrReview {
+		addEntry("HOME")
+		if bridgedAny &&
+			strings.TrimSpace(os.Getenv("OCR_LLM_PROTOCOL")) == "" &&
+			strings.TrimSpace(os.Getenv("OCR_USE_ANTHROPIC")) == "" &&
+			!seen["OCR_LLM_PROTOCOL"] {
+			addEntry("OCR_LLM_PROTOCOL=openai")
 		}
 	}
-	return ""
+	return out
+}
+
+func reviewBaseBranch(pr plugin.PRContext) string {
+	if b := strings.TrimSpace(pr.BaseBranch); b != "" {
+		return b
+	}
+	return strings.TrimSpace(pr.DefaultBranch)
+}
+
+func hasDiffModeFlag(argv []string) bool {
+	return hasFlag(argv, "--from") || hasFlag(argv, "--to") || hasFlag(argv, "--commit") || hasFlag(argv, "-c")
+}
+
+func hasBackgroundFlag(argv []string) bool {
+	return hasFlag(argv, "--background") || hasFlag(argv, "-b") || hasFlag(argv, "--background-file") || hasFlag(argv, "-B")
+}
+
+func hasFlag(argv []string, flag string) bool {
+	prefix := flag + "="
+	for _, a := range argv[1:] {
+		if a == flag || strings.HasPrefix(a, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isNilPool(wc WorkcopyPool) bool {
+	if wc == nil {
+		return true
+	}
+	v := reflect.ValueOf(wc)
+	return v.Kind() == reflect.Ptr && v.IsNil()
+}
+
+func tailString(s string, maxRunes int) string {
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	return "…" + string(rs[len(rs)-maxRunes:])
+}
+
+// lastMeaningfulLine 从 stderr 取一条可读的诊断行：优先最后一条 Error: 前缀行
+// （OCR/CLI 的收口错误行），否则最后一条非空非纯符号行。报告降级说明只留这一行。
+func lastMeaningfulLine(s string) string {
+	lines := strings.Split(s, "\n")
+	var fallback string
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l == "" {
+			continue
+		}
+		if isPunctOnly(l) && fallback == "" {
+			continue
+		}
+		if fallback == "" {
+			fallback = l
+		}
+		if strings.HasPrefix(l, "Error:") || strings.HasPrefix(l, "error:") {
+			return tailString(l, 200)
+		}
+	}
+	return tailString(fallback, 200)
+}
+
+// isPunctOnly 纯符号行（JSON 尾随的 "}" / "}," 等）不可读，跳过。
+func isPunctOnly(s string) bool {
+	for _, r := range s {
+		switch r {
+		case '{', '}', '[', ']', ',', '"', ' ', '\t', ':':
+		default:
+			return false
+		}
+	}
+	return true
 }

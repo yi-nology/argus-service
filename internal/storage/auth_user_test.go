@@ -47,17 +47,17 @@ func TestInviteAcceptLoginSession(t *testing.T) {
 	}
 
 	// 错误 token
-	if _, err := st.Auths().AcceptInvite(ctx, "deadbeef", "alice", "password123"); err == nil {
+	if _, err := st.Auths().AcceptInvite(ctx, "deadbeef", "alice", "ArgusPass2026!"); err == nil {
 		t.Fatal("bad token should fail")
 	}
 
 	// 接受邀请
-	u, err := st.Auths().AcceptInvite(ctx, token, "alice", "password123")
+	u, err := st.Auths().AcceptInvite(ctx, token, "alice", "ArgusPass2026!")
 	if err != nil || u.Username != "alice" || u.Role != RoleMaintainer {
 		t.Fatalf("accept: u=%+v err=%v", u, err)
 	}
 	// 二次使用拒绝
-	if _, err := st.Auths().AcceptInvite(ctx, token, "bob", "password123"); err == nil {
+	if _, err := st.Auths().AcceptInvite(ctx, token, "bob", "ArgusPass2026!"); err == nil {
 		t.Fatal("reuse invite should fail")
 	}
 
@@ -65,7 +65,7 @@ func TestInviteAcceptLoginSession(t *testing.T) {
 	if _, err := st.Auths().VerifyLogin(ctx, "alice", "wrong-password"); err == nil {
 		t.Fatal("bad password should fail")
 	}
-	u2, err := st.Auths().VerifyLogin(ctx, "alice", "password123")
+	u2, err := st.Auths().VerifyLogin(ctx, "alice", "ArgusPass2026!")
 	if err != nil || u2.ID != u.ID {
 		t.Fatalf("login: u=%+v err=%v", u2, err)
 	}

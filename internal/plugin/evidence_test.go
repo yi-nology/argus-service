@@ -21,10 +21,24 @@ func TestParseEvidenceRefs(t *testing.T) {
 	if got := ParseEvidenceRefs("声明了但代码没有实现该能力"); len(got) != 0 {
 		t.Fatalf("纯文字应无引用, got %+v", got)
 	}
-	// ASCII 路径解析（中文路径 best-effort 不覆盖——\w 不含 UTF-8 中文，缺失不阻断）
+	// ASCII 路径解析
 	refs2 := ParseEvidenceRefs("见 docs/guide.md:5 与 cmd/x.go:1")
 	if len(refs2) != 2 {
 		t.Fatalf("复杂路径应解析 2 条, got %+v", refs2)
+	}
+	// 中文路径解析（43 MR!23 实弹：cluster/ENV-CHECK-测试方案.md:70 此前被漏判「无 file:line」）
+	refsCN := ParseEvidenceRefs("cluster/ENV-CHECK-测试方案.md:3 已改为 v2.0.0，但 cluster/ENV-CHECK-测试方案.md:70 仍为 1.0.0；见 `测试方案.md:8` 与 文档/手册.md:12")
+	if len(refsCN) != 4 ||
+		refsCN[0].File != "cluster/ENV-CHECK-测试方案.md" || refsCN[0].Line != 3 ||
+		refsCN[1].File != "cluster/ENV-CHECK-测试方案.md" || refsCN[1].Line != 70 ||
+		refsCN[2].File != "测试方案.md" || refsCN[2].Line != 8 ||
+		refsCN[3].File != "文档/手册.md" || refsCN[3].Line != 12 {
+		t.Fatalf("中文路径解析不符: %+v", refsCN)
+	}
+	// 紧贴 ASCII 路径前的中文叙述词不得粘连进文件名
+	refsGlued := ParseEvidenceRefs("改动侧src/foo.go:12")
+	if len(refsGlued) != 1 || refsGlued[0].File != "src/foo.go" || refsGlued[0].Line != 12 {
+		t.Fatalf("紧贴中文叙述词不应粘连进路径: %+v", refsGlued)
 	}
 }
 
@@ -131,14 +145,15 @@ func TestVerifyFindingEvidence(t *testing.T) {
 		t.Fatalf("证据待验证注记缺失: %q", res2.Note)
 	}
 
-	// 空证据（Phase 2 翻转）：unverified「未提供结构化证据」——不再叫 verified
+	// 空证据（Phase 2 翻转）：unverified 状态保留（供降级/统计）；占位标注已按
+	// 报告瘦身移除——⚠️ 只留给"有引用但核验不过"的真问题
 	f3 := domain.Finding{File: "src/foo.go", Line: 1, Severity: "low", Comment: "命名"}
 	res3 := VerifyFindingEvidence(f3, changed, touched, nil)
 	if res3.Verified || res3.Status != domain.EvidenceUnverified {
 		t.Fatalf("空证据应 unverified（Phase 2 不再不判）: %+v", res3)
 	}
-	if !contains(res3.Note, "未提供结构化证据") || !contains(res3.Note, evidenceWarnMark) {
-		t.Fatalf("空证据注记应含措辞与 ⚠️ 锚（幂等依赖）: %q", res3.Note)
+	if res3.Note != "" {
+		t.Fatalf("空证据应零标注（报告瘦身）: %q", res3.Note)
 	}
 
 	// 纯文字差距说明（无 file:line）同翻转：unverified
@@ -203,8 +218,8 @@ func TestVerifyFindingsEvidence(t *testing.T) {
 	if fs[5].Severity != "low" || fs[5].EvidenceStatus != domain.EvidenceUnverified {
 		t.Fatalf("空证据 low 保级但应回写 unverified: %+v", fs[5])
 	}
-	if !contains(fs[5].Evidence, "未提供结构化证据") {
-		t.Fatalf("空证据应挂措辞标注: %q", fs[5].Evidence)
+	if contains(fs[5].Evidence, "未提供结构化证据") || contains(fs[5].Evidence, evidenceWarnMark) {
+		t.Fatalf("空证据不应再挂占位标注（报告瘦身）: %q", fs[5].Evidence)
 	}
 
 	// 幂等：二次调用注记不叠加、严重度不再变

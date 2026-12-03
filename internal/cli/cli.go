@@ -9,12 +9,14 @@ import (
 	"io"
 	"sort"
 
+	"github.com/yi-nology/argus/internal/cli/admin"
 	"github.com/yi-nology/argus/internal/cli/archcheck"
 	"github.com/yi-nology/argus/internal/cli/archgen"
 	"github.com/yi-nology/argus/internal/cli/copilot"
 	"github.com/yi-nology/argus/internal/cli/covergate"
 	"github.com/yi-nology/argus/internal/cli/dbcopy"
 	"github.com/yi-nology/argus/internal/cli/docgen"
+	"github.com/yi-nology/argus/internal/cli/doctor"
 	"github.com/yi-nology/argus/internal/cli/exportdata"
 	"github.com/yi-nology/argus/internal/cli/fixcheck"
 	"github.com/yi-nology/argus/internal/cli/modcheck"
@@ -33,12 +35,14 @@ type Command struct {
 // All 返回全部已登记子命令（按 Name 排序）。
 func All() []Command {
 	cmds := []Command{
+		{Name: "admin", Summary: "企业应急运维（reset-password 重置管理员密码并强踢会话）", Run: admin.Run},
 		{Name: "archcheck", Summary: "架构门禁：policy + kernel archcheck + 阈值/例外棘轮", Run: archcheck.Run},
 		{Name: "archgen", Summary: "生成 architecture-policy.yaml 的 modules 段", Run: archgen.Run},
 		{Name: "copilot", Summary: "MCP 参考客户端（stages/findings/suggest/ask/review/fix/poll）", Run: copilot.Run},
 		{Name: "covergate", Summary: "覆盖率棘轮门禁", Run: covergate.Run},
 		{Name: "dbcopy", Summary: "sqlite→postgres 一次性全量迁移", Run: dbcopy.Run},
 		{Name: "docgen", Summary: "生成/校验 llms.txt 与 ARCHITECTURE.md 生成区", Run: docgen.Run},
+		{Name: "doctor", Summary: "企业运维环境自检（配置/数据库/加密/SSRF/工作目录）", Run: doctor.Run},
 		{Name: "exportdata", Summary: "学习环训练数据导出 JSONL", Run: exportdata.Run},
 		{Name: "fixcheck", Summary: "修复补丁语法验证（Go/JSON/YAML/Shell；ARGUS_FIX_VERIFY_CMD 用）", Run: fixcheck.Run},
 		{Name: "modcheck", Summary: "模块面门禁：replace 白名单 + 禁 go.work + go mod verify", Run: modcheck.Run},

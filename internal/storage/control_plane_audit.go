@@ -29,12 +29,15 @@ type ControlPlaneAudit struct {
 
 func (ControlPlaneAudit) TableName() string { return "control_plane_audits" }
 
-// ControlPlaneAuditFilter 查询过滤（GET /audit）。
+// ControlPlaneAuditFilter 查询过滤（GET /audit 与 GET /console/audits）。
 type ControlPlaneAuditFilter struct {
-	Action string    // 空 = 全部
-	Since  time.Time // 零值 = 不限
-	Until  time.Time // 零值 = 不限
-	Limit  int       // 缺省 50，上限 200
+	Action    string    // 空 = 全部
+	Keyword   string    // 可选模糊搜索（匹配 action / detail / operator_fp）
+	Since     time.Time // 零值 = 不限
+	Until     time.Time // 零值 = 不限
+	BeforeID  int64     // 游标分页（id < BeforeID；<=0 不限）
+	Limit     int       // 缺省 50，常规上限 200；ForExport 时上限 2000
+	ForExport bool      // 合规导出场景放宽单批上限至 2000
 }
 
 // RecordControlPlaneAudit 落一行审计（best-effort 由调用方吞错）。

@@ -1,0 +1,16 @@
+# argus 10.10.10.20（rpi5-021）k8s 部署套件——数据卷。
+# local-path 动态供给（k3s 默认 SC，WaitForFirstConsumer，随 pod 落在 rpi5-021 本地 NVMe）。
+# 旧 NFS PV argus-rpi5-data-pv（10.10.10.253:/Public/argus-data-rpi5，Retain）保留作历史存档。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: argus-data
+  namespace: argus-rpi5
+  labels:
+    app.kubernetes.io/name: argus-rpi5
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi

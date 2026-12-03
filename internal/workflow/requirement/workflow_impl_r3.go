@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/components/tool"
+	"github.com/oagentkit/llm"
+	"github.com/oagentkit/llm/obsx"
 	"github.com/oekit/pkg/jsonrepair"
 
 	"github.com/yi-nology/goagent-runtime/pipeline"
@@ -44,6 +46,22 @@ func checkCompliance(w *Workflow, ctx context.Context, task plugin.Task, spec *p
 	parseAligned := w.r3ParseAligned(spec, task)
 
 	final, err := w.runAgent(ctx, instruction, query, toolsFactory, reactMaxIterations(len(spec.ACs)))
+	if err != nil && llm.ClassifyLLMError(err).IsRateLimit && w.R3RateLimitCooldown >= 0 {
+		// P0-3（43 MR!23 实测）：429 分钟级 RPM 桶短暂溢出直接打死 R3 会让整轮 AC 清零；
+		// 错峰冷却一个窗口后再重试一次，避免 22/22 AC 全部 unverifiable。
+		cooldown := w.R3RateLimitCooldown
+		if cooldown == 0 {
+			cooldown = 60 * time.Second
+		}
+		w.Log.Warn("argus.r3.ratelimit_cooldown_retry", "cooldown_ms", cooldown.Milliseconds(), "error", err.Error())
+		timer := time.NewTimer(cooldown)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
+			final, err = w.runAgent(ctx, instruction, query, toolsFactory, reactMaxIterations(len(spec.ACs)))
+		}
+	}
 	if err != nil {
 		// 执行失败死因原样透传降级报告（v5.5.3）：429/超时/迭代上限是"运行中断"，
 		// 与"需求不可验证"是两回事——此前一律写成"模型输出不可解析"并在完备性
@@ -196,6 +214,8 @@ func runAgent(w *Workflow, ctx context.Context, instruction, query string, tools
 	// trace 八问（S2）：R3 无流式消费面（Emitter 恒 nil）——collector 只开
 	// 观测面不开流式，RunReAct 内 generateOnly 钉回 Generate 分支（旧
 	// DisableStreaming 语义逐字保留）。
+	// P1-3：注入 R3 阶段名到 ctx，使 R3 ReAct 内 llm.call.* 日志不再出现 stage=""。
+	ctx = obsx.WithStage(ctx, plugin.LayerR3)
 	collector := trace.NewCollector()
 	return loopadapt.RunReAct(ctx, loopadapt.ReActSpec{
 		SessionPrefix: "r3",

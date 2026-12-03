@@ -123,3 +123,24 @@ func TestMermaidEscape(t *testing.T) {
 		t.Fatalf("escape = %s", got)
 	}
 }
+
+// TestRenderReportSectionSingleNode 报告瘦身（2026-12-03）：单节点（只有改动
+// 文件自身、无受影响面）不再渲染 mermaid 图——落回清单形态且不渲染图例。
+func TestRenderReportSectionSingleNode(t *testing.T) {
+	s := &Snapshot{
+		Nodes: []Node{{
+			ID: "f1", Label: "a.go", Kind: "file", Changed: true,
+		}},
+		Risk: Risk{Level: "low", Score: 10},
+	}
+	sec := RenderReportSection(s)
+	if strings.Contains(sec, "```mermaid") {
+		t.Fatalf("单节点不应渲染 mermaid:\n%s", sec)
+	}
+	if strings.Contains(sec, "图例：左→右") {
+		t.Fatalf("无图不应渲染图例:\n%s", sec)
+	}
+	if !strings.Contains(sec, "影响范围") || !strings.Contains(sec, "</details>") {
+		t.Fatalf("details 折叠应保留:\n%s", sec)
+	}
+}

@@ -27,6 +27,9 @@ func summarizeChange(w *Workflow, ctx context.Context, task plugin.Task) (string
 	if task.Diff == nil || strings.TrimSpace(task.Diff.Text) == "" {
 		return "（无有效 diff 内容）", nil
 	}
+	if w.LLM == nil {
+		return "", fmt.Errorf("未配置 LLM 模型，跳过变更摘要")
+	}
 	msgs := []*schema.Message{
 		schema.SystemMessage(r2System),
 		schema.UserMessage(DataFence(ctx, "git diff（已清洗）", task.Diff.Text)),

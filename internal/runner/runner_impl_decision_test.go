@@ -15,32 +15,36 @@ import (
 
 func TestDecisionConclusion(t *testing.T) {
 	cases := []struct {
-		verdict string
-		high    int
-		want    string
+		verdict  string
+		critical int
+		high     int
+		want     string
 	}{
-		{"request_changes", 0, DecisionNoGo},
-		{"request_changes", 3, DecisionNoGo},
-		{"approve", 0, DecisionGo},
-		{"approve", 1, DecisionCondGo},
-		{"comment", 0, DecisionCondGo},
-		{"", 0, DecisionCondGo},
+		{"request_changes", 0, 0, DecisionNoGo},
+		{"request_changes", 0, 3, DecisionNoGo},
+		{"approve", 1, 0, DecisionNoGo}, // critical 意见即使 approve 也必须 No-Go
+		{"comment", 2, 0, DecisionNoGo}, // critical 意见强制 No-Go
+		{"approve", 0, 0, DecisionGo},
+		{"approve", 0, 1, DecisionCondGo},
+		{"comment", 0, 0, DecisionCondGo},
+		{"", 0, 0, DecisionCondGo},
 	}
 	for _, c := range cases {
-		if got := decisionConclusion(c.verdict, c.high); got != c.want {
-			t.Fatalf("decisionConclusion(%q,%d)=%q want %q", c.verdict, c.high, got, c.want)
+		if got := decisionConclusion(c.verdict, c.critical, c.high); got != c.want {
+			t.Fatalf("decisionConclusion(%q,%d,%d)=%q want %q", c.verdict, c.critical, c.high, got, c.want)
 		}
 	}
 }
 
 func TestSeverityCounts(t *testing.T) {
 	fs := []domain.Finding{
+		{Severity: "critical"}, {Severity: "CRITICAL"},
 		{Severity: "high"}, {Severity: "HIGH"}, {Severity: "medium"},
 		{Severity: "low"}, {Severity: ""}, {Severity: "bogus"},
 	}
-	h, m, l := severityCounts(fs)
-	if h != 2 || m != 1 || l != 3 {
-		t.Fatalf("counts=(%d,%d,%d) want (2,1,3)——大小写归一+词表外归 low", h, m, l)
+	c, h, m, l := severityCounts(fs)
+	if c != 2 || h != 2 || m != 1 || l != 3 {
+		t.Fatalf("counts=(%d,%d,%d,%d) want (2,2,1,3)——四档计数+词表外归 low", c, h, m, l)
 	}
 }
 
@@ -70,6 +74,12 @@ func TestBuildDecisionReportModeGate(t *testing.T) {
 	got := r.buildDecisionReport(testCtx(), task, pr, out, knobs)
 	if !strings.Contains(got, DecisionCondGo) || !strings.Contains(got, "降级") {
 		t.Fatalf("both+无 LLM 应出规则降级版，got %q", got)
+	}
+	// simple 降级文案不得误指“下方深度报告”。
+	knobs.reportMode = reportmode.Simple
+	gotSimple := r.buildDecisionReport(testCtx(), task, pr, out, knobs)
+	if strings.Contains(gotSimple, "深度报告") || !strings.Contains(gotSimple, "控制台") {
+		t.Fatalf("simple 降级文案应指引去控制台而非下方深度报告，got %q", gotSimple)
 	}
 }
 

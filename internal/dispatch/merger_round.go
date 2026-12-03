@@ -40,9 +40,12 @@ type mergePending struct {
 }
 
 // mergeInto 把后到的同类发现并入既有条目：severity 冲突取高、行号 ±2 内采纳新行号、
-// by 追加来源插件；意见文本不同且非互相包含时拼接（不同专家措辞各保留）。
+// by 追加来源插件；若两段评语在同位置高相似重复（如两专家写两篇 300 字同义分析），
+// 仅合并署名不拼双份全文；真正互补时精简补充（封顶 240 rune，防止单条膨胀成小论文）。
 func (a *mergeAcc) mergeInto(f domain.Finding) {
-	a.finding.Severity = plugin.HigherSeverity(a.finding.Severity, f.Severity)
+	higher := plugin.HigherSeverity(a.finding.Severity, f.Severity)
+	incomingMoreSevere := higher != a.finding.Severity
+	a.finding.Severity = higher
 	if abs(a.finding.Line-f.Line) <= 2 && f.Line > 0 {
 		a.finding.Line = f.Line
 	}
@@ -55,9 +58,64 @@ func (a *mergeAcc) mergeInto(f domain.Finding) {
 		a.byOrder = append(a.byOrder, f.By)
 	}
 	a.bys[f.By] = true
-	if !strings.Contains(a.finding.Comment, f.Comment) && !strings.Contains(f.Comment, a.finding.Comment) {
-		a.finding.Comment += "\n\n（" + f.By + " 同位置补充）" + f.Comment
+	if strings.Contains(a.finding.Comment, f.Comment) || strings.Contains(f.Comment, a.finding.Comment) {
+		return
 	}
+	if commentsRedundant(a.finding.Comment, f.Comment) {
+		// 高度同义复述：若后到条目更严重则替换为主评语，否则保留首见评语、仅合并署名。
+		if incomingMoreSevere {
+			a.finding.Comment = f.Comment
+		}
+		if a.finding.SuggestedFix == "" {
+			a.finding.SuggestedFix = f.SuggestedFix
+		}
+		return
+	}
+	extra := trimSupplement(f.Comment, 240)
+	a.finding.Comment += "\n\n（" + f.By + " 同位置补充）" + extra
+}
+
+// commentsRedundant 判定两段长评语是否高度同义复述（字符 2-gram 重叠系数 >= 0.45）：
+// 仅对两段均 >= 60 rune 的长文启用，短句互补视角继续保留。
+func commentsRedundant(a, b string) bool {
+	na := []rune(reportutil.NormalizeComment(a))
+	nb := []rune(reportutil.NormalizeComment(b))
+	if len(na) < 60 || len(nb) < 60 {
+		return false
+	}
+	ga := charBigrams(na)
+	gb := charBigrams(nb)
+	minSize := min(len(ga), len(gb))
+	if minSize == 0 {
+		return false
+	}
+	overlap := 0
+	for k := range ga {
+		if gb[k] {
+			overlap++
+		}
+	}
+	return float64(overlap)/float64(minSize) >= 0.45
+}
+
+func charBigrams(rs []rune) map[string]bool {
+	m := make(map[string]bool, len(rs))
+	for i := 0; i+1 < len(rs); i++ {
+		if rs[i] == ' ' || rs[i+1] == ' ' {
+			continue
+		}
+		m[string(rs[i:i+2])] = true
+	}
+	return m
+}
+
+func trimSupplement(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	return string(rs[:maxRunes]) + "…"
 }
 
 // mergeInRound 轮内归并：三通道探测（指纹 / file+规范化评语 / file+line），

@@ -44,8 +44,8 @@ func TestVerifyFindingsEvidenceWiring(t *testing.T) {
 	if fs[3].Severity != "medium" || fs[3].EvidenceStatus != domain.EvidenceUnverified {
 		t.Fatalf("空证据 medium 保级但应回写 unverified: %+v", fs[3])
 	}
-	if !strings.Contains(fs[3].Evidence, "未提供结构化证据") {
-		t.Fatalf("空证据应挂措辞标注: %q", fs[3].Evidence)
+	if strings.Contains(fs[3].Evidence, "未提供结构化证据") {
+		t.Fatalf("空证据不应挂占位标注（报告瘦身）: %q", fs[3].Evidence)
 	}
 }
 

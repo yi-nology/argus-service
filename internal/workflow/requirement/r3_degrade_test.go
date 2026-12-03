@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
@@ -97,8 +98,9 @@ func (m *rateLimitModel) Stream(context.Context, []*schema.Message, ...model.Opt
 func TestCheckComplianceDegradedCarriesRunCause(t *testing.T) {
 	m := &rateLimitModel{}
 	w := &Workflow{
-		LLM: llm.NewClient(m, "fake", nil),
-		Log: nopLogger{},
+		LLM:                 llm.NewClient(m, "fake", nil),
+		Log:                 nopLogger{},
+		R3RateLimitCooldown: time.Millisecond,
 	}
 	spec := &plugin.RequirementSpec{
 		Source: "PR 描述",

@@ -1,0 +1,28 @@
+# argus k8s 部署套件——10.10.10.20（rpi5-5-021）
+
+10.10.10.20 与 .21 同机双 IP，主机名 rpi5-021，fuxi k3s 集群 control-plane 节点（taint CriticalAddonsOnly:NoExecute，本集群主从节点实际承载业务负载，无需 toleration）。argus systemd 裸机实例（v9.5.0，:13098）与 k8s 实例**并存**，k8s 为准。
+
+## 拓扑
+
+- 后端 `argus` Deployment **2 副本**（Recreate，pin rpi5-021）+ Service ClusterIP :8899
+- 数据库 `argus-pg` Deployment ×1（postgres:16-alpine，PVC local-path 5Gi，pin rpi5-021）+ Service :5432
+- 共享卷 `argus-data` PVC local-path 20Gi（workcopy/work/ocr-history/memory）
+- 前端 `argus-frontend` ×1（镜像自带 nginx，ARGUS_UPSTREAM=argus:8899）+ NodePort **30897**
+- 迁移 Job `argus-migrate`（ARGUS_MIGRATE_MODE=job 先行；业务 Pod verify 模式只校验）
+
+## 应用顺序
+
+1. secret/cm（argus-secret：LLM=阿里云团队版 Token Plan + PG DSN + 引导管理员；argus-config 25 键）
+2. `kubectl apply -f 10-pvc.yaml 20-pg.yaml`
+3. PG ready 后 `kubectl apply -f 50-migration-job.yaml` → wait complete
+4. `kubectl apply -f 30-deployment.yaml 60-service.yaml`
+5. `kubectl apply -f 40-README-frontend.yaml 40-frontend.yaml`
+
+## 关键口径
+
+- **镜像**：ghcr.io/yi-nology/argus:v9.9.0 / argus-frontend:v9.9.0（公开仓脱敏镜像，节点可直拉；argus-service 仓 sha tag 为私有包 403）
+- **LLM**：OPENAI_BASE_URL=https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1（sk-sp- 前缀套餐密钥须配套 Token Plan 专属 Base URL，通用 dashscope 域名会 401）
+- **模型**：kimi-k2.7-code（团队版多模型池，实测可用；ARGUS_MODEL_CONTEXT_TOKENS=262144）
+- **NodePort 30897** 避让 30898（fuxi DNAT 占用）/30899（43 后端）
+- 旧 NFS PV argus-rpi5-data-pv（Retain）与裸机 /opt/argus/data sqlite 为回滚锚
+- postgres 镜像：k3s 镜像链（docker.1ms.run）；ctr 不走镜像链（须 crictl/kubelet）

@@ -15,7 +15,15 @@ import (
 
 // SetAuth 由 main 装配注入 Bearer 中间件（§5 🔒 路由：/tasks、/tasks/:taskId、/agents）。
 // webhook 路由不挂此中间件——它靠平台签名（§10.2）。
-var SetAuth app.HandlerFunc // nil = 未装配（放行，仅学习期）
+// nil = 未装配：🔒 路由 fail-closed 503（企业安全红线：防漏装配全站匿名裸奔）。
+var SetAuth app.HandlerFunc
+
+// failClosedAuthMw SetAuth 未装配时的兜底 handler：拒绝服务而非匿名放行。
+func failClosedAuthMw() []app.HandlerFunc {
+	return []app.HandlerFunc{func(ctx context.Context, c *app.RequestContext) {
+		c.AbortWithStatus(503)
+	}}
+}
 
 // SetImpactShare 影响面 share 校验器注入点（v5.6.1，与 SetAuth 同装配模式）：
 // 有效 ?share=（任务绑定 HMAC 令牌）放行该任务 /impact 页，否则回落 Bearer。
@@ -64,7 +72,8 @@ func _receiveMw() []app.HandlerFunc {
 
 func authMw() []app.HandlerFunc {
 	if SetAuth == nil {
-		return nil
+		// fail-closed：鉴权未装配时 🔒 路由拒绝服务（防漏装配全站匿名裸奔）。
+		return failClosedAuthMw()
 	}
 	return []app.HandlerFunc{SetAuth}
 }

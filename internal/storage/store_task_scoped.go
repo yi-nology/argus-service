@@ -54,18 +54,33 @@ func listTasksScoped(s *Store, ctx context.Context, status string, limit int, pa
 
 // listTasksScopedFiltered 授权 pattern + 业务过滤（v8.8.2；limit 全谓词后生效）。
 func listTasksScopedFiltered(s *Store, ctx context.Context, f TaskListFilter, pats []RepoPattern) ([]Task, error) {
-	q := s.db.WithContext(ctx).Model(&Task{}).Select(taskSummaryColumns)
-	q = applyTaskListFilter(q, f)
+	tasks, _, err := listTasksPaged(s, ctx, f, pats)
+	return tasks, err
+}
+
+// listTasksPaged 控制台真分页查询：先统计同过滤与授权条件下的精确 total，再按 Offset/Limit 取页。
+func listTasksPaged(s *Store, ctx context.Context, f TaskListFilter, pats []RepoPattern) ([]Task, int64, error) {
+	base := s.quietDB().WithContext(ctx).Model(&Task{})
+	base = applyTaskListFilter(base, f)
 	if len(pats) > 0 {
 		expr, eargs := scopedWhere(pats)
-		q = q.Where(expr, eargs...)
+		base = base.Where(expr, eargs...)
 	}
-	q = q.Order("created_at DESC, id DESC").Limit(clampTaskListLimit(f.Limit))
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
 	var tasks []Task
-	if err := q.Find(&tasks).Error; err != nil {
-		return nil, err
-	}
-	return tasks, nil
+	err := base.Select(taskSummaryColumns).
+		Order("created_at DESC, id DESC").
+		Offset(offset).
+		Limit(clampTaskListLimit(f.Limit)).
+		Find(&tasks).Error
+	return tasks, total, err
 }
 
 // scopedWhere 把 pattern 清单拼为 OR 条件组（单个 pattern 也走 OR 统一形态）。

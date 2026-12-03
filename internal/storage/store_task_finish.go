@@ -12,6 +12,13 @@ func (s *Store) FinishTask(ctx context.Context, id, status, verdict, report, res
 	return finishTask(s, ctx, id, status, verdict, report, resultJSON, failReason, tokensUsed, summaryCommentID)
 }
 
+// FinishOptions 终态写入附加选项。
+type FinishOptions struct {
+	// NoRetry 永久性失败标记（预算超限/401/403/404 等）：status=failed 仍递增
+	// attempt，但显式置 next_retry_at=NULL，禁止 ResetFailedForRetry 自动复活。
+	NoRetry bool
+}
+
 // FinishTaskFenced 终态落库，带执行归属 fencing（v3.8.0）：
 // WHERE 追加 status='running'（+ runner_id 归属校验）——stale 重置后旧执行体
 // 的僵尸写入直接失效，不再覆盖新执行体的结果/引发双评论。此前是无守卫的
@@ -20,5 +27,11 @@ func (s *Store) FinishTask(ctx context.Context, id, status, verdict, report, res
 // 例外：RunnerID 未装配（单测桩）时只校验 status。
 func (s *Store) FinishTaskFenced(ctx context.Context, id, status, verdict, report, resultJSON, failReason string,
 	tokensUsed int, summaryCommentID int64) (fenced bool, err error) {
-	return finishTaskFenced(s, ctx, id, status, verdict, report, resultJSON, failReason, tokensUsed, summaryCommentID)
+	return finishTaskFenced(s, ctx, id, status, verdict, report, resultJSON, failReason, tokensUsed, summaryCommentID, FinishOptions{})
+}
+
+// FinishTaskFencedWithOpts 终态落库（带 FinishOptions，支持永久性失败禁自动重试）。
+func (s *Store) FinishTaskFencedWithOpts(ctx context.Context, id, status, verdict, report, resultJSON, failReason string,
+	tokensUsed int, summaryCommentID int64, opts FinishOptions) (bool, error) {
+	return finishTaskFenced(s, ctx, id, status, verdict, report, resultJSON, failReason, tokensUsed, summaryCommentID, opts)
 }

@@ -13,13 +13,13 @@ import (
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/llm"
-	"github.com/oagentkit/textx/textutil"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/gakloop"
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/progress"
+	"github.com/yi-nology/argus/internal/reportmode"
 	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/argus/internal/storage"
@@ -37,6 +37,8 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	// 租户注入（#84/#88）：任务执行全程（记忆索引/知识检索/副作用/计费）按
 	// 任务归属租户走存储谓词与命名空间——ctx 是唯一的贯穿载体。
 	ctx = tenant.NewContext(ctx, task.TenantID)
+	// 单任务级工作副本克隆失败短路门：避免 5 个注入点重复退避且把降级显式写进报告。
+	ctx = withWorkcopyGate(ctx)
 	// 任务级 trace 根（D2）：HTTP 的 X-Trace-Id 是请求级，串不起跨重试的整次
 	// 审查。首次执行时铸一次并落库，此后复用——失败重试仍能并回同一条主线。
 	ctx = ensureTaskTrace(ctx, r, task)
@@ -261,25 +263,28 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		return
 	}
 	errMsg := logredact.Redact(runErr.Error())
+	noRetry, userSummary := classifyUserFailure(runErr)
 	r.Log.Error("argus.runner.task_failed", "task", task.ID,
-		"cause", classifyRunEnd(ctx, runErr), "error", errMsg)
+		"cause", classifyRunEnd(ctx, runErr), "no_retry", noRetry, "error", errMsg)
 	used := 0
 	if budget != nil { // Phase1①：panic 可能发生在 Budget 创建前
 		used = budget.Used()
 	}
-	// PR 侧失败告知（best-effort，平台不可达时静默放弃）：failed-retry 扫
-	// 5m×3^n 退避后重排。原顺序是「写库 → marker → 公告」——marker 经 AfterWrite
-	// 在 fenced 判定前执行（fenced 时也照旧运行），写库失败时错误分支补跑。
+	// PR 侧失败告知（best-effort）：经 AfterWriteLive 仅在未被 fencing 时执行，
+	// 防止被接管的僵尸 Worker 覆写新实例的 PR 评论状态。
 	updateMarker := func() {
 		if cur, gerr := r.Store.GetTask(ctx, task.ID); gerr == nil {
 			var body string
 			switch {
+			case noRetry:
+				body = fmt.Sprintf("❌ Argus 审查终止：\n> %s\n\n修复问题后 push 新提交或手动重审即可恢复。\n\n<!-- argus:start task_id=%s -->",
+					userSummary, task.ID)
 			case r.Cfg.TaskMaxRetries > 0 && cur.Attempt < r.Cfg.TaskMaxRetries:
 				body = fmt.Sprintf("⚠️ Argus 审查中断（第 %d 次尝试失败），数分钟后将自动重试。\n> %s\n\n<!-- argus:start task_id=%s -->",
-					cur.Attempt, textutil.TruncEllipsis(errMsg, 300), task.ID)
+					cur.Attempt, userSummary, task.ID)
 			default:
 				body = fmt.Sprintf("❌ Argus 审查失败（已尝试 %d 次）：\n> %s\n\npush 新提交可重新触发审查。\n\n<!-- argus:start task_id=%s -->",
-					cur.Attempt, textutil.TruncEllipsis(errMsg, 300), task.ID)
+					cur.Attempt, userSummary, task.ID)
 			}
 			r.setStartMarker(ctx, task, body)
 		} else {
@@ -288,10 +293,10 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 	}
 	_, ferr := finishTask(r, ctx, terminalWrite{
 		Task: task, Cause: causeFailed, FailReason: errMsg, Tokens: used,
-		Announce: true, AfterWrite: updateMarker,
+		Announce: true, NoRetry: noRetry, AfterWriteLive: updateMarker,
 	})
 	if ferr != nil {
-		// 写库失败：AfterWrite 未执行，按原失败路径补跑 marker 后公告并记指标。
+		// 写库失败：AfterWriteLive 未执行，按原失败路径补跑 marker 后公告并记指标。
 		r.Log.Warn("argus.runner.finish_failed", "task", task.ID, "error", ferr.Error())
 		updateMarker()
 		r.announceTerminal(ctx, task, storage.StatusFailed, "", nil, errMsg)
@@ -315,6 +320,7 @@ func assembleReport(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 	ptask plugin.Task, out *plugin.WorkflowOutput, taskCost *llm.CostTracker,
 	rc *plugin.RepoConfig, knobs taskKnobs) reportview.Report {
 	rep := r.buildReport(task, pr, out, taskCost)
+	rep.ReportMode = reportmode.Resolve(knobs.reportMode, r.Cfg.ReportMode)
 	rep.Decision = r.buildDecisionReport(ctx, task, pr, out, knobs)
 	rep.VerdictText = reportview.VerdictText(out.Rule, countMissingPartial(out.Report))
 	rep.Rule = out.Rule
@@ -341,35 +347,28 @@ func assembleReport(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 				if tok := impactview.ImpactShareToken(r.Cfg.APIToken, task.TenantID, task.ID); tok != "" {
 					link += "?share=" + tok
 				}
-				rep.ImpactSection += fmt.Sprintf(
-					"\n> 🔎 [交互式影响面图](%s)（自包含单页：缩放/拖拽/搜索/类型过滤/邻域聚焦/导出）\n", link)
+				// 报告瘦身（2026-12-03）：交互图入口折叠进影响面 details 内部，
+				// 不再在报告顶层占独立引用行；长尾括注同步删除。
+				const detailsSuffix = "\n</details>\n"
+				if strings.HasSuffix(rep.ImpactSection, detailsSuffix) {
+					rep.ImpactSection = strings.TrimSuffix(rep.ImpactSection, detailsSuffix) +
+						"\n> 🔎 [交互式影响面图](" + link + ")\n</details>\n"
+				} else {
+					rep.ImpactSection += fmt.Sprintf("\n> 🔎 [交互式影响面图](%s)\n", link)
+				}
 			}
 		}
 	}
 	// 追溯链段（批 F）：finish 已把 TraceChain 挂 ptask.Artifacts——此处预渲染
 	//（纯报告增强零裁决影响；坏 JSON/缺位静默省段不阻断回帖）。
-	if tc := plugin.TraceChainOf(ptask.Artifacts); tc != nil && len(tc.Traces) > 0 {
-		var tb strings.Builder
-		tb.WriteString("\n<details><summary>需求追溯链（issue→AC→代码→测试）</summary>\n\n")
-		if tc.SourceRef != "" {
-			tb.WriteString("- 来源锚: " + tc.SourceRef + "\n")
-		}
-		tb.WriteString("\n| AC | 代码 | 测试 | 断链 |\n|---|---|---|---|\n")
-		for _, tr := range tc.Traces {
-			tests := tr.TestStatus
-			if len(tr.Tests) > 0 {
-				tests = strings.Join(tr.Tests, ",") + "（" + tr.TestStatus + "）"
-			}
-			tb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
-				tr.ACID, strings.Join(tr.CodeFiles, ","), tests, tr.CodeStatus))
-		}
-		if len(tc.Broken) > 0 {
-			tb.WriteString("\n断链: " + strings.Join(tc.Broken, "、") + "\n")
-		}
-		tb.WriteString("\n</details>\n")
-		rep.TraceSection = tb.String()
-	}
+	// 报告瘦身（2026-12-03）：全 implemented 且无断链 = 与上方验收清单零增量，
+	// 整段省略；混合态只保留非 implemented 行（implemented 行与清单重复）。
+	rep.TraceSection = traceSection(ptask.Artifacts)
 	// 仓库级行内评论上限（v3.15.0 review.max_comments；0 = 不限，钳制在 poster）
 	rep.MaxInlineComments = rc.Review.MaxComments
+	if _, wcFailed := workcopyFailureReason(ctx); wcFailed {
+		rep.Degraded = append(rep.Degraded,
+			"仓库源码拉取失败，静态安全扫描（SAST）与代码影响面分析已跳过，本轮仅基于 PR Diff 审查")
+	}
 	return rep
 }

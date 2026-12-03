@@ -109,6 +109,15 @@ func (s *Streamer) offer(phase, chunk string) {
 func (s *Streamer) snapshot(phase, text string) {
 	it := s.nextIteration()
 	s.p.Absorb(phase, it)
+	if phase == PhaseText {
+		// P1-2（43 MR!23 Ask SSE 实测）：终答 text 快照下发前先冲刷历轮残余 reasoning 缓冲，
+		// 防止 defer Close() 在答案正文之后向 SSE 流尾泄历史 CoT 残片。
+		for _, pub := range s.p.FlushAll() {
+			if pub.Kind == PhaseReasoning {
+				s.send(Delta{Phase: pub.Kind, Iteration: pub.Iteration, Seq: pub.Seq, Text: pub.Text, Final: true})
+			}
+		}
+	}
 	s.send(Delta{Phase: phase, Iteration: it, Seq: 0, Text: text, Final: true})
 }
 

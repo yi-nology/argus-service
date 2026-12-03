@@ -89,10 +89,11 @@ func TestAssessEvidenceStatusFourStates(t *testing.T) {
 	if st := aligned("src/gone.go:3 diff 里有但副本缺失", evidenceContent{}); st != domain.EvidenceInvalid {
 		t.Fatalf("集内文件副本缺失应 invalid, got %q", st)
 	}
-	// 5. 纯文字 → unverified（Phase 2 翻转：不再叫 verified）
+	// 5. 纯文字 → unverified 但零标注（报告瘦身 2026-12-03：无引用不算缺陷不产
+	// 噪声占位行；⚠️ 标注只留给"有引用但核验不过"的真问题；状态供降级/统计）
 	st5, _, note5 := assessEvidenceStatus("只是叙述没有引用", changed, nil, r, evidenceContent{}, nil)
-	if st5 != domain.EvidenceUnverified || !strings.Contains(note5, "未提供结构化证据") {
-		t.Fatalf("纯文字应 unverified+措辞, got %q note=%q", st5, note5)
+	if st5 != domain.EvidenceUnverified || note5 != "" {
+		t.Fatalf("纯文字应 unverified 且零标注, got %q note=%q", st5, note5)
 	}
 	// 6. 无版本保证（sha==""）→ 内容对账通过也上限 structural
 	noVer := &fakeReader{files: r.files}
@@ -289,5 +290,38 @@ func TestSourceBudgetExceededDegrades(t *testing.T) {
 	st, _, note := assessEvidenceStatus("a.go:1 依据", []string{"a.go"}, nil, r, evidenceContent{}, nil)
 	if st != domain.EvidenceUnverified || !strings.Contains(note, "总字节") {
 		t.Fatalf("任务预算耗尽应 unverified+标注: %q note=%q", st, note)
+	}
+}
+
+// TestEvidenceRelocateWithinWindow P2-1：引用行偏移数行但 ±30 行内有唯一精确匹配时
+// 自动纠偏通过 verified；多行歧义或短片段保守保持 unverified。
+func TestEvidenceRelocateWithinWindow(t *testing.T) {
+	changed := []string{"docs/changelog.md"}
+	r := &fakeReader{
+		files: map[string][]string{
+			"docs/changelog.md": {
+				"# Changelog",
+				"line 2 content",
+				"line 3 content",
+				"agent/ctl.sh 退出码由 3 改为 1",
+				"duplicate line marker",
+				"line 6 content",
+				"duplicate line marker",
+				"line 8 content",
+			},
+		},
+		sha: "head-sha",
+	}
+	// 引用 :8 但实际唯一匹配在 :4（±30 行内唯一）→ verified
+	st, _, note := assessEvidenceStatus("docs/changelog.md:8 退码语义变更", changed, nil, r,
+		evidenceContent{Snippet: "agent/ctl.sh 退出码由 3 改为 1"}, nil)
+	if st != domain.EvidenceVerified || note != "" {
+		t.Fatalf("±30 行内唯一匹配应纠偏为 verified: st=%q note=%q", st, note)
+	}
+	// 多行重复匹配（:5 与 :7 均有）→ 有歧义，保持 unverified
+	st2, _, _ := assessEvidenceStatus("docs/changelog.md:8 歧义片段", changed, nil, r,
+		evidenceContent{Snippet: "duplicate line marker"}, nil)
+	if st2 != domain.EvidenceUnverified {
+		t.Fatalf("窗口内多行匹配有歧义，必须保持 unverified: st=%q", st2)
 	}
 }

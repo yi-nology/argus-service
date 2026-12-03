@@ -11,8 +11,16 @@ import (
 	"time"
 )
 
-// PlatformAccount 平台账户行（tenant 入主键，#87 同纪律：跨租户账户互不覆盖）。
+// PlatformAccount 平台账户行（v9.7.0 起实例级）。
+//
+// 历史：v8.11.0 建表时 tenant_id 入主键（#87 纪律）；但运行时 cfg.Platforms
+// 是全局单例，DB 账户按租户分区只造成跨租户串写（bootstrap 只加载 default
+// 租户，运行期任何租户 admin 写入都会改全局）。v9.7.0 起平台账户定为
+// **实例级**：canonical 行恒为 tenant_id='default'，历史其它租户行保留但
+// 不生效（回滚安全）。存储层所有读写显式带 tenant_id='default' 谓词并
+// tenant.WithoutScope，禁止再按请求租户切分。
 type PlatformAccount struct {
+	// TenantID 实例命名空间（恒 default；列保留以兼容历史行与回滚）。
 	TenantID string `gorm:"column:tenant_id;size:64;not null;default:default;primaryKey"`
 	// Key 平台键（小写，gitea/github/gitlab…或自定义实例名；requirePlatform 同词表）。
 	Key  string `gorm:"column:key;size:32;primaryKey"`
@@ -65,4 +73,12 @@ func (s *Store) ListPlatformAccounts(ctx context.Context) ([]*PlatformAccount, e
 // UpdatePlatformAccountTest 连接测试结果回填（不触碰凭据面）。
 func (s *Store) UpdatePlatformAccountTest(ctx context.Context, key, result string) error {
 	return updatePlatformAccountTest(s, ctx, key, result)
+}
+
+// ReloadSecretBox 从环境变量重新装载凭据主密钥与历史密钥（密钥轮换与测试用）。
+func (s *Store) ReloadSecretBox() { reloadSecretBox(s) }
+
+// RotatePlatformAccountSecrets 使用当前主密钥原地重加密所有平台账户凭据。
+func (s *Store) RotatePlatformAccountSecrets(ctx context.Context) (int, error) {
+	return rotatePlatformAccountSecrets(s, ctx)
 }

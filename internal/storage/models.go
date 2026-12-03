@@ -83,8 +83,9 @@ type Task struct {
 	// ReviewPosted 完整评审已发成功标记（v3.36.0）：poster 重跑据此短路
 	// ListReviews 平台查询（查库代替查平台，大 PR 提速；AutoMigrate 增量加列）。
 	ReviewPosted bool `gorm:"column:review_posted;default:false"`
-	// ReplyState 回帖结果（v8.5.0 运营可见性）：""=未回帖（未执行/失败/stale）、
-	// posted=已回帖、throttled=按仓回复频次节流跳过。配合 Silenced* 供
+	// ReplyState 回帖结果（v8.5.0 运营可见性）：""=未回帖（未执行/失败）、
+	// posted=已回帖、throttled=按仓回复频次节流跳过、stale=结果过期未回帖
+	// （同 PR 有更晚创建的非 failed 任务接管，v9.9.1）。配合 Silenced* 供
 	// /stats/overview 按仓聚合「旋钮生效证据」。
 	ReplyState string `gorm:"column:reply_state;size:16;default:''"`
 	// SilencedFloor / SilencedCap 本轮按仓回复控制静默的条数（v8.5.0）：
@@ -134,11 +135,13 @@ const (
 	StatusStale   = "stale" // 审查完成但判过期：findings 入库、不回帖
 )
 
-// 回帖结果词表（v8.5.0）：reply_state 列取值。""（未回帖/失败/stale）不在
-// 词表内——零值即未达回帖出口，不需要额外常量。
+// 回帖结果词表（v8.5.0）：reply_state 列取值。
+// stale 显式化（v9.9.1）：此前 stale 依赖零值 ""，poster 过期路径却误写
+// posted，控制台出现「已过期 + 已回帖」自相矛盾（20 环境 t-527b0822 实测）。
 const (
 	ReplyStatePosted    = "posted"    // 已回帖（含评论更新）
 	ReplyStateThrottled = "throttled" // 按仓回复频次节流跳过
+	ReplyStateStale     = "stale"     // 结果过期未回帖（同 PR 有更晚任务接管）
 )
 
 // FindingPrint finding_prints 表：repo+number+指纹 唯一（tenant 首列，#87）。

@@ -15,6 +15,7 @@ import (
 	mw "github.com/oekit/middleware"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/service"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // AuthLogin 登录（POST /auth/login，公开）。
@@ -27,7 +28,15 @@ func AuthLogin(ctx context.Context, c *app.RequestContext) {
 	if !bind(ctx, c, &req) {
 		return
 	}
+	ctx = service.ContextWithClientMeta(ctx, service.ClientMeta{
+		IP:        c.ClientIP(),
+		UserAgent: string(c.UserAgent()),
+	})
 	resp, status := Svc.AuthLogin(ctx, &req)
+	if status == consts.StatusTooManyRequests {
+		mw.ErrorResp(c, status, "登录失败次数过多，账号或来源 IP 已临时锁定 15 分钟，请稍后再试")
+		return
+	}
 	reply(c, status, resp, "登录失败")
 }
 
@@ -47,14 +56,28 @@ func AuthLogout(ctx context.Context, c *app.RequestContext) {
 	reply(c, status, resp, "登出失败")
 }
 
-// AuthMe 当前身份 + 权限投影（GET /auth/me，需登录）。
+// AuthMe 当前身份 + 权限投影 + 当前租户上下文（GET /auth/me，需登录）。
 // @router /auth/me [GET]
 func AuthMe(ctx context.Context, c *app.RequestContext) {
 	if !ensureSvc(c) {
 		return
 	}
 	resp, status := Svc.AuthMe(ctx)
-	reply(c, status, resp, "查询身份失败")
+	if status != consts.StatusOK || resp == nil {
+		reply(c, status, resp, "查询身份失败")
+		return
+	}
+	payload := map[string]any{
+		"username":    resp.Username,
+		"role":        resp.Role,
+		"scope":       resp.Scope,
+		"permissions": resp.Permissions,
+		"tenant":      tenant.FromContext(ctx),
+	}
+	if resp.UserID != nil && *resp.UserID != "" {
+		payload["user_id"] = *resp.UserID
+	}
+	reply(c, status, payload, "查询身份失败")
 }
 
 // AuthInvite 创建邀请（POST /auth/invites，admin）。
