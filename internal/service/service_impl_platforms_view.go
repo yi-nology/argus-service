@@ -83,8 +83,8 @@ func (s *Service) ListPlatformAccounts(ctx context.Context) (map[string]any, int
 
 // platformAccountsList 的包级实现（转发壳见原文件）。
 func platformAccountsList(s *Service, ctx context.Context) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable

@@ -65,8 +65,8 @@ func (s *Service) CreatePlatformAccount(ctx context.Context, in PlatformAccountI
 
 // platformAccountCreate 的包级实现（转发壳见原文件）。
 func platformAccountCreate(s *Service, ctx context.Context, in PlatformAccountInput) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -123,8 +123,8 @@ func (s *Service) UpdatePlatformAccount(ctx context.Context, key string, in Plat
 
 // platformAccountUpdate 的包级实现（转发壳见原文件）。
 func platformAccountUpdate(s *Service, ctx context.Context, key string, in PlatformAccountInput) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -179,8 +179,8 @@ func (s *Service) DeletePlatformAccount(ctx context.Context, key string) (map[st
 
 // platformAccountDelete 的包级实现（转发壳见原文件）。
 func platformAccountDelete(s *Service, ctx context.Context, key string) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -227,8 +227,8 @@ func (s *Service) TestPlatformAccount(ctx context.Context, key string) (map[stri
 
 // platformAccountTest 的包级实现（转发壳见原文件）。
 func platformAccountTest(s *Service, ctx context.Context, key string) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理平台账户"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理平台账户"}, http.StatusForbidden
 	}
 	key = strings.ToLower(strings.TrimSpace(key))
 	if s.SDK == nil {

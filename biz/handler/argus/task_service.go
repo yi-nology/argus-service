@@ -12,6 +12,7 @@ import (
 	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
 	argus "github.com/yi-nology/argus/biz/model/argus"
+	"github.com/yi-nology/argus/internal/errcode"
 	"github.com/yi-nology/argus/internal/service"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -43,14 +44,16 @@ func CreateTask(ctx context.Context, c *app.RequestContext) {
 	}
 	resp, status := Svc.CreateTask(ctx, &req)
 	if status != consts.StatusOK {
-		// 403 = 仓库白名单/token 仓库约束拒绝（service 层唯一 403 出口）——
-		// 与参数错误（400）共用泛化文案时，接入方调错仓只看到「校验参数」，
-		// 无从发现是 allowlist 配置问题（实测踩坑留痕）。
-		if status == consts.StatusForbidden {
-			mw.ErrorResp(c, status, "创建任务失败（仓库不在 ARGUS_REPO_ALLOWLIST 允许清单内，或 token 仓库约束不匹配）")
-			return
+		switch status {
+		case consts.StatusForbidden:
+			mw.Fail(ctx, c, errcode.New(errcode.Forbidden, "创建任务失败（仓库不在允许清单内，或令牌无权操作该仓库）"))
+		case consts.StatusConflict:
+			mw.Fail(ctx, c, errcode.New(errcode.TaskConflict, "该 PR 已有正在执行的审查任务"))
+		case consts.StatusBadRequest:
+			mw.Fail(ctx, c, errcode.New(errcode.TaskCoordsInvalid, "任务参数非法，请检查平台、仓库坐标与 PR 编号"))
+		default:
+			mw.ErrorResp(c, status, "创建任务失败，请稍后重试或检查平台接入状态")
 		}
-		mw.ErrorResp(c, status, "创建任务失败（校验平台/参数或查看服务日志）")
 		return
 	}
 	mw.SuccessRespMsg(c, resp, "ok")
@@ -65,11 +68,11 @@ func GetTask(ctx context.Context, c *app.RequestContext) {
 	taskID := c.Param("taskId")
 	resp, status := Svc.GetTask(ctx, taskID)
 	if status != consts.StatusOK {
-		msg := "查询失败"
 		if status == consts.StatusNotFound {
-			msg = "任务不存在"
+			mw.Fail(ctx, c, errcode.New(errcode.TaskNotFound, "任务不存在或无权查看"))
+			return
 		}
-		mw.ErrorResp(c, status, msg)
+		mw.ErrorResp(c, status, "查询失败")
 		return
 	}
 	mw.SuccessRespMsg(c, resp, "ok")

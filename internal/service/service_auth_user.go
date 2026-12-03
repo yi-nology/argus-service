@@ -9,6 +9,7 @@ import (
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // sessionTTL 会话有效期（24h；轮换/撤销走 logout）。
@@ -51,20 +52,31 @@ func authLogin(s *Service, ctx context.Context, req *argus.AuthLoginRequest) (*a
 	if username == "" || password == "" {
 		return nil, http.StatusBadRequest
 	}
+	meta := ClientMetaFromContext(ctx)
+	keys := loginGuardKeys(tenant.FromContext(ctx), username, meta.IP)
+	guard := loginBruteOf(s)
+	if locked, retryAfter := guard.checkLocked(keys...); locked {
+		s.log().Warn("argus.auth.login_locked", "username", username, "ip", meta.IP,
+			"retry_after_s", int(retryAfter.Seconds()))
+		s.audit(ctx, "auth.login_locked", "username", username, "ip", meta.IP)
+		return nil, http.StatusTooManyRequests
+	}
 	u, err := s.Store.Auths().VerifyLogin(ctx, username, password)
 	if err != nil {
-		s.log().Warn("argus.auth.login_failed", "username", username, "error", err.Error())
+		if guard.recordFailure(keys...) {
+			s.audit(ctx, "auth.login_locked", "username", username, "ip", meta.IP)
+		}
+		s.log().Warn("argus.auth.login_failed", "username", username, "ip", meta.IP, "error", err.Error())
 		// 不区分「用户不存在/密码错」（防用户名枚举）。
 		return nil, http.StatusUnauthorized
 	}
+	guard.recordSuccess(keys...)
 	token, sess, err := s.Store.Auths().CreateSession(ctx, u.ID, u.Role, sessionTTL)
 	if err != nil {
 		s.log().Error("argus.auth.session_failed", "error", err.Error())
 		return nil, http.StatusInternalServerError
 	}
-	if s.Audit != nil {
-		s.audit(ctx, "auth.login", "username", u.Username, "role", u.Role)
-	}
+	s.audit(ctx, "auth.login", "username", u.Username, "role", u.Role)
 	return &argus.AuthLoginResponse{
 		Token: token, Username: u.Username, Role: u.Role,
 		Scope: storage.RoleToScope(u.Role), ExpiresAt: sess.ExpiresAt.Unix(),
@@ -111,7 +123,7 @@ func authMe(s *Service, ctx context.Context) (*argus.AuthMeResponse, int) {
 		}
 		return &argus.AuthMeResponse{
 			Username: "(static-token)", Role: "token", Scope: scope,
-			Permissions: permissionsForScope(scope, ""),
+			Permissions: permissionsForScope(scope, "", tenant.FromContext(ctx) == tenant.Default),
 		}, http.StatusOK
 	}
 	// user_id 回填（IDL optional 字段此前从未接线——控制台「我的权限」恒显
@@ -122,7 +134,7 @@ func authMe(s *Service, ctx context.Context) (*argus.AuthMeResponse, int) {
 	}
 	return &argus.AuthMeResponse{
 		Username: username, Role: role, Scope: storage.RoleToScope(role),
-		Permissions: permissionsForScope(storage.RoleToScope(role), role),
+		Permissions: permissionsForScope(storage.RoleToScope(role), role, tenant.FromContext(ctx) == tenant.Default),
 		UserID:      &userID,
 	}, http.StatusOK
 }
@@ -143,8 +155,8 @@ func canDecide(ctx context.Context) bool {
 	return role == storage.RoleMaintainer
 }
 
-// canManage 平台管理面（邀请成员 / 实例配置）。
-// 会话仅 role=admin；静态 token admin 档 = 部署超管。
+// canManage 租户内成员/配置管理面（邀请与成员管理）：
+// 会话 role=admin 或静态 token admin 档（部署超管）。
 func canManage(ctx context.Context) bool {
 	if ScopeFromContext(ctx) != "admin" {
 		return false
@@ -156,9 +168,27 @@ func canManage(ctx context.Context) bool {
 	return role == storage.RoleAdmin
 }
 
+// canManageInstance 实例级全局主权（共享平台账户 / 跨租户准入矩阵）：
+// 除具备 admin 管理权外，必须位于 default 租户，严防非 default 子租户 admin 越权篡改全实例共享凭据。
+func canManageInstance(ctx context.Context) bool {
+	return canManage(ctx) && tenant.FromContext(ctx) == tenant.Default
+}
+
+// canReadAudit 审计日志查询与导出权：
+// 允许本租户 admin、部署超管（admin 档静态 token）以及 auditor 审计角色；
+// viewer/operator/maintainer 均不可读审计日志。
+func canReadAudit(ctx context.Context) bool {
+	if canManage(ctx) {
+		return true
+	}
+	_, role, ok := SessionFromContext(ctx)
+	return ok && role == storage.RoleAuditor
+}
+
 // permissionsForScope my_permissions 投影（MergePilot 同名能力对齐）。
-// 会话角色非递增：maintainer 与 admin 分属裁定面/管理面，互不包含。
-func permissionsForScope(scope, role string) *argus.AuthPermissions {
+// 会话角色非递增：maintainer 与 admin 分属裁定面/管理面，互不包含；
+// 非 default 租户的 admin 无全局 ManageInstance 权，auditor 显式获得 ReadAudit。
+func permissionsForScope(scope, role string, isDefaultTenant bool) *argus.AuthPermissions {
 	isAdmin := scope == "admin"
 	isCI := isAdmin || scope == "ci"
 	isRead := isCI || scope == "read"
@@ -171,16 +201,21 @@ func permissionsForScope(scope, role string) *argus.AuthPermissions {
 		// 业务裁定面：审批/合并/推送；无管理、无审计读。
 		p.DecideReview, p.ApplyFix, p.MergePr = true, true, true
 	case role == storage.RoleAdmin:
-		// 平台管理面：成员/实例；刻意无裁定（防平台管理员越权合码）。
-		p.ManageMembership, p.ManageInstance = true, true
+		// 平台管理面：成员/审计；实例全局主权仅限 default 租户 admin；刻意无裁定。
+		p.ManageMembership = true
+		p.ManageInstance = isDefaultTenant
+		p.ReadAudit = true
+	case role == storage.RoleAuditor:
+		// 合规审计面：只读 + 审计查询/导出。
 		p.ReadAudit = true
 	case role == "":
-		// 静态 token（部署超管）：admin 档全开，低档按 scope。
+		// 静态 token（部署超管）：admin 档全开（实例主权同样受 default 租户约束），低档按 scope。
 		p.DecideReview, p.ApplyFix, p.MergePr = isAdmin, isAdmin, isAdmin
 		p.ReadAudit = isAdmin
-		p.ManageMembership, p.ManageInstance = isAdmin, isAdmin
+		p.ManageMembership = isAdmin
+		p.ManageInstance = isAdmin && isDefaultTenant
 	default:
-		// viewer / auditor / operator / 未知：只读或 ci，无裁定无管理。
+		// viewer / operator / 未知：只读或 ci，无裁定无管理无审计。
 	}
 	return p
 }

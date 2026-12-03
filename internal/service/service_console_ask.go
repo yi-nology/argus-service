@@ -163,7 +163,8 @@ func (s *Service) ConsoleAskSessionClear(ctx context.Context, req *argus.Console
 	user, _, _ := SessionFromContext(ctx)
 	key := qa.ConsoleSessionKey(user, platform, owner, repo, number)
 	if err := s.qa().ClearSession(ctx, key); err != nil {
-		return &argus.ConsoleAskClearResponse{Cleared: false, Message: err.Error()}, http.StatusInternalServerError
+		s.log().Error("argus.ask.clear_session_failed", "key", key, "error", err.Error())
+		return &argus.ConsoleAskClearResponse{Cleared: false, Message: "清空会话失败，请稍后重试"}, http.StatusInternalServerError
 	}
 	return &argus.ConsoleAskClearResponse{Cleared: true, Message: "ok"}, http.StatusOK
 }

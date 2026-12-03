@@ -54,8 +54,14 @@ func requiredScope(method, path string) string {
 		return "read" // 公开端点不挂 authMw；此分支仅防误挂时的兜底
 	case path == "/auth/invites":
 		return "admin" // 邀请是成员管理面
-	case path == "/auth/logout" || path == "/auth/me":
-		return "read" // 已登录即可（会话 scope 在中间件收口）
+	case path == "/auth/logout" || path == "/auth/me" || path == "/auth/password":
+		return "read" // 已登录即可（会话身份与旧密码在方法内校验）
+	case path == "/audit" || strings.HasPrefix(path, "/console/audits"):
+		return "read" // 审计读面：由 canReadAudit(ctx) 精确放行 admin / auditor / 超管
+	case path == "/console/findings/batch-suppress" || path == "/console/fix-approvals/batch-decide":
+		return "admin" // 批量抑制 / 批量裁决高危写面
+	case method != http.MethodGet && (strings.HasPrefix(path, "/auth/members") || strings.HasPrefix(path, "/auth/invites")):
+		return "admin" // 成员与邀请写面（GET 由服务层 canManage 返回可读业务 403）
 	case path == "/ask" || strings.HasPrefix(path, "/ask/"):
 		return "read" // 审查问答只读（含 v9.5.0 流式/历史/清空个人会话；不涉及仓库写面）
 	case method == http.MethodPost && strings.HasPrefix(path, "/findings/"):

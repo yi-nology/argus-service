@@ -11,9 +11,10 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
-// listAudits 的包级实现（G11）：admin 档 + storage 过滤查询（created_at 倒序）。
+// listAudits 的包级实现（G11）：admin / auditor / 部署超管可读本租户审计日志。
 func listAudits(s *Service, ctx context.Context, req *argus.ListAuditsRequest) (*argus.ListAuditsResponse, int) {
-	if !controlPlaneAdmin(ctx) {
+	if !canReadAudit(ctx) {
+		authzDeniedMetric(ctx, "/audit")
 		return nil, http.StatusForbidden
 	}
 	f := storage.ControlPlaneAuditFilter{}

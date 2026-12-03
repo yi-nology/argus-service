@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/rag/milvus"
+	"github.com/oagentkit/textx/textutil"
 	datacache "github.com/oekit/data/cache"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/commentcmd"
@@ -102,8 +104,9 @@ func answerComment(s *Service, ctx context.Context, ev *model.NormalizedEvent,
 		answer, err := s.qa().Answer(ctx, platform, owner, repo, prNum, prRef, question)
 		if err != nil {
 			obs.IncrQAFailure(ctx, "llm")
-			s.log().Error("argus.qa.llm_failed", "pr", prRef, "error", err.Error())
-			s.postQAError(ctx, platform, owner, repo, prNum, "LLM 调用失败: "+err.Error())
+			safeErr := textutil.TruncEllipsis(logredact.Redact(err.Error()), 200)
+			s.log().Error("argus.qa.llm_failed", "pr", prRef, "error", logredact.Redact(err.Error()))
+			s.postQAError(ctx, platform, owner, repo, prNum, "问答服务暂不可用，请稍后重试（原因："+safeErr+"）")
 			return
 		}
 		s.postCommentReply(ctx, platform, owner, repo, prNum, prRef,
@@ -115,8 +118,9 @@ func answerComment(s *Service, ctx context.Context, ev *model.NormalizedEvent,
 	reply, err := s.routeAndReply(ctx, platform, owner, repo, prNum, prRef, question, delivery)
 	if err != nil {
 		obs.IncrQAFailure(ctx, "llm")
-		s.log().Error("argus.qa.llm_failed", "pr", prRef, "error", err.Error())
-		s.postQAError(ctx, platform, owner, repo, prNum, "处理失败: "+err.Error())
+		safeErr := textutil.TruncEllipsis(logredact.Redact(err.Error()), 200)
+		s.log().Error("argus.qa.llm_failed", "pr", prRef, "error", logredact.Redact(err.Error()))
+		s.postQAError(ctx, platform, owner, repo, prNum, "处理失败，请稍后重试（原因："+safeErr+"）")
 		return
 	}
 	s.postCommentReply(ctx, platform, owner, repo, prNum, prRef, reply, question, len(reply))
@@ -133,9 +137,6 @@ func handleComment(s *Service, ctx context.Context, ev *model.NormalizedEvent, d
 	question := commentcmd.ExtractQuestion(meta.Body, s.botUsernameOf(ctx))
 	if question == "" {
 		return // 不含 @argus 指令，忽略
-	}
-	if s.dispatchSuppression(ctx, ev, meta, question) {
-		return
 	}
 
 	prNum := fmt.Sprintf("%d", meta.PRNumber)
@@ -170,9 +171,15 @@ func handleComment(s *Service, ctx context.Context, ev *model.NormalizedEvent, d
 	// 即时回执 👀（v5.3.0）：评论上先给"已看到"，长任务（重审/复核）不再干等。
 	s.ackComment(ctx, platform, ev.Repo.Owner, ev.Repo.Name, meta.CommentID)
 
-	// 烧预算指令门控（v5.3.0）：review/recheck/fix/testgen 需写权限，防路人白烧。
-	if commentcmd.IsDriveCommand(question) && !s.actorCanDrive(ctx, platform, ev.Repo.Owner, ev.Repo.Name, actorName(ev)) {
+	// 烧预算与状态变更指令门控：review/recheck/fix/testgen 及 suppress/restore
+	// 均须具备仓库写权限，防公开仓外部用户消音安全告警或白烧预算。
+	if (commentcmd.IsDriveCommand(question) || commentcmd.IsSuppressionCommand(question)) &&
+		!s.actorCanDrive(ctx, platform, ev.Repo.Owner, ev.Repo.Name, actorName(ev)) {
 		s.postQAError(ctx, platform, ev.Repo.Owner, ev.Repo.Name, prNum, commentcmd.GateDeniedText)
+		return
+	}
+
+	if s.dispatchSuppression(ctx, ev, meta, question) {
 		return
 	}
 

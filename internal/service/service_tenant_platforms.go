@@ -40,8 +40,8 @@ func (s *Service) ListKnownTenants(ctx context.Context) (map[string]any, int) {
 }
 
 func listKnownTenants(s *Service, ctx context.Context) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可查看租户清单"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可查看租户清单"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -67,8 +67,8 @@ func (s *Service) TenantPlatformMatrix(ctx context.Context) (map[string]any, int
 }
 
 func tenantPlatformMatrix(s *Service, ctx context.Context) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可查看租户平台矩阵"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可查看租户平台矩阵"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -155,8 +155,8 @@ func (s *Service) SetTenantPlatform(ctx context.Context, tenantID, platform stri
 }
 
 func setTenantPlatform(s *Service, ctx context.Context, tenantID, platform string, enabled bool) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理租户平台开关"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理租户平台开关"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
@@ -219,8 +219,8 @@ func knownTenantIDs(s *Service, ctx context.Context) ([]string, error) {
 }
 
 func resetTenantPlatform(s *Service, ctx context.Context, tenantID, platform string) (map[string]any, int) {
-	if !canManage(ctx) {
-		return map[string]any{"error": "仅 admin 角色可管理租户平台开关"}, http.StatusForbidden
+	if !canManageInstance(ctx) {
+		return map[string]any{"error": "仅实例管理员（default 租户 admin）可管理租户平台开关"}, http.StatusForbidden
 	}
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable

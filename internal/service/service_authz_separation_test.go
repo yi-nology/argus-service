@@ -45,7 +45,7 @@ func TestDecideManageSeparation(t *testing.T) {
 }
 
 func TestPermissionsProjectionNonRecursive(t *testing.T) {
-	m := permissionsForScope("admin", storage.RoleMaintainer)
+	m := permissionsForScope("admin", storage.RoleMaintainer, true)
 	if !m.DecideReview || !m.MergePr || !m.ApplyFix {
 		t.Error("maintainer 应有裁定三权")
 	}
@@ -53,7 +53,7 @@ func TestPermissionsProjectionNonRecursive(t *testing.T) {
 		t.Error("maintainer 不得有管理权")
 	}
 
-	a := permissionsForScope("admin", storage.RoleAdmin)
+	a := permissionsForScope("admin", storage.RoleAdmin, true)
 	if a.DecideReview || a.MergePr || a.ApplyFix {
 		t.Error("admin 不得有裁定三权（非递增）")
 	}
@@ -61,13 +61,31 @@ func TestPermissionsProjectionNonRecursive(t *testing.T) {
 		t.Error("admin 应有管理权")
 	}
 
-	s := permissionsForScope("admin", "")
+	s := permissionsForScope("admin", "", true)
 	if !s.DecideReview || !s.ManageInstance {
 		t.Error("静态超管应两面皆可")
 	}
 
-	v := permissionsForScope("read", storage.RoleViewer)
+	v := permissionsForScope("read", storage.RoleViewer, true)
 	if v.DecideReview || v.MergePr || v.ManageInstance {
 		t.Error("viewer 只读")
+	}
+
+	// 非 default 租户 admin：保留成员管理/审计，无实例全局主权（子租户越权封堵）
+	sub := permissionsForScope("admin", storage.RoleAdmin, false)
+	if sub.ManageInstance {
+		t.Error("非 default 租户 admin 不得有 ManageInstance")
+	}
+	if !sub.ManageMembership || !sub.ReadAudit {
+		t.Error("非 default 租户 admin 应保留 ManageMembership 与 ReadAudit")
+	}
+
+	// auditor：显式 ReadAudit（战役 B 权限矩阵修复）
+	aud := permissionsForScope("read", storage.RoleAuditor, true)
+	if !aud.ReadAudit {
+		t.Error("auditor 应有 ReadAudit")
+	}
+	if aud.DecideReview || aud.ManageInstance || aud.ManageMembership {
+		t.Error("auditor 不得有裁定/管理权")
 	}
 }

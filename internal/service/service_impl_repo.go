@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yi-nology/argus/internal/reportmode"
+	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reposettings"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -81,8 +82,12 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 	// report_mode 生效值透出（#137 易用性）：配置了不知道生效是什么等于没配。
 	// 裁决链与 runner 消费同判据（reportmode.Resolve：repo > env > detailed）。
 	effectiveStr := map[string]string{
-		"report_mode": reportmode.Resolve("", s.Cfg.ReportMode),
+		"report_mode":     reportmode.Resolve("", s.Cfg.ReportMode),
+		"report_template": reporttmpl.Resolve("", s.Cfg.ReportTemplate),
+		"severity_floor":  "",
 	}
+	effective["findings_cap"] = 0
+	effective["comment_throttle_minutes"] = 0
 	row, err := s.Store.GetRepoSetting(ctx, platform, owner, repo)
 	if err != nil {
 		s.log().Error("argus.api.repo_settings_get_failed", "error", err.Error())
@@ -105,7 +110,11 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 			effective["monthly_token_budget"] = rs.MonthlyTokenBudgetOr(effective["monthly_token_budget"])
 			effective["task_token_budget"] = rs.TaskTokenBudgetOr(effective["task_token_budget"])
 			effective["max_diff_chars"] = rs.MaxDiffCharsOr(effective["max_diff_chars"])
+			effective["findings_cap"] = rs.FindingsCapOr(0)
+			effective["comment_throttle_minutes"] = rs.CommentThrottleMinutesOr(0)
 			effectiveStr["report_mode"] = reportmode.Resolve(rs.ReportModeOr(""), s.Cfg.ReportMode)
+			effectiveStr["report_template"] = reporttmpl.Resolve(rs.ReportTemplateOr(""), s.Cfg.ReportTemplate)
+			effectiveStr["severity_floor"] = rs.SeverityFloorOr("")
 			out["found"] = true
 			out["source"] = "repo_override"
 		}
@@ -141,6 +150,9 @@ func upsertRepoSettings(s *Service, ctx context.Context, platform, owner, repo s
 	// 但写面放行会让无效值静默落库（配置面脏）——写错比不生效更危险，此处拒。
 	if rs.ReportMode != nil && !reportmode.IsValid(*rs.ReportMode) {
 		return map[string]any{"error": fmt.Sprintf("report_mode 非法（词表 simple|detailed|both）: %q", *rs.ReportMode)}, http.StatusBadRequest
+	}
+	if rs.ReportTemplate != nil && !reporttmpl.IsValid(*rs.ReportTemplate) {
+		return map[string]any{"error": fmt.Sprintf("report_template 非法（词表 standard|analyst|minimal）: %q", *rs.ReportTemplate)}, http.StatusBadRequest
 	}
 	if rs.IsZero() {
 		return map[string]any{"error": "空覆盖无意义：不设置任何旋钮请用 DELETE 移除按仓配置"}, http.StatusBadRequest
