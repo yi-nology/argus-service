@@ -257,7 +257,7 @@ modules:
     managed: true
   - id: adapter_cli
     roots: [internal/plugin/adapter_cli]
-    requires: [domain, execx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/logx, plugin]
+    requires: [domain, execx, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/logx, plugin]
     owner: argus
     managed: true
   - id: adapter_remote
