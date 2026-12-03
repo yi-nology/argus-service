@@ -110,7 +110,13 @@ func extractOutput(s string) ([]any, outputMeta, error) {
 	}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(s), &obj); err != nil {
-		return nil, outputMeta{}, fmt.Errorf("输出不是合法 JSON: %w", err)
+		// OCR v1.14+ 在 partial 退出时会向 stdout 连续输出两个 JSON 对象
+		// （首段 status="partial" 含已完成分组的 comments，尾段 status="failed" 收口）：
+		// 退化到 json.Decoder 流式读取，优先选取含非空意见数组的对象。
+		obj = decodePreferredObject(s)
+		if obj == nil {
+			return nil, outputMeta{}, fmt.Errorf("输出不是合法 JSON: %w", err)
+		}
 	}
 	meta := parseOutputMeta(obj)
 	for _, key := range []string{"comments", "findings", "issues", "data", "result", "results"} {
@@ -142,6 +148,47 @@ func extractOutput(s string) ([]any, outputMeta, error) {
 		return nil, meta, nil
 	}
 	return nil, meta, fmt.Errorf("JSON 中未找到 comments/findings 数组")
+}
+
+// decodePreferredObject 从拼接的多段 JSON 对象流中挑选最优结果对象：
+// 1) 优先返回含非空 comments/findings 数组且非 failed 的对象；
+// 2) 若各段均无有效意见但存在 failed 段，返回 failed 段以免误判为空结果通过；
+// 3) 否则回退首个对象。
+func decodePreferredObject(s string) map[string]any {
+	dec := json.NewDecoder(strings.NewReader(s))
+	var first, failedObj map[string]any
+	for {
+		var obj map[string]any
+		if err := dec.Decode(&obj); err != nil {
+			break
+		}
+		if first == nil {
+			first = obj
+		}
+		meta := parseOutputMeta(obj)
+		if strings.EqualFold(meta.status, ocrStatusFailed) {
+			if failedObj == nil {
+				failedObj = obj
+			}
+			continue
+		}
+		if hasNonEmptyComments(obj) {
+			return obj
+		}
+	}
+	if failedObj != nil {
+		return failedObj
+	}
+	return first
+}
+
+func hasNonEmptyComments(obj map[string]any) bool {
+	for _, key := range []string{"comments", "findings", "issues"} {
+		if arr, ok := obj[key].([]any); ok && len(arr) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func parseOutputMeta(obj map[string]any) outputMeta {

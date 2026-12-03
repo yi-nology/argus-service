@@ -277,3 +277,49 @@ func TestHelpersAndParseEdgeCases(t *testing.T) {
 		t.Fatal("firstString 空白跳过与浮点转换失败")
 	}
 }
+
+// TestParseOutput_ConcatenatedPartialAndFailedJSON 回归 43 生产 OCR v1.14.8 实弹发现：
+// 部分分组超时时上游向 stdout 连续输出 partial JSON（含有效 findings）与 failed JSON。
+func TestParseOutput_ConcatenatedPartialAndFailedJSON(t *testing.T) {
+	raw := `{"status":"partial","summary":{"total_tokens":1732394},"comments":[{"path":"env.example.yaml","start_line":203,"severity":"low","content":"硬编码 jwt_secret 风险"}]}` + "\n" +
+		`{"status":"failed","summary":{"total_tokens":1732394},"comments":null}`
+	fs, tok, err := ParseOutput(raw)
+	if err != nil {
+		t.Fatalf("拼接 partial+failed JSON 应成功解出有效 findings: %v", err)
+	}
+	if len(fs) != 1 || fs[0].File != "env.example.yaml" || fs[0].Line != 203 || tok != 1732394 {
+		t.Fatalf("解析结果失真: fs=%+v tok=%d", fs, tok)
+	}
+	// 两段均无有效 findings 时仍按 failed 报错
+	rawOnlyFailed := `{"status":"partial","comments":[]}` + "\n" + `{"status":"failed","message":"all timed out","comments":null}`
+	if _, _, err := ParseOutput(rawOnlyFailed); err == nil {
+		t.Fatal("无有效 findings 的拼接 JSON 应继续报错")
+	}
+}
+
+// TestInvoke_SalvagesPartialFindingsOnNonZeroExit 验证 OCR partial 退出（exit 1）时
+// 保留已审出的 findings 与 token 记账并记录 Notes；零有效 findings 时仍报错。
+func TestInvoke_SalvagesPartialFindingsOnNonZeroExit(t *testing.T) {
+	dir := t.TempDir()
+	ocrBin := filepath.Join(dir, "ocr")
+	script := `#!/bin/sh
+printf '{"status":"partial","summary":{"total_tokens":9876},"comments":[{"path":"kit/pvc.sh","start_line":153,"severity":"medium","content":"缺少 proof.uid 非空校验"}]}\n{"status":"failed","comments":null}\n'
+echo "Error: review incomplete: 4 of 12 selected item(s) failed" >&2
+exit 1
+`
+	if err := os.WriteFile(ocrBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	budget := llm.NewBudget(50000)
+	p := New(plugin.AgentManifest{Name: "ocr", Timeout: 10 * time.Second},
+		[]string{ocrBin, "review"}, "full", nil, &fakePool{dir: dir}, logx.Nop())
+	task := cliTask()
+	task.Budget = budget
+	res, err := p.Invoke(context.Background(), task)
+	if err != nil {
+		t.Fatalf("partial 含有效 findings 应挽救保留而非报错: %v", err)
+	}
+	if len(res.Findings) != 1 || res.Findings[0].By != "ocr" || budget.Used() != 9876 || res.Notes == "" {
+		t.Fatalf("挽救结果不符: res=%+v budget=%d", res, budget.Used())
+	}
+}

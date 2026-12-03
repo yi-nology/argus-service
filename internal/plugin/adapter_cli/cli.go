@@ -21,6 +21,7 @@ import (
 	"github.com/oagentkit/tools/workcopy"
 	"github.com/oekit/logx"
 
+	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/execx"
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -120,6 +121,24 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 		case errors.Is(err, execx.ErrProcessCanceled) || errors.Is(err, context.Canceled):
 			return plugin.Result{}, fmt.Errorf("cli 执行被取消（%s）: %w", p.manifest.Name, err)
 		}
+		// OCR v1.14+ 部分分组超时但其余分组已审完时，会返回 exit 1 并在 stdout 输出
+		// status="partial" 的有效 findings：挽救保留已产出的意见与 token 记账，
+		// 仅在零有效意见时按完整失败上抛。
+		if !rr.StdoutTruncated && strings.TrimSpace(rr.Stdout) != "" {
+			if salvaged, tok, perr := ParseOutput(rr.Stdout); perr == nil && len(salvaged) > 0 {
+				if task.Budget != nil && tok > 0 {
+					task.Budget.Add(tok)
+				}
+				p.finalizeFindings(salvaged)
+				p.log.Warn("cli.partial_result_salvaged",
+					"plugin", p.manifest.Name, "findings", len(salvaged), "tokens", tok,
+					"error", logredact.Redact(err.Error()))
+				return plugin.Result{
+					Findings: salvaged,
+					Notes:    "部分文件审查未完成，已保留已完成分组的审查意见",
+				}, nil
+			}
+		}
 		if s := strings.TrimSpace(tailString(rr.Stderr, stderrTailRunes)); s != "" {
 			return plugin.Result{}, fmt.Errorf("cli 执行失败: %w；stderr: %s", err, logredact.Redact(s))
 		}
@@ -136,11 +155,15 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	if task.Budget != nil && tokensUsed > 0 {
 		task.Budget.Add(tokensUsed)
 	}
+	p.finalizeFindings(findings)
+	return plugin.Result{Findings: findings}, nil
+}
+
+func (p *CLIPlugin) finalizeFindings(findings []domain.Finding) {
 	for i := range findings {
 		findings[i].By = p.manifest.Name
 		findings[i].Comment = textutil.TruncNote(findings[i].Comment, findingCommentMaxRunes, "截断")
 	}
-	return plugin.Result{Findings: findings}, nil
 }
 
 // isOCRReviewCmd 判定是否为 open-code-review 的 review 子命令调用。
