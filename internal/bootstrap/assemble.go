@@ -94,8 +94,9 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 	sys.TenantWCPools = tenantPools
 	sys.Store = store
 
-	// T5 首个 admin 引导：ARGUS_BOOTSTRAP_ADMIN_USER / _PASS 非空且用户表为空时
-	// 创建（幂等）。与静态 ARGUS_APITOKEN 并存——会话登录面的冷启动入口。
+	// T5 admin 引导：ARGUS_BOOTSTRAP_ADMIN_USER / _PASS 非空且同名用户不存在时
+	// 创建（幂等；存量实例也可补建，深测 P2）。与静态 ARGUS_APITOKEN 并存——
+	// 会话登录面的冷启动入口。
 	seedBootstrapAuth(ctx, store, log)
 	sys.Skills = skill.NewFileProvider(cfg.SkillsDir)
 

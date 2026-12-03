@@ -2345,7 +2345,7 @@ components:
           type: string
     RestoreFindingRequest:
       type: object
-      required: [platform, owner, repo, number, fp]
+      required: [platform, owner, repo, number]
       properties:
         platform:
           type: string
@@ -2356,6 +2356,8 @@ components:
         number:
           type: string
         fp:
+          type: string
+        fingerprint:
           type: string
     RestoreFindingResponse:
       type: object

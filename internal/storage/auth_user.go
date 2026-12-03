@@ -328,14 +328,17 @@ func (s *AuthStore) RevokeSession(ctx context.Context, token string) error {
 	})
 }
 
-// SeedBootstrapAdmin 若用户表为空，创建首个 admin（用户名/密码来自参数）。
-// 幂等：已有任何用户则跳过。
+// SeedBootstrapAdmin 创建引导 admin（幂等）：用户表为空、或指定用户名尚不存在
+// 时创建。已存在同名用户则跳过（不改密码、不提权）——防止误配环境变量覆盖既有
+// 账号。语义从「仅空库」放宽为「按用户名幂等」：存量实例（用户表非空）也能靠
+// 部署侧环境变量补出 admin（深测 P2：环境里没有任何 admin，管理面 UI 死面）。
 func (s *AuthStore) SeedBootstrapAdmin(ctx context.Context, username, password string) (created bool, err error) {
-	if strings.TrimSpace(username) == "" || len(password) < 8 {
+	username = strings.TrimSpace(username)
+	if username == "" || len(password) < 8 {
 		return false, errors.New("auth: 引导 admin 需要用户名 + 至少 8 位密码")
 	}
 	var n int64
-	if err := s.db.WithContext(ctx).Model(&User{}).Count(&n).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&User{}).Where("username = ?", username).Count(&n).Error; err != nil {
 		return false, err
 	}
 	if n > 0 {
@@ -346,7 +349,7 @@ func (s *AuthStore) SeedBootstrapAdmin(ctx context.Context, username, password s
 		return false, err
 	}
 	u := &User{
-		ID: "u-" + NewTaskID()[2:], Username: strings.TrimSpace(username),
+		ID: "u-" + NewTaskID()[2:], Username: username,
 		Role: RoleAdmin, PasswordHash: HashPassword(salt, password), Salt: salt,
 	}
 	if err := s.CreateUser(ctx, u); err != nil {

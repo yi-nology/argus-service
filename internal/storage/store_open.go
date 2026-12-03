@@ -44,13 +44,17 @@ func Open(dsn string) (*Store, error) {
 		sqlDB.SetConnMaxLifetime(time.Hour)
 		s.db, s.dialect = db, DialectMySQL
 	} else {
-		// glebarez/sqlite 纯 Go 驱动；缺省注入 busy_timeout + WAL（§5.2 并发注意）。
+		// glebarez/sqlite 纯 Go 驱动；缺省注入 busy_timeout + WAL + synchronous=NORMAL
+		// （§5.2 并发注意）。WAL 缺省 synchronous=FULL，每次提交都 fsync——SD 卡
+		// 部署上 leader_leases 心跳 UPDATE 实测 200ms~1.1s 尖刺（10s 一次的选主
+		// 续租都能踩）。NORMAL 在 WAL 下应用崩溃不丢已提交事务，仅 OS/断电崩溃
+		// 可能丢最后一批事务——对租约/任务元数据是正确取舍。
 		// DSN 已带 query 时以 & 追加（v3.9.1：此前含 ? 的 DSN 会静默丢失
 		// busy_timeout/WAL，并发写行为与默认路径漂移）。
 		if strings.Contains(dsn, "?") {
-			dsn += "&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"
+			dsn += "&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 		} else {
-			dsn += "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"
+			dsn += "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 		}
 		db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 			Logger: logger.Default.LogMode(logger.Warn),

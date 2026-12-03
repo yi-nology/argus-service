@@ -1175,14 +1175,18 @@ func (p *SuppressFindingResponse) String() string {
 
 }
 
-// RestoreFindingRequest 恢复被抑制意见（v3.131.0，suppress 反向）：字段与
-// SuppressFinding 对齐，指纹用报告行的 fp 短码（6-64 位十六进制）。
+// RestoreFindingRequest 恢复被抑制意见（v3.131.0，suppress 反向）：指纹短码
+// （6-64 位十六进制）与 SuppressFindingRequest 同义。规范名 fingerprint；
+// fp 为历史别名（双名都收、二选一至少一个必填，旧客户端不受影响）。
 type RestoreFindingRequest struct {
 	Platform string `thrift:"platform,1,required" form:"platform,required" json:"platform,required" query:"platform,required"`
 	Owner    string `thrift:"owner,2,required" form:"owner,required" json:"owner,required" query:"owner,required"`
 	Repo     string `thrift:"repo,3,required" form:"repo,required" json:"repo,required" query:"repo,required"`
 	Number   string `thrift:"number,4,required" form:"number,required" json:"number,required" query:"number,required"`
-	Fp       string `thrift:"fp,5,required" form:"fp,required" json:"fp,required" query:"fp,required"`
+	// 历史别名（与 fingerprint 二选一）
+	Fp *string `thrift:"fp,5,optional" form:"fp" json:"fp,omitempty" query:"fp"`
+	// 规范名，与 SuppressFindingRequest 对齐
+	Fingerprint *string `thrift:"fingerprint,6,optional" form:"fingerprint" json:"fingerprint,omitempty" query:"fingerprint"`
 }
 
 func NewRestoreFindingRequest() *RestoreFindingRequest {
@@ -1208,8 +1212,22 @@ func (p *RestoreFindingRequest) GetNumber() (v string) {
 	return p.Number
 }
 
+var RestoreFindingRequest_Fp_DEFAULT string
+
 func (p *RestoreFindingRequest) GetFp() (v string) {
-	return p.Fp
+	if !p.IsSetFp() {
+		return RestoreFindingRequest_Fp_DEFAULT
+	}
+	return *p.Fp
+}
+
+var RestoreFindingRequest_Fingerprint_DEFAULT string
+
+func (p *RestoreFindingRequest) GetFingerprint() (v string) {
+	if !p.IsSetFingerprint() {
+		return RestoreFindingRequest_Fingerprint_DEFAULT
+	}
+	return *p.Fingerprint
 }
 
 var fieldIDToName_RestoreFindingRequest = map[int16]string{
@@ -1218,6 +1236,15 @@ var fieldIDToName_RestoreFindingRequest = map[int16]string{
 	3: "repo",
 	4: "number",
 	5: "fp",
+	6: "fingerprint",
+}
+
+func (p *RestoreFindingRequest) IsSetFp() bool {
+	return p.Fp != nil
+}
+
+func (p *RestoreFindingRequest) IsSetFingerprint() bool {
+	return p.Fingerprint != nil
 }
 
 func (p *RestoreFindingRequest) Read(iprot thrift.TProtocol) (err error) {
@@ -1228,7 +1255,6 @@ func (p *RestoreFindingRequest) Read(iprot thrift.TProtocol) (err error) {
 	var issetOwner bool = false
 	var issetRepo bool = false
 	var issetNumber bool = false
-	var issetFp bool = false
 
 	if _, err = iprot.ReadStructBegin(); err != nil {
 		goto ReadStructBeginError
@@ -1285,7 +1311,14 @@ func (p *RestoreFindingRequest) Read(iprot thrift.TProtocol) (err error) {
 				if err = p.ReadField5(iprot); err != nil {
 					goto ReadFieldError
 				}
-				issetFp = true
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 6:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField6(iprot); err != nil {
+					goto ReadFieldError
+				}
 			} else if err = iprot.Skip(fieldTypeId); err != nil {
 				goto SkipFieldError
 			}
@@ -1319,11 +1352,6 @@ func (p *RestoreFindingRequest) Read(iprot thrift.TProtocol) (err error) {
 
 	if !issetNumber {
 		fieldId = 4
-		goto RequiredFieldNotSetError
-	}
-
-	if !issetFp {
-		fieldId = 5
 		goto RequiredFieldNotSetError
 	}
 	return nil
@@ -1390,13 +1418,24 @@ func (p *RestoreFindingRequest) ReadField4(iprot thrift.TProtocol) error {
 }
 func (p *RestoreFindingRequest) ReadField5(iprot thrift.TProtocol) error {
 
-	var _field string
+	var _field *string
 	if v, err := iprot.ReadString(); err != nil {
 		return err
 	} else {
-		_field = v
+		_field = &v
 	}
 	p.Fp = _field
+	return nil
+}
+func (p *RestoreFindingRequest) ReadField6(iprot thrift.TProtocol) error {
+
+	var _field *string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = &v
+	}
+	p.Fingerprint = _field
 	return nil
 }
 
@@ -1424,6 +1463,10 @@ func (p *RestoreFindingRequest) Write(oprot thrift.TProtocol) (err error) {
 		}
 		if err = p.writeField5(oprot); err != nil {
 			fieldId = 5
+			goto WriteFieldError
+		}
+		if err = p.writeField6(oprot); err != nil {
+			fieldId = 6
 			goto WriteFieldError
 		}
 	}
@@ -1513,20 +1556,41 @@ WriteFieldEndError:
 }
 
 func (p *RestoreFindingRequest) writeField5(oprot thrift.TProtocol) (err error) {
-	if err = oprot.WriteFieldBegin("fp", thrift.STRING, 5); err != nil {
-		goto WriteFieldBeginError
-	}
-	if err := oprot.WriteString(p.Fp); err != nil {
-		return err
-	}
-	if err = oprot.WriteFieldEnd(); err != nil {
-		goto WriteFieldEndError
+	if p.IsSetFp() {
+		if err = oprot.WriteFieldBegin("fp", thrift.STRING, 5); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteString(*p.Fp); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
 	}
 	return nil
 WriteFieldBeginError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 5 begin error: ", p), err)
 WriteFieldEndError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 5 end error: ", p), err)
+}
+
+func (p *RestoreFindingRequest) writeField6(oprot thrift.TProtocol) (err error) {
+	if p.IsSetFingerprint() {
+		if err = oprot.WriteFieldBegin("fingerprint", thrift.STRING, 6); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteString(*p.Fingerprint); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 6 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 6 end error: ", p), err)
 }
 
 func (p *RestoreFindingRequest) String() string {

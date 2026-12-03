@@ -96,12 +96,22 @@ func TestSeedBootstrapAdminIdempotent(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("first seed: created=%v err=%v", created, err)
 	}
-	created, err = st.Auths().SeedBootstrapAdmin(ctx, "root2", "password123")
+	// 同名重播 → 跳过（幂等，不覆盖既有账号）。
+	created, err = st.Auths().SeedBootstrapAdmin(ctx, "root", "password456")
 	if err != nil || created {
-		t.Fatalf("second seed should skip: created=%v err=%v", created, err)
+		t.Fatalf("re-seed same name should skip: created=%v err=%v", created, err)
+	}
+	// 存量实例按用户名补建 admin（深测 P2：用户表非空也要能引导出 admin）。
+	created, err = st.Auths().SeedBootstrapAdmin(ctx, "root2", "password123")
+	if err != nil || !created {
+		t.Fatalf("seed second admin into populated store: created=%v err=%v", created, err)
 	}
 	u, err := st.Auths().GetUserByUsername(ctx, "root")
 	if err != nil || u.Role != RoleAdmin {
 		t.Fatalf("bootstrap admin: %+v err=%v", u, err)
+	}
+	u2, err := st.Auths().GetUserByUsername(ctx, "root2")
+	if err != nil || u2.Role != RoleAdmin {
+		t.Fatalf("second bootstrap admin: %+v err=%v", u2, err)
 	}
 }

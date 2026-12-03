@@ -418,3 +418,27 @@ done | sort -rn | head
   轻量 hostPath 必须显式 nodeSelector。04-deployment.yaml（PVC 形态）本就正形。
 - 门禁：vet / make test（82 包）/ make arch / make eval（golden 69）/ openapi 漂移
   / openapi-gen 单测全绿。
+
+## 深测修复批（2026-12-02，10.10.10.20 深测问题清偿，待发版）
+
+- **P1 未知字段静默吞（dry_run 评测意图落成真实回帖，实测）**：handler 绑定器丢弃
+  未知 JSON 键无留痕。收口 `respond.warnUnknownBodyKeys`（POST /tasks 接入，WARN
+  可追责不拒请求——不阻断新客户端+旧服务端前向兼容）；create-time dry_run 随
+  G6 合流已在模型/服务链（`CreateTaskRequest.DryRun`），发版部署后闭环。
+- **P4 指纹字段双名**：restore `fp`（历史）与 suppress `fingerprint`（规范）契约
+  分叉。IDL `RestoreFindingRequest` 双字段二选一（hz 重生成模型），handler
+  `normalizeFpAlias` 双名都收；前端 restore 双键同发（旧后端只认 fp 不受影响）。
+- **P2 bootstrap admin 语义放宽**：`SeedBootstrapAdmin` 从「仅空库」改为「按用户
+  名幂等」——存量实例（用户表非空）靠部署侧 env 也能补出 admin（深测实测：邀请
+  不能授 admin，环境零 admin = 管理面 UI 死面）。同名已存在仍跳过，不覆盖不提权。
+- **瓶颈：SQLite 写尖刺**：WAL 缺省 `synchronous=FULL` 每提交 fsync，SD 卡部署上
+  leader_leases 心跳 UPDATE 实测 200ms~1.1s 尖刺（10s 一次的选主续租都会踩）。
+  补 `_pragma=synchronous(NORMAL)`（WAL 下应用崩溃不丢已提交事务，仅 OS/断电
+  可能丢最后一批——租约/任务元数据正确取舍）。
+- **fix-approvals 缺参错误透出**：`ListFixApprovals` 丢弃绑定错误泛化成
+  「查询修复审批票失败」→ 改 `bind()` 单源，缺参 400 给出具体字段名。
+- **评估后不做（勿重探）**：前端 pod 6 次 exit 255 重启（node 侧事件已过期、当前
+  无 pressure，根因不可考——接监控告警即可，不追）；知识库 knowledge/ 目录缺失
+  （search_knowledge 未启用是配置选择，不是缺陷）。
+- 门禁：go vet / go test ./... 全绿；新增 respond_internal_test 3 用例（alias 回填 /
+  已有 fp 不覆盖 / 未知键 WARN 留痕）。

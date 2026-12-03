@@ -6,8 +6,11 @@ package argus
 
 import (
 	"context"
+	"encoding/json"
+	"sort"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
@@ -53,4 +56,60 @@ func errDetail(resp any, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+// warnUnknownBodyKeys 对 JSON 请求体里不在 known 集合内的键打 WARN 留痕。
+// 绑定器静默丢弃未知字段——携带安全语义字段（dry_run 之类）的客户端打到不支持
+// 的服务端会被无声吞掉，评测任务落成真实外部副作用（深测 P1 实测）。只告警不
+// 拒绝：不阻断新客户端 + 旧服务端的前向兼容，但现场可从日志追责。
+func warnUnknownBodyKeys(ctx context.Context, c *app.RequestContext, known ...string) {
+	body := c.Request.Body()
+	if len(body) == 0 {
+		return
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		return
+	}
+	set := make(map[string]struct{}, len(known))
+	for _, k := range known {
+		set[k] = struct{}{}
+	}
+	unknown := make([]string, 0)
+	for k := range m {
+		if _, ok := set[k]; !ok {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) == 0 {
+		return
+	}
+	sort.Strings(unknown)
+	hlog.CtxWarnf(ctx, "argus.api.unknown_body_keys path=%s keys=%v hint=字段被静默忽略，服务端版本可能落后",
+		c.Path(), unknown)
+}
+
+// normalizeFpAlias 把 fingerprint（suppress 族规范名）回填为 fp（restore 历史名）。
+// 双名都收：旧客户端发 fp 不动，新客户端可统一发 fingerprint（深测 P4 契约统一）。
+func normalizeFpAlias(c *app.RequestContext) {
+	if v := c.Query("fingerprint"); v != "" && c.Query("fp") == "" {
+		c.QueryArgs().Set("fp", v)
+	}
+	body := c.Request.Body()
+	if len(body) == 0 {
+		return
+	}
+	var m map[string]any
+	if json.Unmarshal(body, &m) != nil {
+		return
+	}
+	if _, ok := m["fp"]; ok {
+		return
+	}
+	if v, ok := m["fingerprint"].(string); ok && v != "" {
+		m["fp"] = v
+		if nb, err := json.Marshal(m); err == nil {
+			c.Request.SetBody(nb)
+		}
+	}
 }

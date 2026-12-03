@@ -29,16 +29,26 @@ func SuppressFinding(ctx context.Context, c *app.RequestContext) {
 
 // RestoreFinding 恢复被抑制的意见（🔒 admin，v3.131.0）：suppress 反向操作——
 // 置回 open，下一轮审查起重新可见。与评论命令 "restore fp:xxx" 同源执行体。
+// 指纹字段双名：规范名 fingerprint（与 suppress 对齐），fp 为历史别名。
 // @router /findings/restore [POST]
 func RestoreFinding(ctx context.Context, c *app.RequestContext) {
 	if !ensureSvc(c) {
 		return
 	}
+	normalizeFpAlias(c)
 	var req argus.RestoreFindingRequest
 	if !bind(ctx, c, &req) {
 		return
 	}
-	resp, err := Svc.RestoreFindingScoped(ctx, req.Platform, req.Owner, req.Repo, req.Number, req.Fp)
+	fp := req.GetFp()
+	if fp == "" {
+		fp = req.GetFingerprint()
+	}
+	if fp == "" {
+		mw.ErrorResp(c, consts.StatusBadRequest, "fp 或 fingerprint 必填（二者等价，至少提供一个）")
+		return
+	}
+	resp, err := Svc.RestoreFindingScoped(ctx, req.Platform, req.Owner, req.Repo, req.Number, fp)
 	if err != nil {
 		mw.ErrorResp(c, consts.StatusBadRequest, err.Error())
 		return

@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/oekit/hertz/validatorh"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 )
 
@@ -20,7 +19,11 @@ func ListFixApprovals(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.FixApprovalListRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	// bind 而非 BindAndValidate 丢错：缺 platform/owner/repo/number 时此前
+	// 泛化成「查询修复审批票失败」，调用方无从自纠（深测实测留痕）。
+	if !bind(ctx, c, &req) {
+		return
+	}
 	resp, status := Svc.ListFixApprovals(ctx, &req)
 	reply(c, status, resp, "查询修复审批票失败")
 }

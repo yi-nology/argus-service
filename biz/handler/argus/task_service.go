@@ -34,6 +34,8 @@ func ensureSvc(c *app.RequestContext) bool {
 // CreateTask .
 // @router /tasks [POST]
 func CreateTask(ctx context.Context, c *app.RequestContext) {
+	// dry_run 之类安全语义字段被旧服务端静默忽略 = 评测任务落成真实回帖（深测 P1）。
+	warnUnknownBodyKeys(ctx, c, "kind", "platform", "owner", "repo", "number", "artifacts", "dry_run")
 	var req argus.CreateTaskRequest
 	if !bind(ctx, c, &req) {
 		return

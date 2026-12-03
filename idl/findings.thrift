@@ -33,14 +33,16 @@ struct SuppressFindingResponse {
     2: required string fingerprint, // 指纹（file + 规范化评论文本哈希；行号不入指纹）
 }
 
-// RestoreFindingRequest 恢复被抑制意见（v3.131.0，suppress 反向）：字段与
-// SuppressFinding 对齐，指纹用报告行的 fp 短码（6-64 位十六进制）。
+// RestoreFindingRequest 恢复被抑制意见（v3.131.0，suppress 反向）：指纹短码
+// （6-64 位十六进制）与 SuppressFindingRequest 同义。规范名 fingerprint；
+// fp 为历史别名（双名都收、二选一至少一个必填，旧客户端不受影响）。
 struct RestoreFindingRequest {
     1: required string platform,
     2: required string owner,
     3: required string repo,
     4: required string number,
-    5: required string fp,
+    5: optional string fp,          // 历史别名（与 fingerprint 二选一）
+    6: optional string fingerprint, // 规范名，与 SuppressFindingRequest 对齐
 }
 
 struct RestoreFindingResponse {
