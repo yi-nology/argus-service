@@ -3,6 +3,90 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.8.0] — 2026-12-03
+
+### docs(superpowers): 企业级六战役设计规格与实施计划（A~F）
+
+
+### fix(deploy): 交付物企业级修正——Helm 安全基线与前端模板/监控告警修复/不安全默认清理（战役 D/F）
+
+- Helm：fullname 感知 Release.Name 支持多实例；migration-job 注入 config+安全基线；新增前端
+- Deployment/Service（ARGUS_UPSTREAM 自动指向同 Release 后端）、Ingress（TLS+SSE 关缓冲）、
+- PDB/ServiceMonitor；values 去开发机硬编码、默认单副本解 RWO 死锁、persistence.accessMode 可配、
+- 补 securityContext/tolerations/affinity 渲染。k8s configmap 去 SKIP_TLS=1 与测试白名单默认。
+- monitoring：修复 ArgusTaskStuck PromQL 标签集不匹配恒空集（按 tenant 聚合对齐），新增
+- LLMUnreachable/HTTP5xx/MigrationLeaseLost/WebhookRejectSpike 告警，runbook 死链改仓内路径。
+- k8s43：deploy-v810.sh 修 sed 兼容 sha 标签+以 rollout restart 取代 --grace-period=0 强杀。
+
+### feat(config/obs/cli): 配置真校验/LLM 可达指标/doctor+admin 运维子命令/readyz 解耦（战役 B/D/E/F）
+
+- config：新增 SSOConfig（OIDC/GitLab/GitHub OAuth2 全参数+域名白名单+JIT 角色禁 admin）；
+- Config.Validate 对显式非法 ReportMode/ReportTemplate/FixPushMode/CommentGate 与 SSO 默认 admin
+- fail-closed 拒启；WarnOnly 补 Dream 无 Learning 互锁告警。
+- obs：argus_llm_reachable Gauge+SetLLMReachable（外部 LLM 可达性独立告警源）。
+- cli：新增 doctor 子命令——一键自检配置/数据库/加密主密钥/SSRF 模式/CORS/git/工作目录（--json
+- 支持）；新增 admin reset-password 应急运维（自动生成 16 位强密码+吊销全部历史会话）；registry
+- 登记两命令。
+- main：/readyz 解耦外部 LLM（仅 db+严格 in_flight_guard），新增 GET /health/deps 依赖诊断面；
+- SSO 与运维子命令接线。policy 登记新包，生成物同步。
+- 新增回归：Validate 非法枚举拒启/doctor 健康与 JSON 输出/readyz 解耦 LLM 实测。
+
+### feat(service): 企业安全身份底座与控制台规模化——账号生命周期/防爆破/SSO/审计闭环/批量处置（战役 B/E）
+
+- 战役 B：canManageInstance 封堵非 default 租户 admin 越权（平台账户/租户矩阵）；auditor 补
+- ReadAudit；登录防爆破（IP+账号 5 次/15m 锁定 15m 返 429+审计 auth.login_locked）；账号全生命周期
+- API（POST /auth/password、PUT members/status|role、reset-password 自动生成强密码、revoke-sessions、
+- DELETE invites/:id，停用/改角色/重置均秒级吊销会话）；audit 富上下文（operator/operator_role/
+- client_ip/user_agent）+ GET /console/audits 游标分页关键字检索 + CSV/JSON 合规导出（防公式注入）；
+- SetAuth 未装配 fail-closed 503；ConsoleAskClear 去内部错误泄漏；ClientMeta(IP/UA) 注入上下文。
+- 战役 E：企业 OIDC/GitLab/GitHub OAuth2 SSO 全链（PKCE S256+一次性 state+邮箱域名白名单+JIT 建号
+- +60s 一次性 sso_code 换票，token 绝不入 URL）；/console/tasks 真分页与批量抑制/批量裁决（≤100/50 条，
+- 汇总审计）；CreateTask/GetTask 激活 errcode 稳定业务码去吞错；RepoSettings 补 report_template 校验
+- 与全量生效视图。
+- 新增回归：子租户越权封堵/auditor 权限/邀请锁名/防爆破锁定恢复/生命周期端到端/SSO 全流程 PKCE+
+- 一次性换票重放拒绝/审计富上下文游标导出/批量处置等单测。
+
+### fix(engine): 审查引擎正确性与容错——优雅排水/裁决修正/精准降级/租户隔离/轮询闭环（战役 A/E）
+
+- bootstrap：WorkerPool 改挂独立根 ctx，SIGTERM 排水不再被 app.Context 级联掐断；首轮任务清理
+- 改异步执行不再阻塞 startHTTP；poller 合并动态 tenant_repos/三振真跳过(1h 冷却)/MaxPages 可配。
+- runner：失败分类 NoRetry+脱敏中文文案+AfterWriteLive 防 fenced 僵尸覆写 PR 评论；severityCounts
+- 补 critical 档且 critical>0 强制 No-Go；DryRun/diff 预审 start marker 零外部写；写作/简报/CI/diff
+- 路径改走租户 modelBundle+增量 Token 计量；RunReviewOnly 补 failover 基线；workcopy 克隆失败
+- 单任务短路并显式降级提示；R2/R5 无 LLM nil panic 守卫。
+- poster：行内评论 diff hunk 行号预校验+精准降级（非自审 422 保留 REQUEST_CHANGES 门禁、不再伪造
+- 同作者告警）；report_mode 三态真分流（simple 仅简报/both 简报在前）；决策简报锚点更新防刷屏；
+- 60K runes 平台长度守卫。writing：findingsDigest 四档计数+rune 安全截断。poller/publishDelta 补
+- Tenant 归属。impactview 评论去内部 API 路径黑话。commentcmd 支持 /argus 斜杠命令+词边界校验。
+- outbound：SSRF 守卫缺省 warn 升级为 enforce（fail-closed），测试口径同步。e2e 行内行号对齐
+- hunk 校验新语义。新增 worker 排水/DryRun 零写/租户 LLM 隔离/hunk 解析/精准降级/poller 三振/
+- workcopy 门/failover 基线等回归单测。
+
+### fix(storage): 企业级存储底座——毒任务死信隔离/NoRetry 终态/凭据信封加密/PBKDF2/审计游标分页/真分页/prune 软删死循环热修
+
+- 战役 A：ResetRunningToPendingWithLimit 失联复位递增 attempt 并按上限落 failed 死信（阻断 OOM 毒任务无限重跑）；
+- FinishOptions{NoRetry} 永久性失败置 next_retry_at=NULL 不再盲目排期；pruneTasks 补 deleted_at IS NULL
+- + RowsAffected==0 安全阀——根治 WithoutScope 绕过软删作用域后超龄行恰达 LIMIT 500 触发的启动死循环（43 生产实锤）。
+- 战役 B：secret_box AES-256-GCM 平台凭据静态加密（主密钥+历史密钥轮换+RotatePlatformAccountSecrets，
+- 历史明文平滑兼容）；HashPassword 升级 PBKDF2-HMAC-SHA256(210k)+常数时间比对+历史 SHA-256 登录透明升级
+- +密码强度校验；AuthStore 账号全生命周期写面（改密/停启用踢会话/改角色/撤邀请）；ControlPlaneAuditFilter
+- 游标分页+关键字检索；AcceptInvite 预定用户名强绑定。
+- 战役 E：TaskListFilter 支持 Offset 与 ListTasksPaged 真分页（同过滤精确 total）。
+- 新增回归：毒任务死信/NoRetry 跳过退避/prune 死循环(505 行)/PBKDF2 透明升级/密码强度/凭据加密轮换/
+- 缺列 fail-closed 审计分页等单测。43 生产实弹：加密端到端（enc:v1: 落库+解密读回+零明文泄漏）验证通过。
+
+### fix(runner): workcopy Ensure 对 git 瞬时 5xx/RPC 故障增加 2s/4s 退避重试（覆盖 SAST/CodeSearch/CodeGraph/ImpactView）
+
+- 43 生产实测内网 om-gitlab 间歇返回 git clone HTTP 500（RPC failed / expected packfile），
+- 4 秒后即可恢复；原零重试会让整单审查丢失本地工作副本、search_code 与 0ms get_file。
+- 新增 ensureWorkcopyWithRetry 最多重试 2 次（仅瞬时传输错误，401/404 等确定性错误零重试）。
+
+### chore(deploy): 43 清单镜像对齐 sha-9d42d5f 在役实态（MR!23 测评校准全批+R3 包装模型+中文证据路径）
+
+
+### fix(plugin): ParseEvidenceRefs 支持中文路径（如 cluster/ENV-CHECK-测试方案.md:70）且防前导中文叙述词粘连
+
+
 ## [v9.7.2] — 2026-12-02
 
 ### fix(platforms): MySQL key 列条件方言安全 + coverage 补课
