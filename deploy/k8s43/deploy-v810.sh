@@ -102,7 +102,7 @@ sshpass -p "$ARGUS_43_ROOT_PASS" ssh -o StrictHostKeyChecking=no -o BatchMode=ye
   "kubectl -n argus delete job argus-migrate --ignore-not-found >/dev/null 2>&1; \
    kubectl -n argus apply -f - >/dev/null && \
    kubectl -n argus wait --for=condition=complete job/argus-migrate --timeout=15m && \
-   kubectl -n argus logs job/argus-migrate --tail=20" < <(sed "s|image: argus:[v0-9.]*|image: argus:$V|" deploy/k8s43/90-migration-job.yaml) \
+   kubectl -n argus logs job/argus-migrate --tail=20" < <(sed "s|image: argus:[^[:space:]]*|image: argus:$V|" deploy/k8s43/90-migration-job.yaml) \
   || { say "④ 迁移 Job 失败/超时——中止（fail-closed，查 kubectl -n argus logs job/argus-migrate）"; exit 1; }
 say "④ 迁移 Job 完成"
 
@@ -115,8 +115,8 @@ say "⑤ ARGUS_METRICS_AUTH=0 已写入 argus-env（随本次 Pod 重建生效�
 # ---- ⑥ 换镜像 + 滚动（同 swap-deploy.sh 收尾断言） ----
 sshpass -p "$ARGUS_43_ROOT_PASS" ssh -o StrictHostKeyChecking=no -o BatchMode=yes -J 215 root@$H43 \
   "kubectl -n argus set image deploy/argus argus=argus:$V && \
-   kubectl -n argus delete pod -l app=argus --grace-period=0 --force >/dev/null 2>&1 || true; \
-   kubectl -n argus rollout status deploy/argus --timeout=180s >/dev/null && \
+   kubectl -n argus rollout restart deploy/argus >/dev/null && \
+   kubectl -n argus rollout status deploy/argus --timeout=240s >/dev/null && \
    kubectl -n argus logs deploy/argus --since=2m 2>/dev/null | grep http_ready | tail -1 && \
    kubectl -n argus get pods -l app=argus -o wide && \
    kubectl -n argus get deploy argus -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas}/{.spec.replicas} ready'" \
