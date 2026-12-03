@@ -3,6 +3,16 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.9.0] — 2026-12-03
+
+### feat(ocr): 默认内置最新 open-code-review v1.14.8 并重构 adapter_cli 完整对接
+
+- Dockerfile 增加独立 ocr-fetch 阶段，按 TARGETARCH 校验官方 sha256 默认安装 /opt/argus/bin/ocr（v1.14.8）并准备 /home/argus/.opencodereview
+- ci.yml #77 扩展至同时校验 /app/argus 与 /opt/argus/bin/ocr 双端 ELF 架构
+- 重构 adapter_cli：复用 workcopy.Pool.EnsureMergeBase（带私有仓库凭证）补齐浅克隆历史；自动注入 --from origin/<base> --to HEAD / --background / --max-tokens-budget；白名单授权 OCR_LLM_* 且未单独配置时自动桥接 OPENAI_* 并补 OCR_LLM_PROTOCOL=openai；8MB 上限 + 截断守门 + 脱敏 stderr
+- 新增 parse.go 完整支持 OCR v1.14.8 jsonOutput（content/start_line/end_line/severity/suggestion_code/summary.total_tokens 记入 task.Budget），拒绝静默吞掉 status=failed 与 subtask_error 零意见结果（包覆盖率 97.4% -> 99.5%）
+- 更新 plugins.example.yaml / compose plugins.yaml 默认启用内置 ocr 插件，升级 install-ocr.sh 优先拉取官方预编译二进制并核对 sha256sum.txt
+
 ## [v9.8.0] — 2026-12-03
 
 ### docs(superpowers): 企业级六战役设计规格与实施计划（A~F）
