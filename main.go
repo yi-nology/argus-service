@@ -174,7 +174,7 @@ func runApp(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger) error 
 	if err != nil {
 		return err
 	}
-	resetRunningOnBoot(ctx, store, log)
+	resetRunningOnBoot(ctx, store, cfg, log)
 	if err := initPprof(app, cfg, log); err != nil {
 		return err
 	}
@@ -278,17 +278,30 @@ func resolveInstanceID(store *storage.Store, log logx.Logger) string {
 	return instanceID
 }
 
-// resetRunningOnBoot 启动即复位（v3.30.1 引入，v3.36.0 租约化）：上一进程被
-// 打断的 running 任务立即重排 pending，不再等 90s 心跳过期扫。阈值 30s = 一个
-// 心跳周期（agentkit worker 20s）+ 余量——本实例死任务的最后心跳必然更旧，
-// 立即复位；多副本部署下其他存活副本的在途任务心跳新鲜（≤20s），不会被误复位。
-func resetRunningOnBoot(ctx context.Context, store *storage.Store, log logx.Logger) {
-	if n, err := store.ResetRunningToPending(ctx, 30*time.Second); err != nil {
+// bootStaleTaskAfter 启动复位失联阈值：对齐 oagentkit/queue 心跳 15s × 5 安全线，
+// 防止多副本滚动发布时将健康副本短暂抖动中的任务误判失联导致双跑。
+const bootStaleTaskAfter = 90 * time.Second
+
+// resetRunningOnBoot 启动即复位（租约感知 + 毒任务死信隔离）：上一进程被打断的
+// running 任务按 attempt 上限重排 pending 或转 failed 死信，阻断 OOM 毒任务无限重启循环。
+func resetRunningOnBoot(ctx context.Context, store *storage.Store, cfg *config.Config, log logx.Logger) {
+	maxAttempts := storage.DefaultMaxReclaims
+	if cfg != nil && cfg.TaskMaxRetries > 0 {
+		maxAttempts = cfg.TaskMaxRetries
+	}
+	requeued, dead, err := store.ResetRunningToPendingWithLimit(ctx, bootStaleTaskAfter, maxAttempts)
+	if err != nil {
 		log.Warn("argus.boot.running_reset_failed", "error", err.Error())
-	} else if n > 0 {
-		log.Info("argus.boot.running_reset", "requeued", n,
-			"stale_after", "30s",
+		return
+	}
+	if requeued > 0 {
+		log.Info("argus.boot.running_reset", "requeued", requeued,
+			"stale_after", bootStaleTaskAfter.String(),
 			"hint", "上次进程中断的在途任务已重新发起（租约感知：存活副本在途任务不受影响）")
+	}
+	if dead > 0 {
+		log.Warn("argus.boot.running_dead_lettered", "dead_lettered", dead, "max_attempts", maxAttempts,
+			"hint", "多次异常中断任务已停止自动重试，请排查 PR 规模或日志后手动重审")
 	}
 }
 
@@ -373,19 +386,12 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 	// 存活（v3.147.0：oekit hertz/health PingHandler，统一信封；进程级存活，零依赖检查）
 	h.GET("/healthz", health.PingHandler)
 
-	// 就绪（v3.147.0：oekit NewHealthHandler，Checker 并发执行，任一失败 503，
-	// 总超时 5s 上界）：DB 连通 + LLM 端点可达（未配置 LLM 直接通过；探针仍走
-	// 下方 30s TTL 缓存）。失败细节只进 logx，响应统一 "check failed"（库内脱敏，与
-	// v3.8.0 不回显 BaseURL 的纪律同向）。
+	// 就绪（/readyz）：仅校验本进程核心硬依赖（db 连通性 + 严格模式下在飞唯一防线）。
+	// 外部 LLM 端点可达性已解耦到 /health/deps 与 argus_llm_reachable Gauge，
+	// 避免上游 LLM 短暂抖动触发 K8s 摘除所有 Pod 导致控制台与 Webhook 全站 503。
 	h.GET("/readyz", health.NewHealthHandler(
 		health.WithCheckers(
 			health.NamedChecker("db", func(ctx context.Context) error { return store.Ping(ctx) }),
-			health.NamedChecker("llm", func(ctx context.Context) error {
-				if cfg.LLM.BaseURL == "" || llmReachableCached(ctx, cfg.LLM.BaseURL) {
-					return nil
-				}
-				return errors.New("llm unreachable")
-			}),
 			// v6.12 P1：严格模式下复核在飞唯一防线存在性（评估「约束缺失不应
 			// Ready」）；非严格模式不检查（兼容告警降级语义，缺省即不阻断）。
 			health.NamedChecker("in_flight_guard", func(ctx context.Context) error {
@@ -400,6 +406,30 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 		),
 		health.WithCheckTimeout(5*time.Second),
 	))
+
+	// 依赖诊断面（只读，不阻断 Pod Readiness，不回显 URL/凭据）。
+	h.GET("/health/deps", func(ctx context.Context, c *app.RequestContext) {
+		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		dbStatus := "ok"
+		if err := store.Ping(pctx); err != nil {
+			dbStatus = "fail"
+		}
+		llmStatus := "disabled"
+		if cfg.LLM.BaseURL != "" {
+			if llmReachableCached(pctx, cfg.LLM.BaseURL) {
+				llmStatus = "ok"
+				obs.SetLLMReachable(true)
+			} else {
+				llmStatus = "degraded"
+				obs.SetLLMReachable(false)
+			}
+		}
+		c.JSON(http.StatusOK, map[string]string{
+			"db":  dbStatus,
+			"llm": llmStatus,
+		})
+	})
 
 	// 版本端点（v3.147.0，oekit versionh）：core/version 的 ldflags 注入值 + 运行时
 	// uptime；自带 code/trace_id 信封，不会被 ResponseMiddleware 重复包裹。
@@ -435,6 +465,14 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 	service.RegisterTelemetryRoutes(h, svc)
 	// v8.11.0 平台账户管理面（/platforms CRUD + 连接测试）。
 	service.RegisterPlatformsRoutes(h, svc)
+	// 企业级账号生命周期管理面（改密/启停/改角色/重置密码/强踢会话/撤邀请）。
+	service.RegisterAuthManageRoutes(h, svc)
+	// 企业级审计日志查询与合规导出面（/console/audits + /console/audits/export）。
+	service.RegisterAuditRoutes(h, svc)
+	// 企业级 OIDC / GitLab / GitHub OAuth2 单点登录面（/auth/sso/*）。
+	service.RegisterSSORoutes(h, svc)
+	// 控制台规模化能力面（真分页任务列表 + 批量抑制 + 批量审批）。
+	service.RegisterConsoleScaleRoutes(h, svc)
 	// register(h)（IDL 生成路由）与 customizedRegister（/events）勿在此重复注册
 	//（http_ready 日志在 runApp 的 RunServer 之后统一打）
 }

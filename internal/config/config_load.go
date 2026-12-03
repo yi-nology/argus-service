@@ -207,4 +207,5 @@ func applyPlatformCredentials(cfg *Config) {
 		gh.GitHubAppInstallationID = int64(envInt("ARGUS_GITHUB_APP_INSTALLATION_ID", 0))
 		cfg.Platforms["github"] = gh
 	}
+	cfg.SSO = loadSSOConfig()
 }

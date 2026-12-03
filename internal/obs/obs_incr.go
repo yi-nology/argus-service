@@ -171,6 +171,22 @@ func IncrClientError(ctx context.Context, kind string) {
 	clientErrors.WithLabelValues(kind, tenant.FromContext(ctx)).Inc()
 }
 
+// llmReachable 外部 LLM 端点可达性状态（1=可达 / 0=降级不可达），
+// 与 /readyz 解耦后通过本指标与 /health/deps 供运维配置独立告警。
+var llmReachable = prometheus.NewGauge(prometheus.GaugeOpts{
+	Name: "argus_llm_reachable",
+	Help: "外部 LLM 端点可达状态（1=可达，0=降级不可达；不阻断 /readyz）",
+})
+
+// SetLLMReachable 更新外部 LLM 端点可达性 Gauge。
+func SetLLMReachable(ok bool) {
+	if ok {
+		llmReachable.Set(1)
+	} else {
+		llmReachable.Set(0)
+	}
+}
+
 // IncrSideEffectUnavailable 副作用闸 fail-soft 直通计数。
 func IncrSideEffectUnavailable(ctx context.Context, reason string) {
 	sideEffectUnavailable.WithLabelValues(reason, tenant.FromContext(ctx)).Inc()

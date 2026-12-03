@@ -389,12 +389,12 @@ type Config struct {
 	// TestGenVerifyTimeout 包装命令硬上限（ARGUS_TESTGEN_VERIFY_TIMEOUT，0 = 5m）。
 	TestGenVerifyTimeout time.Duration
 
-	// Milvus 向量检索配置（ARGUS_MILVUS_ADDR 非空时启用）。
+	// Milvus 向量检索与 Embedding 配置（ARGUS_MILVUS_ADDR 非空时启用）。
 	MilvusAddr       string // Milvus 地址，如 "localhost:19530"
 	MilvusCollection string // 集合名，默认 "agentkit_knowledge"
-	// Embedding 配置（Milvus 向量化）。
 	EmbeddingBaseURL string // OpenAI 兼容端点
 	EmbeddingAPIKey  string
-	EmbeddingModel   string // 如 text-embedding-3-small / text-embedding-v3
-	EmbeddingDim     int    // 向量维度
+	EmbeddingModel   string    // 如 text-embedding-3-small / text-embedding-v3
+	EmbeddingDim     int       // 向量维度
+	SSO              SSOConfig // 企业级 OIDC / GitLab / GitHub OAuth2 单点登录
 }

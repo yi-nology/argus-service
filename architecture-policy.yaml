@@ -272,7 +272,7 @@ modules:
     managed: true
   - id: poster
     roots: [internal/poster]
-    requires: [argusctx, dispatch, domain, effect, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/textx, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, plugin, reportview, storage, tenant]
+    requires: [argusctx, dispatch, domain, effect, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/textx, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, plugin, reportmode, reportview, storage, tenant]
     owner: argus
     managed: true
   - id: progress
@@ -539,12 +539,14 @@ thresholds:
     - internal/channel/mcpserver
     - internal/chaos
     - internal/cli
+    - internal/cli/admin
     - internal/cli/archcheck
     - internal/cli/archgen
     - internal/cli/copilot
     - internal/cli/covergate
     - internal/cli/dbcopy
     - internal/cli/docgen
+    - internal/cli/doctor
     - internal/cli/exportdata
     - internal/cli/modcheck
     - internal/cli/ocrshim
