@@ -74,3 +74,11 @@ func (s *Store) ListPlatformAccounts(ctx context.Context) ([]*PlatformAccount, e
 func (s *Store) UpdatePlatformAccountTest(ctx context.Context, key, result string) error {
 	return updatePlatformAccountTest(s, ctx, key, result)
 }
+
+// ReloadSecretBox 从环境变量重新装载凭据主密钥与历史密钥（密钥轮换与测试用）。
+func (s *Store) ReloadSecretBox() { reloadSecretBox(s) }
+
+// RotatePlatformAccountSecrets 使用当前主密钥原地重加密所有平台账户凭据。
+func (s *Store) RotatePlatformAccountSecrets(ctx context.Context) (int, error) {
+	return rotatePlatformAccountSecrets(s, ctx)
+}

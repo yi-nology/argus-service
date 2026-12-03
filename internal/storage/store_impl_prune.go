@@ -22,8 +22,11 @@ func pruneTasks(s *Store, ctx context.Context, cutoff time.Time) (total int64, e
 	err = s.withWrite(func() error {
 		for {
 			var batch []string
+			// 必须显式过滤 deleted_at IS NULL：WithoutScope 绕过了软删作用域回调，
+			// 漏加该条件会在超龄行 >= 500 时无限重复选出同一批已软删行导致启动死循环。
 			if err := s.db.WithContext(ctx).Model(&Task{}).
-				Where("status IN ? AND created_at < ?", []string{StatusDone, StatusFailed, StatusStale}, cutoff).
+				Where("deleted_at IS NULL AND status IN ? AND created_at < ?",
+					[]string{StatusDone, StatusFailed, StatusStale}, cutoff).
 				Limit(500).Pluck("id", &batch).Error; err != nil {
 				return err
 			}
@@ -31,13 +34,13 @@ func pruneTasks(s *Store, ctx context.Context, cutoff time.Time) (total int64, e
 				return nil
 			}
 			res := s.db.WithContext(ctx).Model(&Task{}).
-				Where("id IN ?", batch).
+				Where("id IN ? AND deleted_at IS NULL", batch).
 				UpdateColumns(map[string]any{"deleted_at": now, "event_id": nil})
-			total += res.RowsAffected
 			if res.Error != nil {
 				return res.Error
 			}
-			if len(batch) < 500 {
+			total += res.RowsAffected
+			if res.RowsAffected == 0 || len(batch) < 500 {
 				return nil
 			}
 		}

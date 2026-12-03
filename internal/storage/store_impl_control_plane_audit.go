@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/yi-nology/argus/internal/tenant"
@@ -21,18 +22,26 @@ func recordControlPlaneAudit(s *Store, ctx context.Context, action, detail, oper
 	return s.db.WithContext(ctx).Create(&row).Error
 }
 
-// listControlPlaneAudits 的包级实现。
+// listControlPlaneAudits 的包级实现：按 id DESC 确定性倒序，支持游标分页与关键字检索。
 func listControlPlaneAudits(s *Store, ctx context.Context, f ControlPlaneAuditFilter) ([]ControlPlaneAudit, error) {
+	maxLimit := 200
+	if f.ForExport {
+		maxLimit = 2000
+	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
 	}
-	if limit > 200 {
-		limit = 200
+	if limit > maxLimit {
+		limit = maxLimit
 	}
 	q := s.db.WithContext(ctx).Model(&ControlPlaneAudit{})
 	if f.Action != "" {
 		q = q.Where("action = ?", f.Action)
+	}
+	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		like := "%" + kw + "%"
+		q = q.Where("(action LIKE ? OR detail LIKE ? OR operator_fp LIKE ?)", like, like, like)
 	}
 	if !f.Since.IsZero() {
 		q = q.Where("created_at >= ?", f.Since)
@@ -40,7 +49,10 @@ func listControlPlaneAudits(s *Store, ctx context.Context, f ControlPlaneAuditFi
 	if !f.Until.IsZero() {
 		q = q.Where("created_at <= ?", f.Until)
 	}
+	if f.BeforeID > 0 {
+		q = q.Where("id < ?", f.BeforeID)
+	}
 	var rows []ControlPlaneAudit
-	err := q.Order("created_at DESC").Limit(limit).Find(&rows).Error
+	err := q.Order("id DESC").Limit(limit).Find(&rows).Error
 	return rows, err
 }

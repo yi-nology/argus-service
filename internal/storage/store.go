@@ -28,6 +28,8 @@ type Store struct {
 	// inFlightGuardActive 在飞唯一防线建立结果（v6.12 P1 readyz 探针用；
 	// warnInFlightGuard 在 Open 时写入，正常启动后即为真实值）。
 	inFlightGuardActive bool
+	// secrets 平台凭据静态信封加密器（AES-256-GCM；Open 时按环境变量装载）。
+	secrets *secretBox
 }
 
 // instanceID 本实例唯一身份：RunnerID 优先，未装配时惰性生成进程内唯一 ID

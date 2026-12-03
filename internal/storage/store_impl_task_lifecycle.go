@@ -13,39 +13,72 @@ import (
 	"github.com/yi-nology/argus/internal/tenant"
 )
 
-// resetRunningToPending 的包级实现（转发壳见原文件）。
+const deadLetterFailReason = "任务多次异常中断（疑似进程 OOM 或运行超时），已停止自动重试；请检查 PR 规模与服务日志后手动重审"
+
+// resetRunningToPending 的包级实现（转发壳见原文件）：兼容入口按默认上限隔离毒任务。
+func resetRunningToPending(s *Store, ctx context.Context, staleAfter time.Duration) (int64, error) {
+	requeued, _, err := resetRunningToPendingWithLimit(s, ctx, staleAfter, DefaultMaxReclaims)
+	return requeued, err
+}
+
+// resetRunningToPendingWithLimit 的包级实现（转发壳见原文件）。
 // 调度面操作（#88）：worker 池服务全部租户——谓词注入会让非 default 租户任务
 // 心跳过期被误复位双跑；runner_id 归属已是隔离边界，此处显式 WithoutScope。
-func resetRunningToPending(s *Store, ctx context.Context, staleAfter time.Duration) (n int64, err error) {
+// 每次失联复位原子递增 attempt；达到 maxAttempts 的毒任务落 failed 终态阻断死循环。
+func resetRunningToPendingWithLimit(s *Store, ctx context.Context, staleAfter time.Duration,
+	maxAttempts int) (requeued, dead int64, err error) {
 	ctx = tenant.WithoutScope(ctx)
 	err = s.withWrite(func() error {
 		now := time.Now()
 		cutoff := now.Add(-staleAfter)
-		var ids []string
+		var rows []Task
 		if err := s.db.WithContext(ctx).Model(&Task{}).
+			Select("id", "attempt").
 			Where("status = ? AND (heartbeat_at IS NULL OR heartbeat_at < ?)", StatusRunning, cutoff).
-			Pluck("id", &ids).Error; err != nil {
+			Find(&rows).Error; err != nil {
 			return err
 		}
-		var reset []string
-		for _, id := range ids {
-			// 逐 id 复位：条件在本语句内原子复核（与旧单语句同语义），
-			// RowsAffected=1 才算真复位——复位与释放一一对应。
+		var released []string
+		for _, row := range rows {
+			nextAttempt := row.Attempt + 1
+			var updates map[string]any
+			isDead := maxAttempts > 0 && nextAttempt >= maxAttempts
+			if isDead {
+				updates = map[string]any{
+					"status":        StatusFailed,
+					"attempt":       nextAttempt,
+					"runner_id":     "",
+					"next_retry_at": nil,
+					"finished_at":   &now,
+					"fail_reason":   deadLetterFailReason,
+				}
+			} else {
+				updates = map[string]any{
+					"status":    StatusPending,
+					"attempt":   nextAttempt,
+					"runner_id": "",
+				}
+			}
+			// 逐 id 原子复核状态与心跳过期：复位/死信与预留释放一一对应。
 			res := s.db.WithContext(ctx).Model(&Task{}).
 				Where("id = ? AND status = ? AND (heartbeat_at IS NULL OR heartbeat_at < ?)",
-					id, StatusRunning, cutoff).
-				Update("status", StatusPending)
+					row.ID, StatusRunning, cutoff).
+				Updates(updates)
 			if res.Error != nil {
 				return res.Error
 			}
 			if res.RowsAffected > 0 {
-				reset = append(reset, id)
+				released = append(released, row.ID)
+				if isDead {
+					dead++
+				} else {
+					requeued++
+				}
 			}
 		}
-		n = int64(len(reset))
-		return s.releaseTaskReservations(ctx, reset, ReservationReleased, now)
+		return s.releaseTaskReservations(ctx, released, ReservationReleased, now)
 	})
-	return n, err
+	return requeued, dead, err
 }
 
 // touchRunningHeartbeats 的包级实现（转发壳见原文件）。调度面（#88）：WithoutScope。
@@ -176,7 +209,7 @@ func finishTask(s *Store, ctx context.Context, id, status, verdict, report, resu
 
 // finishTaskFenced 的包级实现（转发壳见原文件）。
 func finishTaskFenced(s *Store, ctx context.Context, id, status, verdict, report, resultJSON, failReason string,
-	tokensUsed int, summaryCommentID int64) (fenced bool, err error) {
+	tokensUsed int, summaryCommentID int64, opts FinishOptions) (fenced bool, err error) {
 	err = s.withWrite(func() error {
 		now := time.Now()
 		updates := map[string]any{
@@ -203,11 +236,15 @@ func finishTaskFenced(s *Store, ctx context.Context, id, status, verdict, report
 			}
 		}
 		if status == StatusFailed && cur != nil {
-			// failed 退避（v3.8.0）：attempt+1，指数退避（5m×3^n，封顶 1h）后由
-			// ResetFailedForRetry 重置重试；成功/stale 路径不动 attempt。
+			// failed 退避（v3.8.0）：attempt+1；永久失败（NoRetry）置 next_retry_at=nil
+			// 禁止自动复活，临时失败按 5m×3^n（封顶 1h）由 ResetFailedForRetry 重试。
 			updates["attempt"] = cur.Attempt + 1
-			nr := now.Add(retryBackoff(5*time.Minute, cur.Attempt+1))
-			updates["next_retry_at"] = &nr
+			if opts.NoRetry {
+				updates["next_retry_at"] = nil
+			} else {
+				nr := now.Add(retryBackoff(5*time.Minute, cur.Attempt+1))
+				updates["next_retry_at"] = &nr
+			}
 		}
 		// 例外：RunnerID 未装配（单测桩直接 CreateTask(pending)→finish 的合成路径）
 		// 时跳过 fencing——生产装配流程 main 必然先赋 RunnerID 再启动 worker。

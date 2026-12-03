@@ -38,11 +38,15 @@ func getPlatformAccount(s *Store, ctx context.Context, key string) (*PlatformAcc
 	if err != nil {
 		return nil, err
 	}
+	if err := decryptPlatformSecrets(s, &row); err != nil {
+		return nil, err
+	}
 	return &row, nil
 }
 
 // upsertPlatformAccount 的包级实现（转发壳见原文件）。
-// Token/WriteToken/Secret 空串 = 保持原值（写入面「留空不变」语义的存储侧兑现）。
+// Token/WriteToken/Secret 空串 = 保持原值（写入面「留空不变」语义的存储侧兑现）；
+// 落库前经 secretBox 透明加密（不篡改调用方入参明文字段，供运行时装配消费）。
 // IsDefault=true 时同事务清掉其它 default 行的 is_default（单默认不变式）。
 func upsertPlatformAccount(s *Store, ctx context.Context, row *PlatformAccount) error {
 	if row == nil || row.Key == "" {
@@ -50,42 +54,46 @@ func upsertPlatformAccount(s *Store, ctx context.Context, row *PlatformAccount) 
 	}
 	ctx = tenant.WithoutScope(ctx)
 	row.TenantID = platformAccountDefaultTenant
+	encRow, err := encryptPlatformSecrets(s, row)
+	if err != nil {
+		return err
+	}
 	return s.withWrite(func() error {
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var cur PlatformAccount
-			err := tx.Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: row.Key}).
+			err := tx.Where(&PlatformAccount{TenantID: platformAccountDefaultTenant, Key: encRow.Key}).
 				First(&cur).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				if row.IsDefault {
-					if err := clearOtherPlatformDefaults(tx, row.Key); err != nil {
+				if encRow.IsDefault {
+					if err := clearOtherPlatformDefaults(tx, encRow.Key); err != nil {
 						return err
 					}
 				}
-				return tx.Create(row).Error
+				return tx.Create(encRow).Error
 			}
 			if err != nil {
 				return err
 			}
-			if row.IsDefault {
-				if err := clearOtherPlatformDefaults(tx, row.Key); err != nil {
+			if encRow.IsDefault {
+				if err := clearOtherPlatformDefaults(tx, encRow.Key); err != nil {
 					return err
 				}
 			}
 			// 凭据三件套：非空才覆盖（空=调用方要求保持原值）。
 			sets := map[string]any{
-				"name": row.Name, "type": row.Type, "base_url": row.BaseURL,
-				"token_style": row.TokenStyle, "skip_tls": row.SkipTLS,
-				"is_default": row.IsDefault, "updated_by": row.UpdatedBy,
-				"updated_at": row.UpdatedAt,
+				"name": encRow.Name, "type": encRow.Type, "base_url": encRow.BaseURL,
+				"token_style": encRow.TokenStyle, "skip_tls": encRow.SkipTLS,
+				"is_default": encRow.IsDefault, "updated_by": encRow.UpdatedBy,
+				"updated_at": encRow.UpdatedAt,
 			}
-			if row.Token != "" {
-				sets["token"] = row.Token
+			if encRow.Token != "" {
+				sets["token"] = encRow.Token
 			}
-			if row.WriteToken != "" {
-				sets["write_token"] = row.WriteToken
+			if encRow.WriteToken != "" {
+				sets["write_token"] = encRow.WriteToken
 			}
-			if row.Secret != "" {
-				sets["secret"] = row.Secret
+			if encRow.Secret != "" {
+				sets["secret"] = encRow.Secret
 			}
 			return tx.Model(&cur).Updates(sets).Error
 		})
@@ -125,7 +133,15 @@ func listPlatformAccounts(s *Store, ctx context.Context) ([]*PlatformAccount, er
 		Where("tenant_id = ?", platformAccountDefaultTenant).
 		Order(clause.OrderByColumn{Column: clause.Column{Name: "key"}}).
 		Find(&rows).Error
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if derr := decryptPlatformSecrets(s, r); derr != nil {
+			return nil, derr
+		}
+	}
+	return rows, nil
 }
 
 // updatePlatformAccountTest 的包级实现（转发壳见原文件）。

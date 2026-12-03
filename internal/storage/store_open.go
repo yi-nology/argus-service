@@ -18,7 +18,7 @@ import (
 // 前缀 → PostgreSQL；"mysql://" 前缀或含 "@tcp("（go-sql-driver 形态）→ MySQL；
 // 否则 SQLite——不做子串 "mysql" 判断：路径含 mysql 的 SQLite 文件会误判。
 func Open(dsn string) (*Store, error) {
-	s := &Store{}
+	s := &Store{secrets: loadSecretBoxFromEnv()}
 	if strings.HasPrefix(strings.ToLower(dsn), "postgres://") || strings.HasPrefix(strings.ToLower(dsn), "postgresql://") {
 		db, err := gorm.Open(postgresOpen(dsn), &gorm.Config{
 			Logger: logger.Default.LogMode(logger.Warn),

@@ -39,11 +39,17 @@ func (s *Store) TaskCountsByTenant(ctx context.Context) (map[string][2]int64, er
 type TaskListFilter struct {
 	Status   string
 	Limit    int
+	Offset   int
 	Platform string
 	Owner    string
 	Repo     string
 	Kind     string
 	Q        string
+}
+
+// ListTasksPaged 控制台真分页任务查询（同条件返回当前页任务 + 精确总数 total）。
+func (s *Store) ListTasksPaged(ctx context.Context, f TaskListFilter, pats []RepoPattern) ([]Task, int64, error) {
+	return listTasksPaged(s, ctx, f, pats)
 }
 
 // ListTasksFiltered 带过滤的任务清单（控制台筛选面；created_at 倒序）。
