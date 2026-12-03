@@ -323,3 +323,34 @@ exit 1
 		t.Fatalf("挽救结果不符: res=%+v budget=%d", res, budget.Used())
 	}
 }
+
+// TestInvoke_CompactFailureError 43 实弹回归（2026-12-03）：OCR 整体失败时
+// procx 的 *execx.Error 内嵌整段 stderr（JSON 进度尾随），报告降级说明只应保留
+// 退出码 + 最后一条 Error: 行，不得把原始 JSON 拖进报告面。
+func TestInvoke_CompactFailureError(t *testing.T) {
+	dir := t.TempDir()
+	ocrBin := filepath.Join(dir, "ocr")
+	script := `#!/bin/sh
+printf '{"tool_calls":{"by_tool":{"code_search":9}}}\n[ocr] Session: abc (retry with: --resume abc)\nError: review failed: 1 of 1 selected item(s) failed\n' >&2
+exit 1
+`
+	if err := os.WriteFile(ocrBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := New(plugin.AgentManifest{Name: "ocr", Timeout: 10 * time.Second},
+		[]string{ocrBin, "review"}, "full", nil, &fakePool{dir: dir}, logx.Nop())
+	_, err := p.Invoke(context.Background(), cliTask())
+	if err == nil {
+		t.Fatal("非零退出应报错")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "cli 执行失败（exit 1）") {
+		t.Fatalf("缺紧凑退出码错误: %q", msg)
+	}
+	if !strings.Contains(msg, "review failed") {
+		t.Fatalf("应保留最后一条 Error: 行: %q", msg)
+	}
+	if strings.Contains(msg, "code_search") || strings.Contains(msg, "tool_calls") {
+		t.Fatalf("原始 JSON 尾随不得进错误串: %q", msg)
+	}
+}

@@ -363,35 +363,7 @@ func assembleReport(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 	//（纯报告增强零裁决影响；坏 JSON/缺位静默省段不阻断回帖）。
 	// 报告瘦身（2026-12-03）：全 implemented 且无断链 = 与上方验收清单零增量，
 	// 整段省略；混合态只保留非 implemented 行（implemented 行与清单重复）。
-	if tc := plugin.TraceChainOf(ptask.Artifacts); tc != nil && len(tc.Traces) > 0 {
-		var rows []plugin.ACTrace
-		for _, tr := range tc.Traces {
-			if tr.CodeStatus != plugin.ACImplemented {
-				rows = append(rows, tr)
-			}
-		}
-		if len(rows) > 0 || len(tc.Broken) > 0 {
-			var tb strings.Builder
-			tb.WriteString("\n<details><summary>需求追溯链（issue→AC→代码→测试）</summary>\n\n")
-			if tc.SourceRef != "" {
-				tb.WriteString("- 来源锚: " + tc.SourceRef + "\n")
-			}
-			tb.WriteString("\n| AC | 代码 | 测试 | 断链 |\n|---|---|---|---|\n")
-			for _, tr := range rows {
-				tests := tr.TestStatus
-				if len(tr.Tests) > 0 {
-					tests = strings.Join(tr.Tests, ",") + "（" + tr.TestStatus + "）"
-				}
-				tb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
-					tr.ACID, strings.Join(tr.CodeFiles, ","), tests, tr.CodeStatus))
-			}
-			if len(tc.Broken) > 0 {
-				tb.WriteString("\n断链: " + strings.Join(tc.Broken, "、") + "\n")
-			}
-			tb.WriteString("\n</details>\n")
-			rep.TraceSection = tb.String()
-		}
-	}
+	rep.TraceSection = traceSection(ptask.Artifacts)
 	// 仓库级行内评论上限（v3.15.0 review.max_comments；0 = 不限，钳制在 poster）
 	rep.MaxInlineComments = rc.Review.MaxComments
 	if _, wcFailed := workcopyFailureReason(ctx); wcFailed {

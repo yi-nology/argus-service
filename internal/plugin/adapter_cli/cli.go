@@ -31,8 +31,6 @@ const (
 	findingCommentMaxRunes = 2000
 	// unshallowTimeout 浅克隆补全 merge-base 的独立超时预算（与 ocrshim/adapter_remote 同口径）。
 	unshallowTimeout = 5 * time.Minute
-	// stderrTailRunes 错误日志中附带的 stderr 尾部最大长度。
-	stderrTailRunes = 400
 )
 
 // maxCLIStdout CLI 输出上限（8MB，与 ocrshim 对齐，防大 PR 完整 JSON 被截断；测试可收窄覆盖截断守门）。
@@ -139,10 +137,14 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 				}, nil
 			}
 		}
-		if s := strings.TrimSpace(tailString(rr.Stderr, stderrTailRunes)); s != "" {
-			return plugin.Result{}, fmt.Errorf("cli 执行失败: %w；stderr: %s", err, logredact.Redact(s))
+		// 报告面降噪（43 实弹 2026-12-03）：procx 错误串自身内嵌整段 stderr 尾巴
+		//（OCR 的 JSON 进度可达数 KB），直接 %w 会把它双份带进报告「插件降级说明」。
+		// RunResult 已带结构化 ExitCode/Stderr——拼紧凑错误：退出码 + stderr 里
+		// 最后一条有意义行（优先 Error: 前缀行）。
+		if line := lastMeaningfulLine(rr.Stderr); line != "" {
+			return plugin.Result{}, fmt.Errorf("cli 执行失败（exit %d）: %s", rr.ExitCode, logredact.Redact(line))
 		}
-		return plugin.Result{}, fmt.Errorf("cli 执行失败: %w", err)
+		return plugin.Result{}, fmt.Errorf("cli 执行失败（exit %d）", rr.ExitCode)
 	}
 	if rr.StdoutTruncated {
 		return plugin.Result{}, fmt.Errorf("cli 输出超过采集上限被截断，拒绝解析不完整 JSON（%s）", p.manifest.Name)
@@ -291,4 +293,39 @@ func tailString(s string, maxRunes int) string {
 		return s
 	}
 	return "…" + string(rs[len(rs)-maxRunes:])
+}
+
+// lastMeaningfulLine 从 stderr 取一条可读的诊断行：优先最后一条 Error: 前缀行
+// （OCR/CLI 的收口错误行），否则最后一条非空非纯符号行。报告降级说明只留这一行。
+func lastMeaningfulLine(s string) string {
+	lines := strings.Split(s, "\n")
+	var fallback string
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l == "" {
+			continue
+		}
+		if isPunctOnly(l) && fallback == "" {
+			continue
+		}
+		if fallback == "" {
+			fallback = l
+		}
+		if strings.HasPrefix(l, "Error:") || strings.HasPrefix(l, "error:") {
+			return tailString(l, 200)
+		}
+	}
+	return tailString(fallback, 200)
+}
+
+// isPunctOnly 纯符号行（JSON 尾随的 "}" / "}," 等）不可读，跳过。
+func isPunctOnly(s string) bool {
+	for _, r := range s {
+		switch r {
+		case '{', '}', '[', ']', ',', '"', ' ', '\t', ':':
+		default:
+			return false
+		}
+	}
+	return true
 }
