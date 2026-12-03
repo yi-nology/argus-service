@@ -50,7 +50,11 @@ func (c evidenceContent) empty() bool { return c.Snippet == "" && c.SHA256 == ""
 func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, exp evidenceContent, budget *evidenceBudget) (domain.EvidenceStatus, []EvidenceRef, string) {
 	refs := ParseEvidenceRefs(s)
 	if len(refs) == 0 {
-		return domain.EvidenceUnverified, nil, " " + evidenceWarnMark + "（未提供结构化证据：无 file:line 引用）"
+		// 纯文字/空 = 无引用可校验：状态仍回写 unverified（供高危降级与统计消费），
+		// 但不再产「⚠️ 证据待验证（未提供结构化证据…）」占位标注——渲染面此前每条
+		// 无引用意见都挂一行噪声（2026-12-03 报告瘦身：信息在 Status，⚠️ 标注只留
+		// 给"有引用但核验不过"的真问题）。
+		return domain.EvidenceUnverified, nil, ""
 	}
 	inSet := fileSet(changed, touched)
 	worst := domain.EvidenceVerified

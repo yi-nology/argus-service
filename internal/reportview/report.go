@@ -260,13 +260,28 @@ func renderCompliance(b *strings.Builder, r Report) {
 			fmt.Fprintf(b, "\n> ⚠️ **本轮 %d/%d 条判定被运行中断**（限流/超时类瞬时故障）：判定作废、非需求不可验证；下方逐条仅留短注，建议错峰重跑任务。\n",
 				rtFail, total)
 		}
-		for _, ac := range r.ACs {
-			detail := ac.Evid
-			if detail == "" {
-				detail = "—"
+		if done == total {
+			// 报告瘦身（2026-12-03）：全部实现时逐条清单与结论行重复占屏，
+			// 折叠进 details；未全过保持逐条展开——问题行需要醒目。
+			fmt.Fprintf(b, "\n<details>\n<summary>验收清单 %d 条全部实现（点击展开）</summary>\n\n", total)
+			for _, ac := range r.ACs {
+				detail := ac.Evid
+				if detail == "" {
+					detail = "—"
+				}
+				fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
+					fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
 			}
-			fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
-				fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
+			b.WriteString("\n</details>\n")
+		} else {
+			for _, ac := range r.ACs {
+				detail := ac.Evid
+				if detail == "" {
+					detail = "—"
+				}
+				fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
+					fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
+			}
 		}
 	}
 

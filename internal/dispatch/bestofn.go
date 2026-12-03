@@ -139,7 +139,7 @@ func ConfidenceAnnotation(f domain.Finding) string {
 	if f.Confidence <= 0 || f.Confidence >= confidenceLowThreshold {
 		return ""
 	}
-	return fmt.Sprintf("（⚠️ 模型低信心 %.0f%%，请审阅者自行验证）", f.Confidence*100)
+	return fmt.Sprintf("（⚠️ 信心 %.0f%%，请自行验证）", f.Confidence*100)
 }
 
 func parseSamples(s string) (k, n int, ok bool) {

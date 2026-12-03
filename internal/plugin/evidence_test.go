@@ -145,14 +145,15 @@ func TestVerifyFindingEvidence(t *testing.T) {
 		t.Fatalf("证据待验证注记缺失: %q", res2.Note)
 	}
 
-	// 空证据（Phase 2 翻转）：unverified「未提供结构化证据」——不再叫 verified
+	// 空证据（Phase 2 翻转）：unverified 状态保留（供降级/统计）；占位标注已按
+	// 报告瘦身移除——⚠️ 只留给"有引用但核验不过"的真问题
 	f3 := domain.Finding{File: "src/foo.go", Line: 1, Severity: "low", Comment: "命名"}
 	res3 := VerifyFindingEvidence(f3, changed, touched, nil)
 	if res3.Verified || res3.Status != domain.EvidenceUnverified {
 		t.Fatalf("空证据应 unverified（Phase 2 不再不判）: %+v", res3)
 	}
-	if !contains(res3.Note, "未提供结构化证据") || !contains(res3.Note, evidenceWarnMark) {
-		t.Fatalf("空证据注记应含措辞与 ⚠️ 锚（幂等依赖）: %q", res3.Note)
+	if res3.Note != "" {
+		t.Fatalf("空证据应零标注（报告瘦身）: %q", res3.Note)
 	}
 
 	// 纯文字差距说明（无 file:line）同翻转：unverified
@@ -217,8 +218,8 @@ func TestVerifyFindingsEvidence(t *testing.T) {
 	if fs[5].Severity != "low" || fs[5].EvidenceStatus != domain.EvidenceUnverified {
 		t.Fatalf("空证据 low 保级但应回写 unverified: %+v", fs[5])
 	}
-	if !contains(fs[5].Evidence, "未提供结构化证据") {
-		t.Fatalf("空证据应挂措辞标注: %q", fs[5].Evidence)
+	if contains(fs[5].Evidence, "未提供结构化证据") || contains(fs[5].Evidence, evidenceWarnMark) {
+		t.Fatalf("空证据不应再挂占位标注（报告瘦身）: %q", fs[5].Evidence)
 	}
 
 	// 幂等：二次调用注记不叠加、严重度不再变

@@ -89,10 +89,11 @@ func TestAssessEvidenceStatusFourStates(t *testing.T) {
 	if st := aligned("src/gone.go:3 diff 里有但副本缺失", evidenceContent{}); st != domain.EvidenceInvalid {
 		t.Fatalf("集内文件副本缺失应 invalid, got %q", st)
 	}
-	// 5. 纯文字 → unverified（Phase 2 翻转：不再叫 verified）
+	// 5. 纯文字 → unverified 但零标注（报告瘦身 2026-12-03：无引用不算缺陷不产
+	// 噪声占位行；⚠️ 标注只留给"有引用但核验不过"的真问题；状态供降级/统计）
 	st5, _, note5 := assessEvidenceStatus("只是叙述没有引用", changed, nil, r, evidenceContent{}, nil)
-	if st5 != domain.EvidenceUnverified || !strings.Contains(note5, "未提供结构化证据") {
-		t.Fatalf("纯文字应 unverified+措辞, got %q note=%q", st5, note5)
+	if st5 != domain.EvidenceUnverified || note5 != "" {
+		t.Fatalf("纯文字应 unverified 且零标注, got %q note=%q", st5, note5)
 	}
 	// 6. 无版本保证（sha==""）→ 内容对账通过也上限 structural
 	noVer := &fakeReader{files: r.files}

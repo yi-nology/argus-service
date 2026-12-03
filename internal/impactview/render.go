@@ -82,7 +82,9 @@ func RenderReportSection(s *Snapshot) string {
 		}
 		b.WriteString("\n")
 	}
-	if mermaid != "" {
+	if mermaid != "" && len(s.Nodes) >= 2 {
+		// 单节点图（只有改动文件自身、无受影响面）= 噪声：报告瘦身（2026-12-03）
+		// 起落回清单形态；图例只在真有图时渲染。
 		b.WriteString("> 图例：左→右 = 影响方向（左=本次改动，右=受影响）；红=改动文件，黄=改动符号（有调用方者），蓝=受影响包，绿=测试。\n\n")
 		b.WriteString("```mermaid\n" + mermaid + "```\n")
 		// v5.6.3 caller 预算图注：被剪边必须让读者知道是视图剪裁而非完整面

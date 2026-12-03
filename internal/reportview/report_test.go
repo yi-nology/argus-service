@@ -293,3 +293,36 @@ func TestReportTitleByKind(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderAllPassComplianceFolds 报告瘦身（2026-12-03）：全部实现的验收清单
+// 折叠进 details——结论行保留、逐条清单点开才见；未全过仍逐条展开。
+func TestRenderAllPassComplianceFolds(t *testing.T) {
+	rep := Report{
+		TaskID: "t-fold", HeadSHA: "sha1", Version: "v9.9.0",
+		ShowCompliance: true,
+		ACs: []ACCheckView{
+			{ID: "AC-1", Text: "支持登录", Status: plugin.ACImplemented, Evid: "src/login.go:42"},
+			{ID: "AC-2", Text: "支持登出", Status: plugin.ACImplemented, Evid: "src/logout.go:10"},
+		},
+		VerdictText: "✅ 需求满足", Rule: "R5.1",
+	}
+	out := Render(rep)
+	if !strings.Contains(out, "### 验收清单完成度: 2/2 ✅") {
+		t.Fatalf("缺全过标题:\n%s", out)
+	}
+	if !strings.Contains(out, "<details>\n<summary>验收清单 2 条全部实现（点击展开）</summary>") {
+		t.Fatalf("全过清单应折叠:\n%s", out)
+	}
+	if !strings.Contains(out, "✅ **AC-1** 支持登录") {
+		t.Fatalf("折叠内应保留逐条清单:\n%s", out)
+	}
+	// 对照组：未全过不折叠
+	rep.ACs[1].Status = plugin.ACMissing
+	out2 := Render(rep)
+	if strings.Contains(out2, "（点击展开）") {
+		t.Fatalf("未全过清单不应折叠:\n%s", out2)
+	}
+	if !strings.Contains(out2, "❌ **AC-2** 支持登出 — missing") {
+		t.Fatalf("未全过应逐条展开:\n%s", out2)
+	}
+}
