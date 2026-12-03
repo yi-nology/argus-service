@@ -22,7 +22,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
       - name: argus
-        image: argus:sha-debd503
+        image: argus:sha-3773d3d
         imagePullPolicy: IfNotPresent
         command: ["/app/argus"]
         envFrom:
