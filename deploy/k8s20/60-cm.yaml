@@ -1,0 +1,33 @@
+apiVersion: v1
+data:
+  ARGUS_ADDR: :8899
+  ARGUS_BOT_USERNAME: zhangyi
+  ARGUS_CODEGRAPH: '1'
+  ARGUS_CODESEARCH: '1'
+  ARGUS_COMMENT_ROUTER: '1'
+  ARGUS_COMPLETENESS_POLICY: annotate
+  ARGUS_COMPLETENESS_RETRY: '1'
+  ARGUS_GITEA_SKIP_TLS: '1'
+  ARGUS_GITEA_URL: https://git.enjoye.top
+  ARGUS_IMPACTVIEW: '1'
+  ARGUS_IMPACT_COUPLING: '30'
+  ARGUS_MAX_CONCURRENT_TASKS: '2'
+  ARGUS_MEMORY_KERNEL: '1'
+  ARGUS_MODEL_CONTEXT_TOKENS: '262144'
+  ARGUS_OCR_HISTORY_DIR: /data/ocr-history
+  ARGUS_POLL_INTERVAL: 20s
+  ARGUS_POLL_REPOS: gitea:zhangyi/argus-pilot
+  ARGUS_REFLECTION_ROUNDS: '2'
+  ARGUS_REGRET_LEARNING: '1'
+  ARGUS_REGRET_MIN_SAMPLES: '2'
+  ARGUS_REPO_ALLOWLIST: gitea:zhangyi/argus-pilot
+  ARGUS_SKIP_DRAFT: 'true'
+  ARGUS_TASK_RETENTION_DAYS: '30'
+  ARGUS_TASK_TOKEN_BUDGET: '0'
+  ARGUS_WORK_ROOT: /data/work
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: argus
+  name: argus-config
+  namespace: argus-rpi5

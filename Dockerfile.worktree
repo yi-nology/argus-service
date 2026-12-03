@@ -1,0 +1,4 @@
+# 迭代构建：以公开 v9.9.0 镜像为底座，仅替换后端二进制（保留内置 OCR/plugins/entrypoint）。
+# 用途：worktree 修复的可部署镜像（OCR 等内置资产零丢失）。
+FROM ghcr.io/yi-nology/argus:v9.9.0
+COPY bin/argus /app/argus
