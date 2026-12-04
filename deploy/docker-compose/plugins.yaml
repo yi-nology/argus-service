@@ -30,7 +30,7 @@ agents:
     skills: [code-review]
     needs: [diff, repo-file-read]
     cost: standard
-    timeout: 120s
+    timeout: 600s
 
   - name: security
     kind: builtin
@@ -38,7 +38,7 @@ agents:
     needs: [diff, repo-file-read]
     lockRepoConfig: true                # 审查对象不得关闭对自己的安全审查
     cost: heavy
-    timeout: 120s
+    timeout: 600s
 
   # ---- cli：OCR（alibaba/open-code-review v1.14.8，镜像默认内置 /opt/argus/bin/ocr）----
   # adapter_cli 自动补全浅克隆 merge-base、注入 --from/--to/--background/--max-tokens-budget，
