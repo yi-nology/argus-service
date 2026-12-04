@@ -2,12 +2,29 @@ package argusctx
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"strconv"
 
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
 )
+
+// noteID64 把平台不透明的字符串评论 ID 归一为稳定的正整数锚点。
+// GitCode 的 note ID 是 32 位十六进制串（v9.10.2 实测），argus 全链以 int64
+// comment_id 为幂等锚点（poster_effect 要求 >0、副作用标记 json 同形）——
+// 整型契约无法承载时以 SHA-256 前缀合成：同串恒同值、恒为正、跨重启稳定。
+// 已知取舍：按合成 ID 回填 UpdateNote 会得到不存在的十进制 ID（平台侧 404），
+// 更新按既有降级链回落「重建评论」——重复总结评论风险可接受，好过整任务失败。
+func noteID64(noteID string) int64 {
+	sum := sha256.Sum256([]byte(noteID))
+	v := int64(binary.BigEndian.Uint64(sum[:8]) & 0x7fffffffffffffff)
+	if v == 0 {
+		v = 1
+	}
+	return v
+}
 
 // listIssueComments 实现 SDKCtx.ListIssueComments（评论读取）。
 func listIssueComments(s *SDKCtx, ctx context.Context, platform, owner, repo, number string) ([]*model.IssueComment, error) {
@@ -31,11 +48,12 @@ func createIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 		if dm, ok := p.(provider.DiffManager); ok {
 			noteID, err := dm.CreateNote(ctx, owner, repo, number, body)
 			if err == nil {
-				// 解析失败留痕（深挖修复）：Comment.ID=0 会破坏按评论 ID 幂等更新的锚点
+				// 非数字 note ID（GitCode 32 位十六进制）→ 合成稳定锚点；纯数字平台原样。
 				id, perr := strconv.ParseInt(noteID, 10, 64)
 				if perr != nil {
-					s.log.Warn("argus.sdkctx.note_id_unparsable", "platform", platform,
-						"note_id", noteID, "error", perr.Error())
+					id = noteID64(noteID)
+					s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
+						"note_id", noteID, "synthetic_id", id)
 				}
 				return &model.IssueComment{ID: id, Body: body}, nil
 			}
