@@ -51,11 +51,15 @@ func TestCreateIssueCommentRoutesAndMasksPII(t *testing.T) {
 		t.Fatal("主路成功不应回退 IssueManager")
 	}
 
-	// note ID 不可解析：留 ID=0（调用方按 0 视为定位失效），但仍返回评论。
-	f2 := &capsFake{noteID: "not-a-number"}
+	// note ID 不可解析（GitCode 32 位 hex）：合成稳定正 int64 锚点，仍返回评论。
+	const hexNoteID = "c2257dbbc4f7a0e9c2257dbbc4f7a0e9"
+	f2 := &capsFake{noteID: hexNoteID}
 	got, err = capsStub(f2).CreateIssueComment(context.Background(), "gitlab", "o", "r", "1", "body")
-	if err != nil || got.ID != 0 {
-		t.Fatalf("不可解析 note id 应 ID=0: %+v %v", got, err)
+	if err != nil || got.ID <= 0 {
+		t.Fatalf("不可解析 note id 应合成正锚点: %+v %v", got, err)
+	}
+	if want := noteID64(hexNoteID); got.ID != want {
+		t.Fatalf("合成锚点不稳定: got %d want %d", got.ID, want)
 	}
 
 	// CreateNote 失败 → IssueManager 回退。
@@ -103,14 +107,17 @@ func TestUpdateIssueCommentRouting(t *testing.T) {
 		t.Fatalf("删除的旧 note ID = %q, want 5", f3.lastDeletedNoteID)
 	}
 
-	// 4) 换新时新 note ID 不可解析 → ID=0（缓存定位失效但评论已建）。
+	// 4) 换新时新 note ID 不可解析 → 同样合成稳定正锚点（不得留 0 触发 poster 缺 id）。
 	f4 := &capsFake{
 		updateNoteErr: errors.New("no notes"), updateCommentErr: errors.New("no edit"),
 		noteID: "abc",
 	}
 	got, err = capsStub(f4).UpdateIssueComment(ctx, "gitlab", "o", "r", "1", 5, "b")
-	if err != nil || got.ID != 0 {
-		t.Fatalf("不可解析新 note id 应 ID=0: %+v %v", got, err)
+	if err != nil || got.ID <= 0 {
+		t.Fatalf("不可解析新 note id 应合成正锚点: %+v %v", got, err)
+	}
+	if want := noteID64("abc"); got.ID != want {
+		t.Fatalf("换新合成锚点不稳定: got %d want %d", got.ID, want)
 	}
 
 	// 5) 换新 CreateNote 也失败 → 返回原 IssueManager 错误。

@@ -106,9 +106,11 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 		}
 		newID, perr := strconv.ParseInt(nid, 10, 64)
 		if perr != nil {
-			// 新评论已建但 ID 不可解析：删旧保新（缓存定位失效属可容忍降级）
-			s.log.Warn("argus.sdkctx.note_id_unparsable", "platform", platform, "note_id", nid, "error", perr.Error())
-			newID = 0
+			// 新评论已建但 ID 为平台不透明串（GitCode 32 位 hex）：合成稳定锚点，
+			// 与 CreateNote 路径同语义——留 0 会被 poster 判「副作用结果缺 comment_id」整任务 failed。
+			newID = noteID64(nid)
+			s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
+				"note_id", nid, "synthetic_id", newID, "error", perr.Error())
 		}
 		if derr := dm.DeleteNote(ctx, owner, repo, number, strconv.FormatInt(commentID, 10)); derr != nil {
 			s.log.Warn("argus.sdkctx.update_swap_delete_failed", "platform", platform,
