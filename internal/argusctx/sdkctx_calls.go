@@ -1,10 +1,12 @@
 package argusctx
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -171,6 +173,48 @@ func (s *SDKCtx) gitcodeCommentID(ctx context.Context, owner, repo, number, disc
 		}
 	}
 	return 0
+}
+
+// gitcodeNoteRequest 直接调用 GitCode PR 注释端点 /pulls/comments/{id}。
+// PR note 的更新/删除只能走该路径：SDK 的 issues 路径对 PR note 返回
+// 「Note type is not correct」。返回 HTTP 状态码；网络/构造失败返回 0。
+func (s *SDKCtx) gitcodeNoteRequest(ctx context.Context, method, owner, repo, commentID, body string) int {
+	if s.platformBase == nil || s.rawTokenFor == nil {
+		return 0
+	}
+	base, skipTLS := s.platformBase("gitcode")
+	if base == "" {
+		base = "https://api.gitcode.com/api/v5"
+	}
+	tok := s.rawTokenFor("gitcode")
+	if tok == "" {
+		return 0
+	}
+	hc := &http.Client{Timeout: 15 * time.Second}
+	if skipTLS {
+		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // 平台显式要求
+	}
+	var rdr io.Reader
+	if body != "" {
+		payload, _ := json.Marshal(map[string]string{"body": body})
+		rdr = bytes.NewReader(payload)
+	}
+	u := fmt.Sprintf("%s/repos/%s/%s/pulls/comments/%s", strings.TrimRight(base, "/"), owner, repo, commentID)
+	req, err := http.NewRequestWithContext(ctx, method, u, rdr)
+	if err != nil {
+		return 0
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode
 }
 
 // CreateCR 创建 PR/MR（v7.0 Verified Fix Loop 阶段 2：修复分支开 PR）。

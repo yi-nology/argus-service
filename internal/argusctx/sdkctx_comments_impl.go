@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"net/http"
 	"strconv"
 
 	"github.com/yi-nology/go-git-platform/model"
@@ -87,6 +88,14 @@ func addIssueCommentReaction(s *SDKCtx, ctx context.Context, platform, owner, re
 // updateIssueComment 实现 SDKCtx.UpdateIssueComment（评论更新路由）。
 func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, number string, commentID int64, body string) (*model.IssueComment, error) {
 	body = maskOutboundPII(body) // v6.16.0 出站值面 PII 脱敏（choke point 单点）
+	// GitCode PR note 只能走 /pulls/comments/{id}（issues 路径报 Note type 不符）。
+	if platform == "gitcode" && commentID > 0 {
+		if code := s.gitcodeNoteRequest(ctx, http.MethodPatch, owner, repo, strconv.FormatInt(commentID, 10), body); code >= 200 && code < 300 {
+			return &model.IssueComment{ID: commentID, Body: body}, nil
+		} else if code != 0 {
+			s.log.Warn("argus.sdkctx.gitcode_note_update_failed", "comment_id", commentID, "status", code)
+		}
+	}
 	if c, err := callIface(s, ctx, platform, "NoteManager",
 		func(ctx context.Context, nm provider.NoteManager) (*model.IssueComment, error) {
 			return nm.UpdateNote(ctx, owner, repo, number, strconv.FormatInt(commentID, 10), body)
@@ -123,7 +132,16 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 			s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
 				"note_id", nid, "resolved_id", newID, "error", perr.Error())
 		}
-		if derr := dm.DeleteNote(ctx, owner, repo, number, strconv.FormatInt(commentID, 10)); derr != nil {
+		if derr := func() error {
+			if platform == "gitcode" {
+				code := s.gitcodeNoteRequest(ctx, http.MethodDelete, owner, repo, strconv.FormatInt(commentID, 10), "")
+				if code >= 200 && code < 300 {
+					return nil
+				}
+				return fmt.Errorf("gitcode delete note http %d", code)
+			}
+			return dm.DeleteNote(ctx, owner, repo, number, strconv.FormatInt(commentID, 10))
+		}(); derr != nil {
 			s.log.Warn("argus.sdkctx.update_swap_delete_failed", "platform", platform,
 				"comment_id", commentID, "error", derr.Error())
 		}
@@ -137,6 +155,14 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 
 // deleteIssueComment 实现 SDKCtx.DeleteIssueComment（评论删除面）。
 func deleteIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, number string, commentID int64) error {
+	// GitCode PR note 只能走 /pulls/comments/{id}（issues 路径报 Note type 不符）。
+	if platform == "gitcode" && commentID > 0 {
+		if code := s.gitcodeNoteRequest(ctx, http.MethodDelete, owner, repo, strconv.FormatInt(commentID, 10), ""); code >= 200 && code < 300 {
+			return nil
+		} else if code != 0 {
+			s.log.Warn("argus.sdkctx.gitcode_note_delete_failed", "comment_id", commentID, "status", code)
+		}
+	}
 	// 主路：IssueManager.DeleteIssueComment（gp#33 → v0.114.0 收编；GitLab/腾讯
 	// 工蜂 route through issue，七平台全覆盖）；DiffManager.DeleteNote 兜底保留
 	// （旧版本地板兼容，argus go.mod 已 v0.114 主路恒命中）。

@@ -176,11 +176,16 @@ func TestGitcodeCommentIDResolvesDiscussionID(t *testing.T) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if r.URL.Path != "/repos/o/r/pulls/1/comments" {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/pulls/1/comments":
+			_, _ = w.Write([]byte(`[{"id":206934576,"discussion_id":"` + hexID + `"}]`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/o/r/pulls/comments/111":
+			_, _ = w.Write([]byte(`{"id":111}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/repos/o/r/pulls/comments/112":
+			w.WriteHeader(http.StatusNoContent)
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		_, _ = w.Write([]byte(`[{"id":206934576,"discussion_id":"` + hexID + `"}]`))
 	}))
 	defer srv.Close()
 
@@ -193,6 +198,14 @@ func TestGitcodeCommentIDResolvesDiscussionID(t *testing.T) {
 	}
 	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", "not-there"); got != 0 {
 		t.Fatalf("未命中应返回 0, got %d", got)
+	}
+
+	// 更新/删除必须走 /pulls/comments/{id}（issues 路径对 PR note 报 Note type 不符）。
+	if got, err := s.UpdateIssueComment(context.Background(), "gitcode", "o", "r", "1", 111, "new body"); err != nil || got.ID != 111 {
+		t.Fatalf("GitCode 更新应走 pulls 注释端点: %+v %v", got, err)
+	}
+	if err := s.DeleteIssueComment(context.Background(), "gitcode", "o", "r", "1", 112); err != nil {
+		t.Fatalf("GitCode 删除应走 pulls 注释端点: %v", err)
 	}
 
 	// 创建路径：GitCode hex → 数字 ID（而非合成锚点）。
