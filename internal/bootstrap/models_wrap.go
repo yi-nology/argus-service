@@ -72,7 +72,9 @@ func (m *Models) wrapFit(cfg *config.Config, log logx.Logger) {
 	// 单请求上下文（工具预算合计 ~6 万 runes）永远到不了，microcompact 的「旧工具
 	// 结果置占位」永不触发 → 工具结果随 ReAct 轮数线性膨胀（215 实测 role=tool
 	// 累计 5000 万 runes = 上下文面 70%）。命中告警提示校正为模型真实窗口。
-	const windowSanityTokens = 256_000
+	// 阈值=256Ki（262144）：256k 档模型的真实窗口常写作 262144（部署手册推荐值
+	// 同此），旧阈值 256_000 差 2144 恰好越线，照手册配置必误报（#141）。
+	const windowSanityTokens = 262_144
 	if cfg.LLM.ContextToken > windowSanityTokens {
 		log.Warn("argus.boot.window_suspect", "context_tokens", cfg.LLM.ContextToken,
 			"hint", "窗口疑似虚高：FitModel 工具历史清理线将远超实际请求量级，"+
