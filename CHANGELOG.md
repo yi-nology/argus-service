@@ -3,6 +3,119 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v9.10.0] — 2026-12-04
+
+### fix(deep-eval): 五缺陷收口——API draft 建任务闸+runner 权威守卫/错误载荷直通/报错分流/window 阈值/遥测正名
+
+- #138 draft 双层守卫：createTask 建前置闸（GetCR best-effort，draft 即 400 明因）
+- + buildPRContext 权威哨兵 ErrDraftSkipped 覆盖全任务源，落终态零平台写不回帖
+- #139 错误诚实：merge/fix-push 缺参 bind() 透出；五方法签名 (any,int) + apiErr
+- 载荷直通 errDetail（decide 403 回裁定权语义）；CreateTask handler errcode 罐头
+- switch 改 errDetail 优先透传；task_failed 摘恒 ok 的 cause 字段；
+- 无 verdict 终态记 task.finished 不再冒名 verdict.posted
+- #140 findings/crs/branches 参数前置分流：裸查询=缺参、未接入=真 env 命名
+- ARGUS_<平台>_*（原 ARGUS_PLATFORM_* 前缀不存在，指错排障方向）
+- #141 windowSanityTokens 256_000→262_144：256Ki 真窗口（手册推荐 262144）不再误报
+- 测试：runner_draft_guard 3 例（分类/守卫三态/失败路径零平台写）+
+- service_draft_findings_err 3 例；全仓 go test 绿
+
+### chore(deploy): 20 环境 k8s 套件入库（2 副本+PG+迁移 Job，镜像 sha-f20a8ff）
+
+- argus-rpi5 ns：后端 ×2（Recreate/pin rpi5-021+toleration）、PG ×1
+- （local-path 5Gi）、迁移 Job 先行（=job/verify）、
+- 前端 NodePort 30897（避让 30898 fuxi DNAT/30899 43 后端）
+- Dockerfile.worktree：公开 v9.9.0 镜像换芯构建（保留内置 OCR）
+
+### fix(review): stale 结果误记已回帖 + 过期原因落库（详情页可解释性）
+
+- 20 环境 t-527b0822 实测：poster.Post 返回 Stale=true（§10.2 结果过期不回帖）
+- 后仍无条件记 ReplyStatePosted，详情页出现「已过期 + 已回帖」自相矛盾。
+- storage: 新增 ReplyStateStale 常量（词表从隐式零值改为显式状态）
+- runner: stale 时如实记 reply_state=stale；终态写入过期解释到 fail_reason
+- （此前 stale 路径从不写原因，控制台无从解释）
+
+### fix(deep-test): 20环境深测问题清偿——未知字段告警/restore双名/bootstrap admin放宽/SQLite NORMAL/缺参透出
+
+- P1 warnUnknownBodyKeys：POST /tasks 未知 JSON 键 WARN 留痕（dry_run 被旧服务端
+- 静默吞掉落成真实回帖的可追责面；只告警不拒绝，不阻断前向兼容）
+- P4 restore 指纹双名：IDL fp|fingerprint 二选一（hz 重生成），normalizeFpAlias
+- 双名都收，openapi 重生成
+- P2 SeedBootstrapAdmin 按用户名幂等：存量实例可补建 admin（同名已存在不覆盖）
+- 瓶颈 sqlite：WAL 补 synchronous(NORMAL)，消 leader_leases 200ms~1.1s fsync 尖刺
+- fix-approvals 缺参走 bind() 单源透出具体字段名
+- 台账同步 + respond_internal_test 3 用例；go vet / go test ./... 全绿
+
+### feat(report): 报告瘦身 2.0——结论先行与四层去冗余（信息不丢）
+
+- 43 生产 14KB 大报告（kylin-insights-agent#218）解剖出的六类膨胀，报告渲染、
+- 合并、提示词三层同时收口：
+- 报告渲染（reportview）：
+- 结论先行：「### 结论 + 验收/意见计数摘要行」上移至报告第一屏
+- AC 分层：部分通过时仅展开问题项（❌/⚠️/❓），已实现条折叠 details
+- scope creep 折叠进 details（summary 带条数）
+- LOW 意见折叠：存在中高危或多条低危时折叠进「💡 低危建议」details；
+- 仅 1 条低危且无中高危仍直接展开
+- SuggestedFix 去重：正文已实质包含建议代码时跳过独立修复块；
+- 超过 6 行的长修复折叠进 details
+- 降级说明与完备性检查合一折叠并去重（同名插件失败不再说两遍）
+- 合并（dispatch/merger）：
+- 同位置高相似长评语去重：2-gram 重叠系数 >= 0.45（各 >= 60 rune）时
+- 仅合并署名与高严重度、补齐 SuggestedFix，不再双份全文拼贴；
+- 互补补充封顶 240 rune
+- 提示词（adapter_builtin）：
+- 纪律 2：comment 精炼 2~3 句（≤180 字），禁止在正文复读 suggested_fix 代码
+- 上轮意见段：注明「上轮已提出」后直接陈述核心问题，禁止长段客套
+- 门禁：reportview/dispatch/builtin/poster/runner -race 全绿（cover 88.6/87.9/99.4/90.2/48.6）
+- + golden eval 68/68 + docs-check + archcheck 0 blocking + staticcheck 全绿；
+- 新增 TestRenderSlim20Layout 与 TestMergeDeduplicatesRedundantLongComments 回归钉
+
+### chore(deploy): 43 清单镜像对齐滚动头 sha-05c1c54 在役实态（降级说明降噪补丁）
+
+
+### fix(report): 插件降级说明降噪 + 400 行阈值拆分
+
+- 43 A/B 实弹（t-cac49f80）抓到：OCR 整体失败时 procx 错误串内嵌整段 stderr
+- （JSON 进度尾随数 KB）被原样带进报告「插件降级说明」。改用 RunResult 结构化
+- ExitCode/Stderr 拼紧凑错误——退出码 + stderr 最后一条有意义行（优先 Error:
+- 前缀行，200 rune 封顶），原始 JSON 尾随不再进报告面。
+- 顺手按 archcheck 400 行阈值拆分两个超限文件（零行为变化）：
+- reportview: renderCompliance/complianceProgress → report_compliance.go
+- runner: 追溯链段预渲染 → runner_impl_trace.go（traceSection 函数化）
+- 新增 TestInvoke_CompactFailureError 回归钉（JSON 尾随不得进错误串）；
+- adapter_cli/plugin/reportview/runner 全绿 + archcheck 0 blocking。
+
+### chore(deploy): 43 清单镜像对齐滚动头 sha-3773d3d 在役实态（报告瘦身补丁）
+
+
+### feat(report): 默认报告瘦身——五处去冗余（信息不丢）
+
+- 43 实弹报告反馈太冗余，五处收口（语义全部保留，只去展示噪声）：
+- 证据占位标注：无 file:line 引用的意见不再产「📎 证据：⚠️ 证据待验证（未提供
+- 结构化证据…）」空转行——状态仍回写 unverified 供高危降级/统计，⚠️ 标注只留
+- 给"有引用但核验不过"的真问题（evidence_content.go）
+- 信心标注措辞：「⚠️ 模型低信心 65%，请审阅者自行验证」→「⚠️ 信心 65%，请自行验证」
+- 单节点影响面图：只有改动文件自身（无受影响面）不再渲染 1 节点 mermaid+图例，
+- 落回清单形态（impactview/render.go，节点 >=2 才出图）
+- 交互图入口折叠：报告顶层的「> 🔎 交互式影响面图（自包含单页：…）」独立引用行
+- 移入影响面 details 内部并去长尾括注（runner_impl_execute.go）
+- 追溯链去重：全 implemented 且无断链=与验收清单零增量整段省略；混合态只保留
+- 非 implemented 行（implemented 行与清单逐字重复）；全过的验收清单折叠进 details
+- （summary 保留标题，未全过保持逐条展开）
+- 门禁：reportview/impactview/dispatch/plugin/workflow-requirement/runner/poster
+- 全绿 + golden eval 70 子测试全过 + docs-check/arch 通过；新增全过折叠与单节点
+- 图两处回归测试
+
+### chore(deploy): 43 清单镜像对齐滚动头 sha-debd503 在役实态（v9.9.0 基座+OCR v1.14.8+partial 挽救补丁）
+
+
+### fix(ocr): 兼容 v1.14.8 partial 双段 JSON 挽救有效 findings，默认 --effort low 降本提速
+
+- parse.go: 实弹发现 OCR v1.14.8 部分分组超时时向 stdout 连续输出 partial+failed 双段 JSON，
+- 新增流式 decodePreferredObject 优先提取含有效 comments 的非 failed 对象，无有效意见时保留 failed 语义
+- cli.go: 非零退出（非超时/取消）且 stdout 未截断时尝试挽救已产出的有效 findings 与 token 记账并写 Notes，
+- 避免白丢已审出意见（adapter_cli 覆盖率 99.6%）
+- plugins.example.yaml / compose plugins.yaml 默认加 --effort low（单轮深度工具审查，避免默认 medium 2 轮耗时翻倍与限流超时）
+
 ## [v9.9.0] — 2026-12-03
 
 ### feat(ocr): 默认内置最新 open-code-review v1.14.8 并重构 adapter_cli 完整对接
