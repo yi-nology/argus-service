@@ -24,6 +24,7 @@ import (
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/execx"
 	"github.com/yi-nology/argus/internal/plugin"
+	"github.com/yi-nology/argus/internal/workcopyx"
 )
 
 const (
@@ -89,7 +90,9 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	if isOCRReviewCmd(argv) {
 		base := reviewBaseBranch(task.PR)
 		if base != "" && !hasDiffModeFlag(argv) {
-			if merr := p.wc.EnsureMergeBase(ctx, dir, key, base, unshallowTimeout); merr != nil {
+			// workcopyx：上游 Pool.EnsureMergeBase 不读 InsecureTLSOf（自签/过期
+			// 证书平台 deepen 必死），走 TLS 感知补全（#OCR 适配）。
+			if merr := ensureMergeBaseTLS(ctx, p.wc, dir, key, base, unshallowTimeout); merr != nil {
 				p.log.Warn("cli.workcopy_unshallow_failed",
 					"plugin", p.manifest.Name, "error", logredact.Redact(merr.Error()))
 			}
@@ -104,6 +107,11 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	}
 
 	env := resolveCLIEnv(p.Env, argv)
+	// 平台免 TLS（自签/过期证书）时子进程 git 同步豁免：OCR 内部 merge-base/
+	// fetch 与父进程同判据，否则父级补全好了、子级照样撞证书墙（#OCR 适配）。
+	if poolInsecureTLS(p.wc, task.PR.Platform) {
+		env = append(env, "GIT_SSL_NOVERIFY=1")
+	}
 
 	rr, err := execx.ProcessRunDetailed(ctx, execx.ProcessRequest{
 		Argv:      argv,
@@ -231,12 +239,25 @@ func resolveCLIEnv(allow []string, argv []string) []string {
 			continue
 		}
 		if ocrReview && !hasProviderFlag {
-			if fbKey, ok := openaiFallbacks[name]; ok && strings.TrimSpace(os.Getenv(name)) == "" {
-				if v := strings.TrimSpace(os.Getenv(fbKey)); v != "" {
-					addEntry(name + "=" + v)
-					bridgedAny = true
-					continue
+			if fbKey, ok := openaiFallbacks[name]; ok {
+				// 桥接目标（OCR_LLM_URL/TOKEN/MODEL）：宿主未设时从 OPENAI_* 桥；
+				// 桥不出也不注入裸名（空值条目只会误导 OCR 的配置判定）。
+				if strings.TrimSpace(os.Getenv(name)) == "" {
+					if v := strings.TrimSpace(os.Getenv(fbKey)); v != "" {
+						addEntry(name + "=" + v)
+						bridgedAny = true
+					}
 				}
+				continue
+			}
+			// 协议桥接（#OCR 适配修复）：白名单声明 OCR_LLM_PROTOCOL 但宿主未设时
+			// 直接注入 openai——此前裸名 pass-through 先把 seen 占掉，尾部补协议
+			// 永不触发，OCR v1.14+ 缺省 Anthropic 协议打 OpenAI 兼容网关必
+			// "check your LLM configuration"。
+			if name == "OCR_LLM_PROTOCOL" && strings.TrimSpace(os.Getenv("OCR_LLM_PROTOCOL")) == "" &&
+				strings.TrimSpace(os.Getenv("OCR_USE_ANTHROPIC")) == "" {
+				addEntry("OCR_LLM_PROTOCOL=openai")
+				continue
 			}
 		}
 		addEntry(name)
@@ -285,6 +306,24 @@ func isNilPool(wc WorkcopyPool) bool {
 	}
 	v := reflect.ValueOf(wc)
 	return v.Kind() == reflect.Ptr && v.IsNil()
+}
+
+// ensureMergeBaseTLS TLS 感知的 merge-base 补全（#OCR 适配）：真池走 workcopyx
+// （凭证注入 + InsecureTLSOf 透传），测试替身（非 *workcopy.Pool）回缝接口原路。
+func ensureMergeBaseTLS(ctx context.Context, wc WorkcopyPool, dir string,
+	key workcopy.WorktreeKey, baseBranch string, timeout time.Duration) error {
+	if pool, ok := wc.(*workcopy.Pool); ok {
+		return workcopyx.EnsureMergeBase(ctx, pool, dir, key, baseBranch, timeout)
+	}
+	return wc.EnsureMergeBase(ctx, dir, key, baseBranch, timeout)
+}
+
+// poolInsecureTLS 平台是否免 TLS 校验（池的 InsecureTLSOf；缝接口/无池 = false）。
+func poolInsecureTLS(wc WorkcopyPool, platform string) bool {
+	if pool, ok := wc.(*workcopy.Pool); ok {
+		return pool.InsecureTLSOf != nil && pool.InsecureTLSOf(platform)
+	}
+	return false
 }
 
 func tailString(s string, maxRunes int) string {

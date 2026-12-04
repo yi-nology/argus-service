@@ -24,7 +24,7 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 	changedFiles := diffPaths(task.Diff)
 	skills := skillsForKind(task.Kind)
 
-	sel, outcomes, pruned, retryNotes := w.dispatchR4(ctx, task, budget, rc, changedFiles, skills)
+	sel, outcomes, pruned, retryNotes, mutexNotes := w.dispatchR4(ctx, task, budget, rc, changedFiles, skills)
 
 	merged, reflectInfo, err := w.mergeAndReflect(ctx, task, outcomes, pruned, summary, changedFiles)
 	if err != nil {
@@ -67,6 +67,12 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 		Completeness:   completeness,
 		Analyst:        analyst,
 		ReportTemplate: reportTemplate,
+		MutexNotes:     mutexNotes,
+	}
+	// A/B 对比（mutexMode=ab 且互斥组内 ≥2 实跑）：合并后按 By 归因计数——
+	// 独有/共识给选型结论，不参与裁决。
+	if w.Dispatcher != nil && w.Dispatcher.MutexMode() == plugin.MutexModeAB && merged != nil {
+		out.ABCompare = dispatch.BuildABCompare(merged.Findings, sel)
 	}
 	if budget != nil {
 		out.Tokens = budget.Used()

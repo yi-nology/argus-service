@@ -27,7 +27,18 @@ type PluginsFile struct {
 	//（高危变更双专家交叉，Merger 按"仅一方报告"标注分歧）。
 	// mode=consensus（v3.4）时成员不进 fan-out，改走黑板共识（互看轮转、收敛即止）。
 	Squads []SquadDecl `yaml:"squads"`
+	// MutexMode 技能互斥组的运行模式（#OCR 适配）：
+	//   - exclusive（默认/空）：每组只跑一个优胜者（priority 降序），其余让位——
+	//     同技能多专家的重复劳动收口；
+	//   - ab：组内全跑，报告产出 A/B 对比（独有/共识计数）——评估哪家专家更值。
+	MutexMode string `yaml:"mutexMode"`
 }
+
+// 技能互斥组运行模式词表（PluginsFile.MutexMode）。
+const (
+	MutexModeExclusive = "exclusive"
+	MutexModeAB        = "ab"
+)
 
 // 编队执行模式（SquadDecl.Mode）。
 const (
@@ -85,6 +96,14 @@ type AgentDecl struct {
 	// 高危路径 opt-in：同一插件并发跑 N 次、复现 ≥2 的发现升严重度并标注 k/n。
 	// 成本 ×N（token 记账逐采样累计，/usage 可见）。
 	ReviewN int `yaml:"reviewN"`
+
+	// Mutex 技能互斥组名（#OCR 适配）：同名插件在一轮里互斥——默认只跑
+	// priority 最高者（lockRepoConfig 插件豁免压制），mutexMode=ab 时全跑对比。
+	// 同技能（如 code-review）既有内置专家又有外部 CLI 复核器时，声明同组即
+	// 可收口重复劳动或做 A/B 评估。空 = 不参与互斥（独立专家，行为不变）。
+	Mutex string `yaml:"mutex"`
+	// Priority 互斥组内选择优先级（大者优；同分按名字典序稳定裁决）。
+	Priority int `yaml:"priority"`
 
 	// kind=cli
 	Cmd  []string `yaml:"cmd"`

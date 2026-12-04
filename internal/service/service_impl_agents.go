@@ -44,6 +44,12 @@ func listAgents(s *Service, ctx context.Context, platform, owner, repo string) *
 			TriggerPaths:  m.Triggers.Paths,
 			TriggerLabels: m.Triggers.Labels,
 		}
+		// 技能互斥可观测（#OCR 适配）：组名/优先级透出，选型裁决可复算。
+		if m.Mutex != "" {
+			dto.Mutex = strPtr(m.Mutex)
+			p := int32(m.Priority)
+			dto.MutexPriority = &p
+		}
 		if v, ok := overrides[m.Name]; ok {
 			dto.Override = &v
 		}

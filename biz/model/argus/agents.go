@@ -119,6 +119,10 @@ type AgentManifestDTO struct {
 	Override *bool `thrift:"override,12,optional" form:"override" json:"override,omitempty" query:"override"`
 	// 装配期不可用原因（可用插件省略）
 	UnavailableReason *string `thrift:"unavailableReason,13,optional" form:"unavailableReason" json:"unavailableReason,omitempty" query:"unavailableReason"`
+	// 技能互斥组名（空/省略=独立专家）
+	Mutex *string `thrift:"mutex,14,optional" form:"mutex" json:"mutex,omitempty" query:"mutex"`
+	// 互斥组内选择优先级（大者优）
+	MutexPriority *int32 `thrift:"mutexPriority,15,optional" form:"mutexPriority" json:"mutexPriority,omitempty" query:"mutexPriority"`
 }
 
 func NewAgentManifestDTO() *AgentManifestDTO {
@@ -225,6 +229,24 @@ func (p *AgentManifestDTO) GetUnavailableReason() (v string) {
 	return *p.UnavailableReason
 }
 
+var AgentManifestDTO_Mutex_DEFAULT string
+
+func (p *AgentManifestDTO) GetMutex() (v string) {
+	if !p.IsSetMutex() {
+		return AgentManifestDTO_Mutex_DEFAULT
+	}
+	return *p.Mutex
+}
+
+var AgentManifestDTO_MutexPriority_DEFAULT int32
+
+func (p *AgentManifestDTO) GetMutexPriority() (v int32) {
+	if !p.IsSetMutexPriority() {
+		return AgentManifestDTO_MutexPriority_DEFAULT
+	}
+	return *p.MutexPriority
+}
+
 var fieldIDToName_AgentManifestDTO = map[int16]string{
 	1:  "name",
 	2:  "kind",
@@ -239,6 +261,8 @@ var fieldIDToName_AgentManifestDTO = map[int16]string{
 	11: "triggerLabels",
 	12: "override",
 	13: "unavailableReason",
+	14: "mutex",
+	15: "mutexPriority",
 }
 
 func (p *AgentManifestDTO) IsSetCost() bool {
@@ -275,6 +299,14 @@ func (p *AgentManifestDTO) IsSetOverride() bool {
 
 func (p *AgentManifestDTO) IsSetUnavailableReason() bool {
 	return p.UnavailableReason != nil
+}
+
+func (p *AgentManifestDTO) IsSetMutex() bool {
+	return p.Mutex != nil
+}
+
+func (p *AgentManifestDTO) IsSetMutexPriority() bool {
+	return p.MutexPriority != nil
 }
 
 func (p *AgentManifestDTO) Read(iprot thrift.TProtocol) (err error) {
@@ -403,6 +435,22 @@ func (p *AgentManifestDTO) Read(iprot thrift.TProtocol) (err error) {
 		case 13:
 			if fieldTypeId == thrift.STRING {
 				if err = p.ReadField13(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 14:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField14(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 15:
+			if fieldTypeId == thrift.I32 {
+				if err = p.ReadField15(iprot); err != nil {
 					goto ReadFieldError
 				}
 			} else if err = iprot.Skip(fieldTypeId); err != nil {
@@ -650,6 +698,28 @@ func (p *AgentManifestDTO) ReadField13(iprot thrift.TProtocol) error {
 	p.UnavailableReason = _field
 	return nil
 }
+func (p *AgentManifestDTO) ReadField14(iprot thrift.TProtocol) error {
+
+	var _field *string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = &v
+	}
+	p.Mutex = _field
+	return nil
+}
+func (p *AgentManifestDTO) ReadField15(iprot thrift.TProtocol) error {
+
+	var _field *int32
+	if v, err := iprot.ReadI32(); err != nil {
+		return err
+	} else {
+		_field = &v
+	}
+	p.MutexPriority = _field
+	return nil
+}
 
 func (p *AgentManifestDTO) Write(oprot thrift.TProtocol) (err error) {
 	var fieldId int16
@@ -707,6 +777,14 @@ func (p *AgentManifestDTO) Write(oprot thrift.TProtocol) (err error) {
 		}
 		if err = p.writeField13(oprot); err != nil {
 			fieldId = 13
+			goto WriteFieldError
+		}
+		if err = p.writeField14(oprot); err != nil {
+			fieldId = 14
+			goto WriteFieldError
+		}
+		if err = p.writeField15(oprot); err != nil {
+			fieldId = 15
 			goto WriteFieldError
 		}
 	}
@@ -996,6 +1074,44 @@ WriteFieldBeginError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 13 begin error: ", p), err)
 WriteFieldEndError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 13 end error: ", p), err)
+}
+
+func (p *AgentManifestDTO) writeField14(oprot thrift.TProtocol) (err error) {
+	if p.IsSetMutex() {
+		if err = oprot.WriteFieldBegin("mutex", thrift.STRING, 14); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteString(*p.Mutex); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 14 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 14 end error: ", p), err)
+}
+
+func (p *AgentManifestDTO) writeField15(oprot thrift.TProtocol) (err error) {
+	if p.IsSetMutexPriority() {
+		if err = oprot.WriteFieldBegin("mutexPriority", thrift.I32, 15); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteI32(*p.MutexPriority); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 15 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 15 end error: ", p), err)
 }
 
 func (p *AgentManifestDTO) String() string {

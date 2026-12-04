@@ -13,6 +13,11 @@
 #   version         插件定义版本（G14，可选）：manifest 透出到 GET /agents；
 #                   改插件行为/词表时应递增，消费方（.reviewagents.yaml 选型、
 #                   评测基线）可据此识别定义漂移。自由格式字符串（建议 semver）。
+#   mutex           技能互斥组名（可选）：同名插件一轮只跑 priority 最高者
+#                   （lockRepoConfig 豁免压制）——同技能多专家（内置 + 外部 CLI
+#                   复核器）的重复劳动收口；mutexMode=ab 时全跑出 A/B 对比。
+#   priority        互斥组内选择优先级（大者优；同分名字典序稳定裁决）
+#   mutexMode       顶层：exclusive（默认）| ab（组内全跑 + 独有/共识对比）
 #   reviewN         best-of-N 同质采样次数（v3.10.0；缺省 1 = 关闭，上限 5）。>1 时同一
 #                   插件并发跑 N 次：复现 ≥2 的发现升一级严重度并标注「采样复现 k/n」，
 #                   仅单次出现的 low 意见标注「单次采样」。高危路径 opt-in，成本 ×N
@@ -20,6 +25,10 @@
 #   enabled         缺省 true
 #   cmd/mode        kind=cli：白名单可执行文件（§8 供应链信任）；mode= full | delegate
 #   endpoint        kind=remote：仅此处可声明
+
+# 技能互斥组运行模式：exclusive = 每组只跑优胜者（收口重复技能）；
+# ab = 组内全跑，报告出「⚖️ A/B 对比」（独有/共识计数，选型依据）。
+mutexMode: ab
 
 agents:
   # ---- builtin：进程内 Eino ADK agent ----
@@ -39,7 +48,9 @@ agents:
     needs: [diff, repo-file-read]
     cost: standard
     timeout: 120s
-
+    mutex: code-review-ext              # 与 ocr 同技能互斥（#OCR 适配）：
+    priority: 0                         #   exclusive 时让位给 ocr（priority 20），
+                                        #   ab 时并跑出对比——评「内置 ReAct vs 阿里 OCR」
   - name: security
     kind: builtin
     skills: [code-review]
@@ -68,6 +79,8 @@ agents:
     cost: heavy
     timeout: 600s
     enabled: true
+    mutex: code-review-ext              # 与 correctness 同组互斥（#OCR 适配）
+    priority: 20                        # exclusive 时 OCR 为优胜者（外部专职复核器优先）
 
   # ---- remote：OCR 经 ocrshim MCP sidecar 通道（可选，默认关闭）----
   # 若希望将 OCR 独立拆为 sidecar 容器隔离运行凭证（`argus ocrshim`），停用上方 cli 条目并启用本条。

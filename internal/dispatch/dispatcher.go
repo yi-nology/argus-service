@@ -109,6 +109,9 @@ type Dispatcher struct {
 	// DB（双副本一致不引缓存；读失败由 provider 侧降级空表，fail-open 到装配值
 	// ——覆盖层是运维便利层不是正确性依赖）。nil = 无覆盖层（装配值即生效值）。
 	overridesProvider func(ctx context.Context) map[string]bool
+	// mutexMode 技能互斥组运行模式（mutex.go）：""/"exclusive" = 每组只跑优胜者；
+	// "ab" = 组内全跑出 A/B 对比。由 WithMutexMode 注入（plugins.yaml mutexMode）。
+	mutexMode string
 }
 
 // WithEnabledOverrides 注入覆盖层 provider（bootstrap/assemble_build 接线

@@ -97,6 +97,12 @@ type Report struct {
 	// 独立段而非 Degraded：完备性是覆盖事实（审得全不全），与插件降级说明分开展示。
 	Completeness []string
 
+	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位/ab 成团——与运行
+	// 注记同折叠展示（刻意收口不是覆盖缺口，不进完备性失败）。
+	MutexNotes []string
+	// ABCompare A/B 对比（mutexMode=ab）：单行摘要直接可见（选型结论一眼扫到）。
+	ABCompare *plugin.ABCompareReport
+
 	// 结论段
 	VerdictText string // 已映射好图标与文案（⛔/⚠️/💬/✅ …），渲染层不再判断
 	Rule        string // 命中的 R5 规则（R5.1..R5.5，可空）
@@ -212,6 +218,9 @@ func renderStandard(r Report) string {
 	}
 
 	renderOpsNotes(&b, r)
+	if line := abCompareLine(r.ABCompare); line != "" {
+		b.WriteString("\n" + line)
+	}
 
 	if r.Meta {
 		renderMeta(&b, r)
@@ -262,9 +271,10 @@ func summaryOverviewLine(r Report) string {
 }
 
 // renderOpsNotes 降级说明与完备性检查合一折叠（报告瘦身 2.0）：避免「插件降级说明」
-// 与「完备性检查」把同一个失败插件连续说两遍。
+// 与「完备性检查」把同一个失败插件连续说两遍。技能互斥注记（MutexNotes）同折叠
+// ——互斥让位是刻意收口，与降级并列展示但不进完备性失败。
 func renderOpsNotes(b *strings.Builder, r Report) {
-	if len(r.Degraded) == 0 && len(r.Completeness) == 0 {
+	if len(r.Degraded) == 0 && len(r.Completeness) == 0 && len(r.MutexNotes) == 0 {
 		return
 	}
 	var notes []string
@@ -277,6 +287,9 @@ func renderOpsNotes(b *strings.Builder, r Report) {
 			continue
 		}
 		notes = append(notes, "覆盖不完整："+fence.EscapeUntrusted(c))
+	}
+	for _, m := range r.MutexNotes {
+		notes = append(notes, fence.EscapeUntrusted(m))
 	}
 	if len(notes) == 0 {
 		return
@@ -322,6 +335,24 @@ func renderMeta(b *strings.Builder, r Report) {
 	if r.Suppressed > 0 {
 		fmt.Fprintf(b, "> 另有 %d 条历史意见已被标记为误报，本轮自动抑制。\n", r.Suppressed)
 	}
+}
+
+// abCompareLine A/B 对比单行（mutexMode=ab）：组内各专家独有/共识计数直接
+// 可见（选型结论一眼扫到，不折叠进注记）。无对比/无计数返回 ""。
+func abCompareLine(ab *plugin.ABCompareReport) string {
+	if ab == nil || len(ab.Groups) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, g := range ab.Groups {
+		segs := make([]string, 0, len(g.Members)+1)
+		for _, m := range g.Members {
+			segs = append(segs, fmt.Sprintf("%s 独有 %d", m, g.Exclusive[m]))
+		}
+		segs = append(segs, fmt.Sprintf("共识 %d", g.Shared))
+		parts = append(parts, fmt.Sprintf("⚖️ A/B 对比（%s）：%s", g.Group, strings.Join(segs, " · ")))
+	}
+	return strings.Join(parts, " ｜ ")
 }
 
 // silencedLine 仓级回复控制静默计数行（v8.4.1）：三模板共用，保证「级别地板

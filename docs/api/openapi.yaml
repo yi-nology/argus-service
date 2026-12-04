@@ -2163,6 +2163,11 @@ components:
           type: boolean
         unavailableReason:
           type: string
+        mutex:
+          type: string
+        mutexPriority:
+          type: integer
+          format: int32
     ListAgentsRequest:
       type: object
       properties:

@@ -60,6 +60,10 @@ type ResultPayload struct {
 	Analyst *plugin.AnalystSections `json:"analyst,omitempty"`
 	// ReportTemplate 本任务裁决后的报告模板键（v6.10.0）。
 	ReportTemplate string `json:"report_template,omitempty"`
+	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位/ab 成团留痕。
+	MutexNotes []string `json:"mutex_notes,omitempty"`
+	// ABCompare A/B 对比（mutexMode=ab；结构化计数供副驾/选型消费）。
+	ABCompare *plugin.ABCompareReport `json:"ab_compare,omitempty"`
 }
 
 func toResultPayload(out *plugin.WorkflowOutput, diffText string) *ResultPayload {
@@ -77,6 +81,8 @@ func toResultPayload(out *plugin.WorkflowOutput, diffText string) *ResultPayload
 	p.Completeness = out.Completeness
 	p.Analyst = out.Analyst
 	p.ReportTemplate = out.ReportTemplate
+	p.MutexNotes = out.MutexNotes
+	p.ABCompare = out.ABCompare
 	return p
 }
 

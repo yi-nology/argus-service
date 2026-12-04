@@ -354,3 +354,33 @@ exit 1
 		t.Fatalf("原始 JSON 尾随不得进错误串: %q", msg)
 	}
 }
+
+// TestResolveCLIEnv_WhitelistDeclaresProtocolStillBridges #OCR 适配防回归：
+// 白名单里显式声明 OCR_LLM_PROTOCOL（部署 example 的形态）时，裸名 pass-through
+// 此前把 seen 占掉、尾部补协议永不触发——OCR 走默认 Anthropic 协议打 OpenAI
+// 兼容网关必败（"check your LLM configuration"）。协议必须注入 =openai。
+func TestResolveCLIEnv_WhitelistDeclaresProtocolStillBridges(t *testing.T) {
+	t.Setenv("OCR_LLM_URL", "")
+	t.Setenv("OCR_LLM_TOKEN", "")
+	t.Setenv("OCR_LLM_MODEL", "")
+	t.Setenv("OCR_LLM_PROTOCOL", "")
+	t.Setenv("OCR_USE_ANTHROPIC", "")
+	t.Setenv("OPENAI_BASE_URL", "http://llm.internal/v1")
+	t.Setenv("OPENAI_API_KEY", "sk-bridge")
+	t.Setenv("OPENAI_MODEL", "m1")
+
+	env := resolveCLIEnv(
+		[]string{"HOME", "OCR_HOME", "OCR_LLM_URL", "OCR_LLM_TOKEN", "OCR_LLM_MODEL",
+			"OCR_LLM_PROTOCOL", "OCR_LLM_TIMEOUT", "OCR_LANGUAGE"},
+		[]string{"/opt/argus/bin/ocr", "review", "--format", "json"},
+	)
+	joined := strings.Join(env, "\n")
+	if !strings.Contains(joined, "OCR_LLM_PROTOCOL=openai") {
+		t.Fatalf("白名单含 OCR_LLM_PROTOCOL 也必须注入协议桥接: %v", env)
+	}
+	for _, e := range env {
+		if e == "OCR_LLM_PROTOCOL" || e == "OCR_LLM_URL" || e == "OCR_LLM_TOKEN" || e == "OCR_LLM_MODEL" {
+			t.Fatalf("未配置的桥接目标不得注入裸名空值条目: %v", env)
+		}
+	}
+}

@@ -111,6 +111,8 @@ func BuildRegistry(d *Deps) (*dispatch.Registry, []string, error) {
 			Cost:     decl.Cost,
 			Timeout:  timeout,
 			ReviewN:  reviewN,
+			Mutex:    decl.Mutex,
+			Priority: decl.Priority,
 		}
 
 		var p plugin.AgentPlugin

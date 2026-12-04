@@ -126,7 +126,7 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 	sys.ToolPool, sys.ToolSpecs = buildToolPool(cfg, pf, log)
 
 	// ---- 裁决/合并/回帖/执行编排 + 审计外送 ----
-	auditLog := buildOrchestration(cfg, log, store, sdk, reg, pf.Squads, version, sys)
+	auditLog := buildOrchestration(cfg, log, store, sdk, reg, pf.Squads, pf.MutexMode, version, sys)
 
 	// runner 构造后回填共享指针：延迟绑定闭包（WorkflowFactory/ReviewTools）
 	// 捕获的是 &runnerRef，此赋值即闭包解引用的信号。

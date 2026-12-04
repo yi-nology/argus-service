@@ -119,6 +119,9 @@ func buildReport(r *Runner, task *storage.Task, pr *plugin.PRContext, out *plugi
 	}
 	// G4 完备性段（DegradedNotes nil 安全：未启用/全通过 → nil）
 	rep.Completeness = out.Completeness.DegradedNotes()
+	// 技能互斥注记 + A/B 对比（#OCR 适配；空集自然退化）
+	rep.MutexNotes = out.MutexNotes
+	rep.ABCompare = out.ABCompare
 	if out.Spec != nil {
 		rep.ShowCompliance = true
 		rep.ReqSource = out.Spec.Source

@@ -39,6 +39,29 @@ type WorkflowOutput struct {
 	// ReportTemplate 本任务裁决后的报告模板键（v6.10.0；runner 装配时写入
 	// Artifacts，finish 回声到 Output 供 buildReport 渲染分发）。空 = standard。
 	ReportTemplate string
+	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位 / A-B 组成团的确定性
+	// 留痕（报告独立段渲染，不进完备性失败——互斥是刻意收口不是覆盖缺口）。
+	MutexNotes []string
+	// ABCompare A/B 对比报告（mutexMode=ab 且组内 ≥2 实跑时产出；nil = 非对比轮）。
+	ABCompare *ABCompareReport
+}
+
+// ABGroupCompare 单互斥组的 A/B 对比计数（纯计数不裁决——结论留给人）。
+type ABGroupCompare struct {
+	Group string `json:"group"`
+	// Members 实跑成员（按名字典序）。
+	Members []string `json:"members"`
+	// Exclusive 每成员独有发现数（仅其 By 命中）。
+	Exclusive map[string]int `json:"exclusive"`
+	// Shared ≥2 成员共识发现数（同一合并条目多方署名）。
+	Shared int `json:"shared"`
+	// Total 组相关发现总数（独有 + 共识）。
+	Total int `json:"total"`
+}
+
+// ABCompareReport 全部互斥组的 A/B 对比（WorkflowOutput.ABCompare）。
+type ABCompareReport struct {
+	Groups []ABGroupCompare `json:"groups"`
 }
 
 // ReflectSummary R3.5 反思结果（WorkflowOutput.Reflect；nil = 未启用或无 findings）。

@@ -141,8 +141,10 @@ func buildToolPool(cfg *config.Config, pf *plugin.PluginsFile, log logx.Logger) 
 // 返回 argus-audit 审计器（runner 与 service 共用，v3.86.0）。
 func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Store,
 	sdk *argusctx.SDKCtx, reg *dispatch.Registry, squads []plugin.SquadDecl,
-	version string, sys *System) *audit.Logger {
+	mutexMode string, version string, sys *System) *audit.Logger {
 	dispatcher := dispatch.NewDispatcher(reg, log).WithSquads(squads).
+		// 技能互斥组模式（#OCR 适配）：exclusive 收口重复技能 / ab 对比评估。
+		WithMutexMode(mutexMode).
 		// 覆盖层接线（v9.4.0 /agents 能力开关）：每次审查读一次 plugin_overrides
 		//（双副本一致不引缓存）；读失败降级空表 + 告警——fail-open 到装配值，
 		// 覆盖层是运维便利层不是正确性依赖，不阻断审查可用性。

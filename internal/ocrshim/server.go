@@ -57,6 +57,9 @@ type Config struct {
 	// compose 形态 sidecar 必须绑非 loopback（argus 经 docker 网络访问），
 	// 网络隔离不足以限定"只有 argus"——配置后 /mcp 要求 Authorization: Bearer。
 	AuthToken string
+	// InsecureTLS 自签/过期证书平台（unshallow 深化 fetch 走网络时豁免 git
+	// TLS 校验；#OCR 适配，与 argus 侧 PlatformSkipTLS 同判据）。
+	InsecureTLS bool
 }
 
 // Handler 装配 MCP streamable HTTP server（/mcp）+ 就绪探针（/healthz）。
@@ -132,7 +135,7 @@ func handleReview(cfg Config) server.ToolHandlerFunc {
 		// 本调用本地探测即过（零网络）；独立部署/未预补全形态下私有远端仍会
 		// "could not read Username" 降级，凭证通道（sidecar 级 GitAuthToken 或
 		// payload 带 token+档案脱敏）待设计定案后收。
-		if err := gitdeepen.EnsureMergeBase(ctx, p.WorkcopyDir, p.BaseBranch, cfg.UnshallowTimeout); err != nil {
+		if err := gitdeepen.EnsureMergeBaseTLS(ctx, p.WorkcopyDir, p.BaseBranch, cfg.UnshallowTimeout, cfg.InsecureTLS); err != nil {
 			// 错误串回传 argus 前统一脱敏（纵深：gitdeepen 已在源头处理 stderr，
 			// 这里兜住未来新增的错误路径——此文本会进 argus 日志与报告降级注明）
 			return mcp.NewToolResultError(logredact.Redact(err.Error())), nil

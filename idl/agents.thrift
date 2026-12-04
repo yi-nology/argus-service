@@ -28,6 +28,8 @@ struct AgentManifestDTO {
     11: optional list<string> triggerLabels,
     12: optional bool override,            // 覆盖层值（无覆盖行省略；enabled=装配∧覆盖）
     13: optional string unavailableReason, // 装配期不可用原因（可用插件省略）
+    14: optional string mutex,             // 技能互斥组名（空/省略=独立专家）
+    15: optional i32 mutexPriority,        // 互斥组内选择优先级（大者优）
 }
 
 struct ListAgentsRequest {

@@ -20,6 +20,10 @@ type AgentManifest struct {
 	// >1 时 Dispatcher 对同一插件并发跑 N 次（钳制 ≤ MaxReviewN）并聚合：
 	// 复现 ≥2 的发现升一级严重度并标注 k/n（bestofn.go）。高危路径 opt-in。
 	ReviewN int
+	// Mutex 技能互斥组名（空 = 独立专家）；Priority 组内选择优先级（大者优）。
+	// 见 PluginsFile.MutexMode：exclusive 每组只跑优胜者，ab 全跑出对比。
+	Mutex    string
+	Priority int
 }
 
 // AgentPlugin L4 统一契约：所有形态（builtin/cli/remote）都收敛到这两个方法。

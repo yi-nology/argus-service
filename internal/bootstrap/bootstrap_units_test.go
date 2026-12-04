@@ -79,7 +79,7 @@ func TestBuildPluginRegistryWiring(t *testing.T) {
 func TestBuildOrchestrationWiresComponents(t *testing.T) {
 	sys := &System{}
 	auditLog := buildOrchestration(&config.Config{}, logx.Nop(), nil, nil,
-		dispatch.NewRegistry(), nil, "v9", sys)
+		dispatch.NewRegistry(), nil, "", "v9", sys)
 	if auditLog == nil {
 		t.Fatal("审计 logger 必须装配")
 	}
@@ -94,7 +94,7 @@ func TestBuildOrchestrationWiresComponents(t *testing.T) {
 	sys2 := &System{}
 	cfg := &config.Config{RegretLearning: true, AuditWebhookURL: "http://audit.test/hook",
 		AuditWebhookToken: "t"}
-	if got := buildOrchestration(cfg, logx.Nop(), nil, nil, dispatch.NewRegistry(), nil, "v", sys2); got == nil {
+	if got := buildOrchestration(cfg, logx.Nop(), nil, nil, dispatch.NewRegistry(), nil, "", "v", sys2); got == nil {
 		t.Fatal("审计外送包装后 logger 不应为 nil")
 	}
 	if sys2.Merger == nil {
