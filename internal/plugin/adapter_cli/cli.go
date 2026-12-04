@@ -24,7 +24,6 @@ import (
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/execx"
 	"github.com/yi-nology/argus/internal/plugin"
-	"github.com/yi-nology/argus/internal/workcopyx"
 )
 
 const (
@@ -90,9 +89,9 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	if isOCRReviewCmd(argv) {
 		base := reviewBaseBranch(task.PR)
 		if base != "" && !hasDiffModeFlag(argv) {
-			// workcopyx：上游 Pool.EnsureMergeBase 不读 InsecureTLSOf（自签/过期
-			// 证书平台 deepen 必死），走 TLS 感知补全（#OCR 适配）。
-			if merr := ensureMergeBaseTLS(ctx, p.wc, dir, key, base, unshallowTimeout); merr != nil {
+			// fork 的 Pool.EnsureMergeBase 已透传 InsecureTLSOf（自签/过期证书平台
+			// deepen 不再撞墙）；原 workcopyx 补丁已随修复退役。
+			if merr := p.wc.EnsureMergeBase(ctx, dir, key, base, unshallowTimeout); merr != nil {
 				p.log.Warn("cli.workcopy_unshallow_failed",
 					"plugin", p.manifest.Name, "error", logredact.Redact(merr.Error()))
 			}
@@ -306,16 +305,6 @@ func isNilPool(wc WorkcopyPool) bool {
 	}
 	v := reflect.ValueOf(wc)
 	return v.Kind() == reflect.Ptr && v.IsNil()
-}
-
-// ensureMergeBaseTLS TLS 感知的 merge-base 补全（#OCR 适配）：真池走 workcopyx
-// （凭证注入 + InsecureTLSOf 透传），测试替身（非 *workcopy.Pool）回缝接口原路。
-func ensureMergeBaseTLS(ctx context.Context, wc WorkcopyPool, dir string,
-	key workcopy.WorktreeKey, baseBranch string, timeout time.Duration) error {
-	if pool, ok := wc.(*workcopy.Pool); ok {
-		return workcopyx.EnsureMergeBase(ctx, pool, dir, key, baseBranch, timeout)
-	}
-	return wc.EnsureMergeBase(ctx, dir, key, baseBranch, timeout)
 }
 
 // poolInsecureTLS 平台是否免 TLS 校验（池的 InsecureTLSOf；缝接口/无池 = false）。

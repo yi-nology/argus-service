@@ -47,7 +47,7 @@ agents:
     skills: [code-review]
     needs: [diff, repo-file-read]
     cost: standard
-    timeout: 120s
+    timeout: 600s
     mutex: code-review-ext              # 与 ocr 同技能互斥（#OCR 适配）：
     priority: 0                         #   exclusive 时让位给 ocr（priority 20），
                                         #   ab 时并跑出对比——评「内置 ReAct vs 阿里 OCR」
@@ -57,7 +57,7 @@ agents:
     needs: [diff, repo-file-read]
     lockRepoConfig: true                # 审查对象不得关闭对自己的安全审查
     cost: heavy
-    timeout: 120s
+    timeout: 600s
     # reviewN: 3                        # 高危路径 best-of-N 示例：3 次采样投票，
     #                                   # 复现 ≥2 的发现升级严重度（v3.10.0，成本 ×3）
 

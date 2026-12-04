@@ -272,7 +272,10 @@ func (p *Pool) EnsureMergeBase(ctx context.Context, dir string, key WorktreeKey,
 	if baseURL != "" {
 		inject = append(inject, WithCloneSource(baseURL, key.Owner, key.Repo))
 	}
-	return EnsureMergeBase(ctx, dir, baseBranch, timeout, append(inject, opts...)...)
+	// InsecureTLSOf 透传（fork 修复，上游 tools 同缺口）：此前写死走非 TLS 变体，
+	// 自签/过期证书平台 deepen 必死且降级难察（20 环境 Gitea 证书过期实证）。
+	insecure := p.InsecureTLSOf != nil && p.InsecureTLSOf(key.Platform)
+	return EnsureMergeBaseTLS(ctx, dir, baseBranch, timeout, insecure, append(inject, opts...)...)
 }
 
 func prRefspec(platform, number string) string {

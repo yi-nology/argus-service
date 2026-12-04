@@ -20,7 +20,6 @@ import (
 	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/plugin"
-	"github.com/yi-nology/argus/internal/workcopyx"
 )
 
 // log 包级留痕（与 ocrshim 同形态 Delegating）：pre-unshallow 等 best-effort
@@ -101,15 +100,8 @@ func (r *Remote) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		// Username" → OCR preview 静默降级。best-effort：失败留给对端 unshallow
 		// 兜底（公有/file:// 形态仍可用），不阻断交接。
 		if b := reviewBaseBranch(task.PR); b != "" {
-			// workcopyx：上游 Pool.EnsureMergeBase 不读 InsecureTLSOf——自签/过期
-			// 证书平台 deepen 必死（#OCR 适配）；缝接口替身回原路。
-			var merr error
-			if pool, ok := r.wc.(*workcopy.Pool); ok {
-				merr = workcopyx.EnsureMergeBase(ctx, pool, dir, key, b, unshallowTimeout)
-			} else {
-				merr = r.wc.EnsureMergeBase(ctx, dir, key, b, unshallowTimeout)
-			}
-			if merr != nil {
+			// fork 的 Pool.EnsureMergeBase 已透传 InsecureTLSOf（原 workcopyx 补丁退役）。
+			if merr := r.wc.EnsureMergeBase(ctx, dir, key, b, unshallowTimeout); merr != nil {
 				// 错误链可能回显带凭证 URL（git stderr）——进日志前脱敏
 				log.Warn("remote.workcopy_pre_unshallow_failed",
 					"plugin", r.manifest.Name, "error", logredact.Redact(merr.Error()))
