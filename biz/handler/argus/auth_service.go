@@ -92,7 +92,7 @@ func AuthInvite(ctx context.Context, c *app.RequestContext) {
 	}
 	resp, status := Svc.AuthInvite(ctx, &req)
 	if status == consts.StatusBadRequest {
-		mw.ErrorResp(c, status, "邀请参数非法（角色须为 viewer/operator/maintainer/auditor，不能是 admin）")
+		mw.ErrorResp(c, status, errDetail(resp, "邀请参数非法（角色须为 viewer/operator/maintainer/auditor，不能是 admin）"))
 		return
 	}
 	reply(c, status, resp, "创建邀请失败")
@@ -110,7 +110,7 @@ func AuthAcceptInvite(ctx context.Context, c *app.RequestContext) {
 	}
 	resp, status := Svc.AuthAcceptInvite(ctx, &req)
 	if status == consts.StatusUnauthorized {
-		mw.ErrorResp(c, status, "邀请无效、已使用或已过期；或用户名/密码不符合要求")
+		mw.ErrorResp(c, status, errDetail(resp, "邀请无效、已使用或已过期；或用户名/密码不符合要求"))
 		return
 	}
 	reply(c, status, resp, "接受邀请失败")
