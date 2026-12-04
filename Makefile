@@ -47,8 +47,12 @@ run: build
 
 # 与 CI test-sqlite/test-mysql job 同参：-race 抓数据竞争，-timeout 防挂死拖垮流水线。
 # 命令口径单源在此；CI 只调 make 目标，不各自拼参数。
+# timeout=600s（自 300s 上调）：storage 用例在真方言（MySQL/PG）下每用例独立建库+
+# 全量迁移 ≈0.8s，177 用例 × -race 开销贴着 300s 悬崖（历史上 flaky 红绿摇摆，
+# 用例增长后必爆）。守卫语义是「防挂死」不是「跑得慢就杀」——挂死 10 分钟烧穿
+# 仍会红，慢而健康的套件不该被误杀。
 test:
-	go test ./... -count=1 -race -timeout=300s
+	go test ./... -count=1 -race -timeout=600s
 
 # race 门禁取证式看门狗（kernel v0.49.0 红利收编 cmd/raceprobe）：跑 -race 且对
 # 失败做机器形态分类（data-race / test-hang / startup-wedge / …），启动期楔死形态

@@ -4,9 +4,11 @@
 // `replace (` 块、跨行形态在文本层各有写法，在 JSON 里都是同一条 Replace 记录。
 // 「换一种写法就能绕过门禁」的缺口必须在判据层面关闭，而不是把正则写得更长。
 //
-// 仅允许两条已登记替换：
+// 仅允许三条已登记替换：
 //   - github.com/apache/thrift => github.com/apache/thrift v0.13.0（钉版本）
 //   - github.com/glebarez/go-sqlite => ./third_party/gosqliteshim（纯 Go 垫片）
+//   - github.com/oagentkit/tools => ./third_party/oagentkit-tools（GitCode 方言 +
+//     workcopy TLS 修复分叉，上游发版后可撤销）
 //
 // 新增/变更任何 replace 都是显式动作：先登记本清单并说明理由，否则命令红。
 package modcheck
@@ -34,10 +36,14 @@ type replaceRule struct {
 	Version    string
 }
 
-// allowedReplaces 是仓库仅有的两条登记项（顺序无关，匹配以条目全等为准）。
+// allowedReplaces 是仓库仅有的登记项（顺序无关，匹配以条目全等为准）。
 var allowedReplaces = []replaceRule{
 	{OldPath: "github.com/apache/thrift", NewPath: "github.com/apache/thrift", Version: "v0.13.0"},
 	{OldPath: "github.com/glebarez/go-sqlite", NewPath: "./third_party/gosqliteshim"},
+	// oagentkit/tools 分叉入仓（77a8107）：GitCode PR ref 方言修复（refs/merge-requests/
+	// <n>/head）+ workcopy.EnsureMergeBase 的 InsecureTLSOf 透传（自签/过期证书平台
+	// deepen 此前必死）。上游 tools 独立发版后可撤销此替换。
+	{OldPath: "github.com/oagentkit/tools", NewPath: "./third_party/oagentkit-tools"},
 }
 
 // moduleRef 是 go.mod 中模块引用（path + 可选 version）。
