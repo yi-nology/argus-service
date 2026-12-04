@@ -74,7 +74,7 @@ func (s *SDKCtx) GetCR(ctx context.Context, platform, owner, repo, number string
 	// gitlab/gitee 均有）。head 空会让 workcopy 克隆、OCR、影响面全部跳过
 	// （20 环境 PR#580 实测「无 head SHA」）。用平台 client 直读 head.sha 补。
 	if cr.HeadSHA == "" && platform == "gitcode" {
-		if sha := s.gitcodeHeadSHA(ctx, owner, repo, number); sha != "" {
+		if sha := gitcodeHeadSHA(s, ctx, owner, repo, number); sha != "" {
 			cr.HeadSHA = sha
 		}
 	}
@@ -82,7 +82,7 @@ func (s *SDKCtx) GetCR(ctx context.Context, platform, owner, repo, number string
 }
 
 // gitcodeHeadSHA 直读 GitCode PR 的 head.sha（兜底补齐用；失败只告警）。
-func (s *SDKCtx) gitcodeHeadSHA(ctx context.Context, owner, repo, number string) (sha string) {
+func gitcodeHeadSHA(s *SDKCtx, ctx context.Context, owner, repo, number string) (sha string) {
 	n, err := strconv.Atoi(number)
 	if err != nil {
 		return ""
@@ -114,7 +114,7 @@ func (s *SDKCtx) gitcodeHeadSHA(ctx context.Context, owner, repo, number string)
 // 解析为平台数字评论 ID：列出 PR 评论并按 discussion_id 匹配（列表接口的 id
 // 是 int64，删除/更新端点也只认这个数字 ID）。
 // 刚创建的评论可能尚未进入列表，有限重试；失败返回 0，由调用方回退合成锚点。
-func (s *SDKCtx) gitcodeCommentID(ctx context.Context, owner, repo, number, discussionID string) int64 {
+func gitcodeCommentID(s *SDKCtx, ctx context.Context, owner, repo, number, discussionID string) int64 {
 	if discussionID == "" || s.platformBase == nil || s.rawTokenFor == nil {
 		return 0
 	}
@@ -178,7 +178,7 @@ func (s *SDKCtx) gitcodeCommentID(ctx context.Context, owner, repo, number, disc
 // gitcodeNoteRequest 直接调用 GitCode PR 注释端点 /pulls/comments/{id}。
 // PR note 的更新/删除只能走该路径：SDK 的 issues 路径对 PR note 返回
 // 「Note type is not correct」。返回 HTTP 状态码；网络/构造失败返回 0。
-func (s *SDKCtx) gitcodeNoteRequest(ctx context.Context, method, owner, repo, commentID, body string) int {
+func gitcodeNoteRequest(s *SDKCtx, ctx context.Context, method, owner, repo, commentID, body string) int {
 	if s.platformBase == nil || s.rawTokenFor == nil {
 		return 0
 	}

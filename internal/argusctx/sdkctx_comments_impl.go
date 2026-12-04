@@ -54,7 +54,7 @@ func createIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 				id, perr := strconv.ParseInt(noteID, 10, 64)
 				if perr != nil {
 					if platform == "gitcode" {
-						id = s.gitcodeCommentID(ctx, owner, repo, number, noteID)
+						id = gitcodeCommentID(s, ctx, owner, repo, number, noteID)
 					}
 					if id == 0 {
 						id = noteID64(noteID)
@@ -90,7 +90,7 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 	body = maskOutboundPII(body) // v6.16.0 出站值面 PII 脱敏（choke point 单点）
 	// GitCode PR note 只能走 /pulls/comments/{id}（issues 路径报 Note type 不符）。
 	if platform == "gitcode" && commentID > 0 {
-		if code := s.gitcodeNoteRequest(ctx, http.MethodPatch, owner, repo, strconv.FormatInt(commentID, 10), body); code >= 200 && code < 300 {
+		if code := gitcodeNoteRequest(s, ctx, http.MethodPatch, owner, repo, strconv.FormatInt(commentID, 10), body); code >= 200 && code < 300 {
 			return &model.IssueComment{ID: commentID, Body: body}, nil
 		} else if code != 0 {
 			s.log.Warn("argus.sdkctx.gitcode_note_update_failed", "comment_id", commentID, "status", code)
@@ -124,7 +124,7 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 			// 换新响应同 CreateNote：GitCode hex 先反查数字 ID，失败再合成锚点——
 			// 留 0 会被 poster 判「副作用结果缺 comment_id」整任务 failed。
 			if platform == "gitcode" {
-				newID = s.gitcodeCommentID(ctx, owner, repo, number, nid)
+				newID = gitcodeCommentID(s, ctx, owner, repo, number, nid)
 			}
 			if newID == 0 {
 				newID = noteID64(nid)
@@ -134,7 +134,7 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 		}
 		if derr := func() error {
 			if platform == "gitcode" {
-				code := s.gitcodeNoteRequest(ctx, http.MethodDelete, owner, repo, strconv.FormatInt(commentID, 10), "")
+				code := gitcodeNoteRequest(s, ctx, http.MethodDelete, owner, repo, strconv.FormatInt(commentID, 10), "")
 				if code >= 200 && code < 300 {
 					return nil
 				}
@@ -157,7 +157,7 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 func deleteIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, number string, commentID int64) error {
 	// GitCode PR note 只能走 /pulls/comments/{id}（issues 路径报 Note type 不符）。
 	if platform == "gitcode" && commentID > 0 {
-		if code := s.gitcodeNoteRequest(ctx, http.MethodDelete, owner, repo, strconv.FormatInt(commentID, 10), ""); code >= 200 && code < 300 {
+		if code := gitcodeNoteRequest(s, ctx, http.MethodDelete, owner, repo, strconv.FormatInt(commentID, 10), ""); code >= 200 && code < 300 {
 			return nil
 		} else if code != 0 {
 			s.log.Warn("argus.sdkctx.gitcode_note_delete_failed", "comment_id", commentID, "status", code)

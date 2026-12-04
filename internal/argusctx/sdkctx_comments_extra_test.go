@@ -193,10 +193,10 @@ func TestGitcodeCommentIDResolvesDiscussionID(t *testing.T) {
 	s.platformBase = func(string) (string, bool) { return srv.URL, false }
 	s.rawTokenFor = func(string) string { return "tok" }
 
-	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", hexID); got != 206934576 {
+	if got := gitcodeCommentID(s, context.Background(), "o", "r", "1", hexID); got != 206934576 {
 		t.Fatalf("discussion_id 反查数字 ID = %d, want 206934576", got)
 	}
-	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", "not-there"); got != 0 {
+	if got := gitcodeCommentID(s, context.Background(), "o", "r", "1", "not-there"); got != 0 {
 		t.Fatalf("未命中应返回 0, got %d", got)
 	}
 
