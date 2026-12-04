@@ -89,7 +89,7 @@ func TestRepoBranchesHTTPContract(t *testing.T) {
 	if code != http.StatusBadRequest {
 		t.Fatalf("未装配平台 code=%d body=%s（期望 400）", code, body)
 	}
-	if !strings.Contains(body, "未在部署装配") {
+	if !strings.Contains(body, "未接入") {
 		t.Fatalf("400 应带可读原因: %s", body)
 	}
 
@@ -127,7 +127,7 @@ func TestRepoCRsHTTPContract(t *testing.T) {
 	}
 
 	code, body = authzDo(t, s, http.MethodGet, "/repos/crs?platform=tencent_code&owner=myorg&repo=app", "tok-r", "")
-	if code != http.StatusBadRequest || !strings.Contains(body, "未在部署装配") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "未接入") {
 		t.Fatalf("未装配平台 code=%d body=%s（期望 400 可读原因）", code, body)
 	}
 
