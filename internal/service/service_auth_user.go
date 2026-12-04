@@ -24,7 +24,8 @@ func (s *Service) AuthLogin(ctx context.Context, req *argus.AuthLoginRequest) (*
 }
 
 // AuthLogout 登出（POST /auth/logout，需登录）。
-func (s *Service) AuthLogout(ctx context.Context) (*argus.AuthLogoutResponse, int) {
+// (any, int)：错误路径带 apiErr 可读原因（#142）。
+func (s *Service) AuthLogout(ctx context.Context) (any, int) {
 	return authLogout(s, ctx)
 }
 
@@ -34,12 +35,13 @@ func (s *Service) AuthMe(ctx context.Context) (*argus.AuthMeResponse, int) {
 }
 
 // AuthInvite 创建邀请（POST /auth/invites，admin）。
-func (s *Service) AuthInvite(ctx context.Context, req *argus.AuthInviteRequest) (*argus.AuthInviteResponse, int) {
+// (any, int)：错误路径带 apiErr 可读原因（#142，#139 同族收口）。
+func (s *Service) AuthInvite(ctx context.Context, req *argus.AuthInviteRequest) (any, int) {
 	return authInvite(s, ctx, req)
 }
 
 // AuthAcceptInvite 接受邀请（POST /auth/accept-invite，公开）。
-func (s *Service) AuthAcceptInvite(ctx context.Context, req *argus.AuthAcceptInviteRequest) (*argus.AuthAcceptInviteResponse, int) {
+func (s *Service) AuthAcceptInvite(ctx context.Context, req *argus.AuthAcceptInviteRequest) (any, int) {
 	return authAcceptInvite(s, ctx, req)
 }
 
@@ -55,7 +57,7 @@ func authLogin(s *Service, ctx context.Context, req *argus.AuthLoginRequest) (*a
 	meta := ClientMetaFromContext(ctx)
 	keys := loginGuardKeys(tenant.FromContext(ctx), username, meta.IP)
 	guard := loginBruteOf(s)
-	if locked, retryAfter := guard.checkLocked(keys...); locked {
+	if locked, retryAfter := guard.checkLocked(ctx, keys...); locked {
 		s.log().Warn("argus.auth.login_locked", "username", username, "ip", meta.IP,
 			"retry_after_s", int(retryAfter.Seconds()))
 		s.audit(ctx, "auth.login_locked", "username", username, "ip", meta.IP)
@@ -63,14 +65,14 @@ func authLogin(s *Service, ctx context.Context, req *argus.AuthLoginRequest) (*a
 	}
 	u, err := s.Store.Auths().VerifyLogin(ctx, username, password)
 	if err != nil {
-		if guard.recordFailure(keys...) {
+		if guard.recordFailure(ctx, keys...) {
 			s.audit(ctx, "auth.login_locked", "username", username, "ip", meta.IP)
 		}
 		s.log().Warn("argus.auth.login_failed", "username", username, "ip", meta.IP, "error", err.Error())
 		// 不区分「用户不存在/密码错」（防用户名枚举）。
 		return nil, http.StatusUnauthorized
 	}
-	guard.recordSuccess(keys...)
+	guard.recordSuccess(ctx, keys...)
 	token, sess, err := s.Store.Auths().CreateSession(ctx, u.ID, u.Role, sessionTTL)
 	if err != nil {
 		s.log().Error("argus.auth.session_failed", "error", err.Error())
@@ -83,7 +85,7 @@ func authLogin(s *Service, ctx context.Context, req *argus.AuthLoginRequest) (*a
 	}, http.StatusOK
 }
 
-func authLogout(s *Service, ctx context.Context) (*argus.AuthLogoutResponse, int) {
+func authLogout(s *Service, ctx context.Context) (any, int) {
 	auth := bearerRaw(ctx) // 从 ctx 取不到 raw——改从 handler 传？见 authLogoutWithToken
 	// 实际 raw token 由 handler 注入 ctx。
 	raw := TokenRawFromContext(ctx)
@@ -91,7 +93,7 @@ func authLogout(s *Service, ctx context.Context) (*argus.AuthLogoutResponse, int
 		return &argus.AuthLogoutResponse{Revoked: false}, http.StatusOK
 	}
 	if err := s.Store.Auths().RevokeSession(ctx, raw); err != nil {
-		return nil, http.StatusInternalServerError
+		return apiErr("登出失败（会话吊销内部错误）"), http.StatusInternalServerError
 	}
 	_ = auth
 	return &argus.AuthLogoutResponse{Revoked: true}, http.StatusOK
@@ -220,14 +222,15 @@ func permissionsForScope(scope, role string, isDefaultTenant bool) *argus.AuthPe
 	return p
 }
 
-func authInvite(s *Service, ctx context.Context, req *argus.AuthInviteRequest) (*argus.AuthInviteResponse, int) {
+func authInvite(s *Service, ctx context.Context, req *argus.AuthInviteRequest) (any, int) {
 	// 平台管理面：会话 admin 角色或部署超管；maintainer 不可邀请（物理分离）。
 	if !canManage(ctx) {
-		return nil, http.StatusForbidden
+		return apiErr("需要管理权（manage_membership）——邀请仅限 admin 角色或部署超管 token"), http.StatusForbidden
 	}
 	role := strings.TrimSpace(req.GetRole())
 	if role == "" || !storage.ValidRole(role) || role == storage.RoleAdmin {
-		return nil, http.StatusBadRequest // 邀请永不授予 admin
+		// 邀请永不授予 admin。
+		return apiErr("role 只支持 viewer|operator|maintainer|auditor（admin 不能通过邀请授予）"), http.StatusBadRequest
 	}
 	ttl := inviteTTL
 	if req.TTLHours != nil && *req.TTLHours > 0 {
@@ -240,7 +243,7 @@ func authInvite(s *Service, ctx context.Context, req *argus.AuthInviteRequest) (
 	token, inv, err := s.Store.Auths().CreateInvite(ctx, role, optionalAuthString(req.Username), createdBy, ttl)
 	if err != nil {
 		s.log().Warn("argus.auth.invite_failed", "error", err.Error())
-		return nil, http.StatusBadRequest
+		return apiErr("创建邀请失败（内部错误）"), http.StatusInternalServerError
 	}
 	if s.Audit != nil {
 		s.audit(ctx, "auth.invite_created", "invite_id", inv.ID, "role", role, "by", createdBy)
@@ -250,13 +253,13 @@ func authInvite(s *Service, ctx context.Context, req *argus.AuthInviteRequest) (
 	}, http.StatusOK
 }
 
-func authAcceptInvite(s *Service, ctx context.Context, req *argus.AuthAcceptInviteRequest) (*argus.AuthAcceptInviteResponse, int) {
+func authAcceptInvite(s *Service, ctx context.Context, req *argus.AuthAcceptInviteRequest) (any, int) {
 	if req.GetToken() == "" || req.GetUsername() == "" || req.GetPassword() == "" {
-		return nil, http.StatusBadRequest
+		return apiErr("token/username/password 不能为空"), http.StatusBadRequest
 	}
 	u, err := s.Store.Auths().AcceptInvite(ctx, req.GetToken(), req.GetUsername(), req.GetPassword())
 	if err != nil {
-		return nil, http.StatusUnauthorized
+		return apiErr("邀请码无效或已过期，或用户名/密码不符合要求"), http.StatusUnauthorized
 	}
 	if s.Audit != nil {
 		s.audit(ctx, "auth.invite_accepted", "username", u.Username, "role", u.Role)

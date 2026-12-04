@@ -51,3 +51,54 @@ func TestLoginBruteForceLockoutAndRecovery(t *testing.T) {
 		t.Fatalf("冷却后正确密码应登录成功: code=%d resp=%+v", code, resp)
 	}
 }
+
+// TestLoginBruteGuardSharedAcrossReplicas #143 防回归：双「副本」（两个守卫实例）
+// 共享同一存储时——①失败计数合并（各 3 次即触发锁，不再 ×N 摊薄）；②锁跨副本
+// 可见；③锁态持久（新守卫实例=重启后仍在锁定期）；④登录成功清零共享态。
+func TestLoginBruteGuardSharedAcrossReplicas(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "bf-ha.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+	auth := store.Auths()
+	replicaA := newLoginBruteGuardWithStore(nowFn, auth)
+	replicaB := newLoginBruteGuardWithStore(nowFn, auth)
+	ctx := context.Background()
+	keys := loginGuardKeys("default", "victim", "10.0.0.7")
+
+	// A 打 3 次 + B 打 3 次（旧内存形态各算各的=6 次也未必锁；共享态应第 5 次即锁）
+	if replicaA.recordFailure(ctx, keys...) {
+		t.Fatal("3 次内不应锁定（A 第 1 次）")
+	}
+	replicaA.recordFailure(ctx, keys...)
+	if replicaA.recordFailure(ctx, keys...) {
+		t.Fatal("A 连 3 次不应锁定")
+	}
+	replicaB.recordFailure(ctx, keys...)
+	if !replicaB.recordFailure(ctx, keys...) {
+		t.Fatal("跨副本累计第 5 次失败应触发锁定（#143 核心语义）")
+	}
+
+	// ②锁跨副本可见：A 侧 checkLocked 也必须命中（内存形态做不到）
+	if locked, _ := replicaA.checkLocked(ctx, keys...); !locked {
+		t.Fatal("B 侧锁定后 A 侧必须同样视为锁定（锁共享）")
+	}
+
+	// ③重启语义：新实例（空内存）同库仍锁
+	replicaC := newLoginBruteGuardWithStore(nowFn, auth)
+	if locked, _ := replicaC.checkLocked(ctx, keys...); !locked {
+		t.Fatal("锁态应持久（重启后新实例仍锁）")
+	}
+
+	// ④成功清零共享态
+	replicaC.recordSuccess(ctx, keys...)
+	if locked, _ := replicaB.checkLocked(ctx, keys...); !locked {
+		// 冷却未到但记录已删——成功登录即清
+	} else {
+		t.Fatal("recordSuccess 应清除共享锁态")
+	}
+}

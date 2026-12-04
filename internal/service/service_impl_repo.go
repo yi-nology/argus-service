@@ -74,7 +74,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		authzDeniedMetric(ctx, "/repo-settings/:platform/:owner/:repo")
 		return map[string]any{"error": ErrAuthzDenied.Error()}, http.StatusForbidden
 	}
-	effective := map[string]int{
+	effectiveNum := map[string]int{
 		"monthly_token_budget": s.Cfg.RepoMonthlyTokenBudget,
 		"task_token_budget":    s.Cfg.EffectiveTaskTokenBudget(),
 		"max_diff_chars":       s.Cfg.MaxDiffCharsResolved(),
@@ -86,8 +86,8 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		"report_template": reporttmpl.Resolve("", s.Cfg.ReportTemplate),
 		"severity_floor":  "",
 	}
-	effective["findings_cap"] = 0
-	effective["comment_throttle_minutes"] = 0
+	effectiveNum["findings_cap"] = 0
+	effectiveNum["comment_throttle_minutes"] = 0
 	row, err := s.Store.GetRepoSetting(ctx, platform, owner, repo)
 	if err != nil {
 		s.log().Error("argus.api.repo_settings_get_failed", "error", err.Error())
@@ -95,7 +95,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 	}
 	out := map[string]any{
 		"platform": platform, "owner": owner, "repo": repo,
-		"found": false, "settings": nil, "effective": effective,
+		"found": false, "settings": nil, "effective": map[string]any{},
 		"source": "global_default",
 	}
 	if row != nil {
@@ -107,11 +107,11 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 			return out, http.StatusOK
 		}
 		if !rs.IsZero() {
-			effective["monthly_token_budget"] = rs.MonthlyTokenBudgetOr(effective["monthly_token_budget"])
-			effective["task_token_budget"] = rs.TaskTokenBudgetOr(effective["task_token_budget"])
-			effective["max_diff_chars"] = rs.MaxDiffCharsOr(effective["max_diff_chars"])
-			effective["findings_cap"] = rs.FindingsCapOr(0)
-			effective["comment_throttle_minutes"] = rs.CommentThrottleMinutesOr(0)
+			effectiveNum["monthly_token_budget"] = rs.MonthlyTokenBudgetOr(effectiveNum["monthly_token_budget"])
+			effectiveNum["task_token_budget"] = rs.TaskTokenBudgetOr(effectiveNum["task_token_budget"])
+			effectiveNum["max_diff_chars"] = rs.MaxDiffCharsOr(effectiveNum["max_diff_chars"])
+			effectiveNum["findings_cap"] = rs.FindingsCapOr(0)
+			effectiveNum["comment_throttle_minutes"] = rs.CommentThrottleMinutesOr(0)
 			effectiveStr["report_mode"] = reportmode.Resolve(rs.ReportModeOr(""), s.Cfg.ReportMode)
 			effectiveStr["report_template"] = reporttmpl.Resolve(rs.ReportTemplateOr(""), s.Cfg.ReportTemplate)
 			effectiveStr["severity_floor"] = rs.SeverityFloorOr("")
@@ -122,10 +122,17 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		out["updated_by"] = row.UpdatedBy
 		out["updated_at"] = row.UpdatedAt
 	}
-	out["effective"] = effective
+	// #144 生效值归一：数值+字符串旋钮统一装 effective；顶层同名键保留为
+	// 兼容镜像（旧消费方按顶层取 report_mode 等），契约以 effective 为准。
+	eff := make(map[string]any, len(effectiveNum)+len(effectiveStr))
+	for k, v := range effectiveNum {
+		eff[k] = v
+	}
 	for k, v := range effectiveStr {
+		eff[k] = v
 		out[k] = v
 	}
+	out["effective"] = eff
 	return out, http.StatusOK
 }
 

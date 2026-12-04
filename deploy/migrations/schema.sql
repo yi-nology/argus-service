@@ -594,3 +594,16 @@ CREATE TABLE IF NOT EXISTS `plugin_overrides` (
     `updated_at`  DATETIME     DEFAULT NULL,
     PRIMARY KEY (`plugin_name`)
 );
+
+-- ============================================================
+-- login_guards —— 登录防爆破共享计数态（#143）：跨副本/重启一致的
+-- 失败计数与锁态（key = u:tenant:username 或 ip:addr）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `login_guards` (
+    `key`          VARCHAR(255) NOT NULL,
+    `failures`     INT          NOT NULL DEFAULT 0,
+    `first_at`     DATETIME     DEFAULT NULL,
+    `locked_until` DATETIME     DEFAULT NULL,
+    `updated_at`   DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`key`)
+);

@@ -157,7 +157,9 @@ func autoMigrateModels() []any {
 		// v9.7.0 租户平台准入（显式开关 + 启用基线快照）。
 		&TenantPlatformOverride{}, &PlatformEnableBaseline{},
 		// v9.4.0 /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）。
-		&PluginOverride{}}
+		&PluginOverride{},
+		// #143 登录防爆破共享计数态（跨副本/重启一致）。
+		&LoginGuard{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

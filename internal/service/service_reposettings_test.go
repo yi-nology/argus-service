@@ -36,9 +36,16 @@ func TestRepoSettingsViewDefault(t *testing.T) {
 	if view["found"] != false || view["source"] != "global_default" {
 		t.Fatalf("默认态视图错: %v", view)
 	}
-	eff := view["effective"].(map[string]int)
+	// #144 生效值归一：数值+字符串旋钮同装 effective（map[string]any）。
+	eff := view["effective"].(map[string]any)
 	if eff["monthly_token_budget"] != 10_000_000 || eff["task_token_budget"] != 400_000 || eff["max_diff_chars"] != 120_000 {
 		t.Fatalf("生效值应为全局默认: %v", eff)
+	}
+	if _, ok := eff["report_mode"]; !ok {
+		t.Fatalf("字符串旋钮应并入 effective（#144）: %v", eff)
+	}
+	if view["report_mode"] == nil {
+		t.Fatalf("顶层 report_mode 兼容镜像应保留: %v", view)
 	}
 }
 
@@ -52,7 +59,7 @@ func TestRepoSettingsUpsertAndEffective(t *testing.T) {
 	if view["found"] != true || view["source"] != "repo_override" {
 		t.Fatalf("覆盖视图错: %v", view)
 	}
-	eff := view["effective"].(map[string]int)
+	eff := view["effective"].(map[string]any)
 	if eff["monthly_token_budget"] != 5_000_000 || eff["task_token_budget"] != 800_000 {
 		t.Fatalf("覆盖未生效: %v", eff)
 	}
