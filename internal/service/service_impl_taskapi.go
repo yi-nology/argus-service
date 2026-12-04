@@ -20,13 +20,43 @@ import (
 	"github.com/yi-nology/argus/internal/tenant"
 )
 
-// createTask 的包级实现（转发壳见原文件）。
-func createTask(s *Service, ctx context.Context, req *argus.CreateTaskRequest) (*argus.CreateTaskResponse, int) {
+// createTask 的包级实现（转发壳见原文件）。(any, int)：错误路径带 apiErr。
+func createTask(s *Service, ctx context.Context, req *argus.CreateTaskRequest) (any, int) {
 	kind, err := kindFromIDL(req.Kind)
 	if err != nil {
-		return nil, http.StatusBadRequest
+		return apiErr("kind 非法（词表见 /console/options）"), http.StatusBadRequest
 	}
-	return s.CreateTaskDirect(ctx, kind, req.Platform, req.Owner, req.Repo, req.Number, map[string]string(req.Artifacts), req.GetDryRun())
+	// draft 建前置闸（#138）：poller/webhook 各自拦 draft，API 是第三条任务源
+	// 不能漏——草稿 PR 此前会被全量审查并回帖。GetCR 失败不拦建任务（创建面
+	// 不因平台抖动而不可用；runner buildPRContext 另有权威守卫兜底）。
+	if s.Cfg != nil && s.Cfg.SkipDraft && s.SDK != nil &&
+		req.Platform != "" && req.Owner != "" && req.Repo != "" && req.Number != "" {
+		if cr, gerr := s.SDK.GetCR(ctx, req.Platform, req.Owner, req.Repo, req.Number); gerr == nil && cr != nil && cr.Draft {
+			s.log().Info("argus.task.draft_rejected", "pr", req.Owner+"/"+req.Repo+"#"+req.Number,
+				"reason", "ARGUS_SKIP_DRAFT")
+			return apiErr("draft PR 不受理（ARGUS_SKIP_DRAFT=true）——请将 PR 标记为 Ready for review 后再发起审查"), http.StatusBadRequest
+		}
+	}
+	resp, status := s.CreateTaskDirect(ctx, kind, req.Platform, req.Owner, req.Repo, req.Number, map[string]string(req.Artifacts), req.GetDryRun())
+	if status != http.StatusOK {
+		// CreateTaskDirect 错误路径无载荷：按状态给可读原因，替掉「查看服务日志」兜底。
+		return apiErr(createTaskFailMsg(status)), status
+	}
+	return resp, status
+}
+
+// createTaskFailMsg 建任务失败的状态→文案（原因精确到 createTaskDirect 的判定点）。
+func createTaskFailMsg(status int) string {
+	switch status {
+	case http.StatusForbidden:
+		return "仓库不在 ARGUS_REPO_ALLOWLIST 白名单、平台未接入或该租户未启用此平台"
+	case http.StatusBadRequest:
+		return "参数非法（kind/platform/owner/repo/number 校验失败或平台未配置凭据）"
+	case http.StatusInternalServerError:
+		return "建任务落库失败（内部错误）"
+	default:
+		return "创建任务失败"
+	}
 }
 
 // createDiffTask 的包级实现（转发壳见原文件）。

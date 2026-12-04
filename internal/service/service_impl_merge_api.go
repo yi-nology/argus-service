@@ -21,23 +21,23 @@ import (
 
 // ---------- HTTP 面 ----------
 
-func mergeEligibility(s *Service, ctx context.Context, req *argus.MergeEligibilityRequest) (*argus.MergeEligibilityResponse, int) {
+func mergeEligibility(s *Service, ctx context.Context, req *argus.MergeEligibilityRequest) (any, int) {
 	if !mergeAdmin(ctx) {
 		mergeDeny(s, ctx, "eligibility", req.GetPlatform()+":"+req.GetOwner()+"/"+req.GetRepo())
-		return nil, http.StatusForbidden
+		return apiErr("需要业务裁定权（decide_review，maintainer 或部署超管）——平台 admin 刻意无裁定权"), http.StatusForbidden
 	}
 	platform, owner, repo, number := req.GetPlatform(), req.GetOwner(), req.GetRepo(), req.GetNumber()
 	if platform == "" || owner == "" || repo == "" || number == "" {
-		return nil, http.StatusBadRequest
+		return apiErr("platform/owner/repo/number 不能为空"), http.StatusBadRequest
 	}
 	if !s.Authorize(ctx, platform, owner, repo) {
 		mergeDeny(s, ctx, "eligibility.repo", platform+":"+owner+"/"+repo)
-		return nil, http.StatusForbidden
+		return apiErr("仓库不在 token 约束范围或无权访问"), http.StatusForbidden
 	}
 	g, err := evaluateMergeGate(s, ctx, platform, owner, repo, number, "")
 	if err != nil {
 		s.log().Error("argus.merge.eligibility_failed", "error", err.Error())
-		return nil, http.StatusBadGateway
+		return apiErr("合并资格评估失败（平台查询或内部错误）"), http.StatusBadGateway
 	}
 	return &argus.MergeEligibilityResponse{Eligibility: toIDLGate(g)}, http.StatusOK
 }

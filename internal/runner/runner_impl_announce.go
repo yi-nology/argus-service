@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oagentkit/obs/audit"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/notify"
 	"github.com/yi-nology/argus/internal/obs"
@@ -119,8 +120,14 @@ func setStartMarker(r *Runner, ctx context.Context, task *storage.Task, body str
 // announceTerminal 的包级实现（转发壳见原文件）。
 func announceTerminal(r *Runner, ctx context.Context, task *storage.Task, status, verdict string, out *plugin.WorkflowOutput, failReason string) {
 	r.publish(progress.EventTaskFinished, task, status, verdict)
-	// 审计留痕（v3.86.0）：verdict 终态是审查链路的关键可审计动作
-	r.Audit.Log("verdict.posted", "task", task.ID, "platform", task.Platform,
+	// 审计留痕（v3.86.0）：verdict 终态是审查链路的关键可审计动作。
+	// 仅在真产出 verdict 时记 verdict.posted——failed/stale 终态此前也发
+	// "verdict.posted"（verdict 空串），语义名不副实（#139）；改记 task.finished。
+	auditAction := audit.Action("verdict.posted")
+	if verdict == "" {
+		auditAction = "task.finished"
+	}
+	r.Audit.Log(auditAction, "task", task.ID, "platform", task.Platform,
 		"owner", task.Owner, "repo", task.Repo, "number", task.Number,
 		"status", status, "verdict", verdict, "rule", ruleOf(out))
 	if r.Notify == nil {

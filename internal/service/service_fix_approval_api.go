@@ -12,12 +12,13 @@ import (
 )
 
 // ListFixApprovals 按 PR 列票（GET /fix-approvals）：懒 Ensure 当前 head 高危票。
-func (s *Service) ListFixApprovals(ctx context.Context, req *argus.FixApprovalListRequest) (*argus.FixApprovalListResponse, int) {
+// 返回 (any, int)：错误路径携带 apiErr 可读原因（#139），成功路径为 *IDL 响应。
+func (s *Service) ListFixApprovals(ctx context.Context, req *argus.FixApprovalListRequest) (any, int) {
 	return listFixApprovals(s, ctx, req)
 }
 
 // DecideFixApproval 裁决 pending 票（POST /fix-approvals/decide）。
-func (s *Service) DecideFixApproval(ctx context.Context, req *argus.FixApprovalDecideRequest) (*argus.FixApprovalDecideResponse, int) {
+func (s *Service) DecideFixApproval(ctx context.Context, req *argus.FixApprovalDecideRequest) (any, int) {
 	return decideFixApproval(s, ctx, req)
 }
 
@@ -29,18 +30,18 @@ func fixApprovalDeny(s *Service, ctx context.Context, action, subject string) {
 		"token_fp", TokenFPFromContext(ctx))
 }
 
-func listFixApprovals(s *Service, ctx context.Context, req *argus.FixApprovalListRequest) (*argus.FixApprovalListResponse, int) {
+func listFixApprovals(s *Service, ctx context.Context, req *argus.FixApprovalListRequest) (any, int) {
 	if !fixApprovalAdmin(ctx) {
 		fixApprovalDeny(s, ctx, "list", req.GetPlatform()+":"+req.GetOwner()+"/"+req.GetRepo())
-		return nil, http.StatusForbidden
+		return apiErr("需要业务裁定权（decide_review，maintainer 或部署超管）——平台 admin 刻意无裁定权"), http.StatusForbidden
 	}
 	platform, owner, repo, number := req.GetPlatform(), req.GetOwner(), req.GetRepo(), req.GetNumber()
 	if platform == "" || owner == "" || repo == "" || number == "" {
-		return nil, http.StatusBadRequest
+		return apiErr("platform/owner/repo/number 不能为空"), http.StatusBadRequest
 	}
 	if !s.Authorize(ctx, platform, owner, repo) {
 		fixApprovalDeny(s, ctx, "list.repo", platform+":"+owner+"/"+repo)
-		return nil, http.StatusForbidden
+		return apiErr("仓库不在 token 约束范围或无权访问"), http.StatusForbidden
 	}
 	head := req.GetHeadSha()
 	if head == "" {
@@ -49,12 +50,12 @@ func listFixApprovals(s *Service, ctx context.Context, req *argus.FixApprovalLis
 	if head != "" {
 		if _, err := ensureFixApprovalsForPR(s, ctx, platform, owner, repo, number, head, ""); err != nil {
 			s.log().Error("argus.fixapproval.ensure_failed", "error", err.Error())
-			return nil, http.StatusInternalServerError
+			return apiErr("刷新修复审批票失败（内部错误）"), http.StatusInternalServerError
 		}
 	}
 	rows, err := s.Store.ListFixApprovals(ctx, platform, owner, repo, number, head)
 	if err != nil {
-		return nil, http.StatusInternalServerError
+		return apiErr("查询修复审批票失败（内部错误）"), http.StatusInternalServerError
 	}
 	resp := &argus.FixApprovalListResponse{HeadSha: strPtr(head)}
 	for i := range rows {
@@ -63,36 +64,36 @@ func listFixApprovals(s *Service, ctx context.Context, req *argus.FixApprovalLis
 	if head != "" {
 		n, err := s.Store.CountPendingFixApprovals(ctx, platform, owner, repo, number, head)
 		if err != nil {
-			return nil, http.StatusInternalServerError
+			return apiErr("统计待裁决票失败（内部错误）"), http.StatusInternalServerError
 		}
 		resp.PendingCount = n
 	}
 	return resp, http.StatusOK
 }
 
-func decideFixApproval(s *Service, ctx context.Context, req *argus.FixApprovalDecideRequest) (*argus.FixApprovalDecideResponse, int) {
+func decideFixApproval(s *Service, ctx context.Context, req *argus.FixApprovalDecideRequest) (any, int) {
 	id := strings.TrimSpace(req.GetID())
 	decision := strings.TrimSpace(req.GetDecision())
 	if id == "" {
-		return nil, http.StatusBadRequest
+		return apiErr("id 不能为空"), http.StatusBadRequest
 	}
 	if decision != storage.FixApprovalApproved && decision != storage.FixApprovalRejected {
-		return nil, http.StatusBadRequest
+		return apiErr("decision 只支持 approved|rejected"), http.StatusBadRequest
 	}
 	if !fixApprovalAdmin(ctx) {
 		fixApprovalDeny(s, ctx, "decide", id)
-		return nil, http.StatusForbidden
+		return apiErr("需要业务裁定权（decide_review，maintainer 或部署超管）——平台 admin 刻意无裁定权"), http.StatusForbidden
 	}
 	t, err := s.Store.GetFixApproval(ctx, id)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
-			return nil, http.StatusNotFound
+			return apiErr("审批票不存在"), http.StatusNotFound
 		}
-		return nil, http.StatusInternalServerError
+		return apiErr("查询审批票失败（内部错误）"), http.StatusInternalServerError
 	}
 	if !s.Authorize(ctx, t.Platform, t.Owner, t.Repo) {
 		fixApprovalDeny(s, ctx, "decide.repo", t.Platform+":"+t.Owner+"/"+t.Repo)
-		return nil, http.StatusForbidden
+		return apiErr("仓库不在 token 约束范围或无权访问"), http.StatusForbidden
 	}
 	reason := ""
 	if req.Reason != nil {
@@ -100,7 +101,7 @@ func decideFixApproval(s *Service, ctx context.Context, req *argus.FixApprovalDe
 	}
 	changed, err := s.Store.DecideFixApproval(ctx, id, decision, TokenFPFromContext(ctx), reason)
 	if err != nil {
-		return nil, http.StatusInternalServerError
+		return apiErr("裁决审批票失败（内部错误）"), http.StatusInternalServerError
 	}
 	// 重读最终状态。
 	fresh, _ := s.Store.GetFixApproval(ctx, id)

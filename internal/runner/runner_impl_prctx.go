@@ -26,6 +26,11 @@ func buildPRContext(r *Runner, ctx context.Context, task *storage.Task) (*plugin
 	if err != nil {
 		return nil, fmt.Errorf("获取 PR 详情失败: %w", err)
 	}
+	// draft 权威守卫（#138）：API/MCP 等任务源此前只靠 poller/webhook 拦 draft，
+	// 直建任务会把草稿审一遍并回帖。此处是所有源的必经点，SkipDraft 生效即短路。
+	if cr.Draft && r.Cfg != nil && r.Cfg.SkipDraft {
+		return nil, ErrDraftSkipped
+	}
 	repo, err := r.SDK.GetRepo(ctx, task.Platform, task.Owner, task.Repo)
 	if err != nil {
 		return nil, fmt.Errorf("获取仓库信息失败: %w", err)

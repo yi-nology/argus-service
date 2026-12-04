@@ -2,11 +2,17 @@
 package runner
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/textx/textutil"
 )
+
+// ErrDraftSkipped 目标为 draft PR 且 ARGUS_SKIP_DRAFT 生效（#138）：三条任务源
+// （poller/webhook/API）对 draft 同判据收口的 runner 侧权威守卫——落终态注明
+// 原因但零外部写（不回帖、不建 marker），与「草稿不审」产品语义一致。
+var ErrDraftSkipped = errors.New("draft PR 不受理（ARGUS_SKIP_DRAFT=true）——请将 PR 标记为 Ready for review 后重新触发审查")
 
 // classifyUserFailure 将执行错误分类为（是否永久不可重试, 面向研发的脱敏排障摘要）。
 // 认证失败、权限不足、仓库/PR 不存在均属永久性故障（NoRetry=true），不再盲目排期刷屏；
@@ -14,6 +20,9 @@ import (
 func classifyUserFailure(err error) (noRetry bool, userSummary string) {
 	if err == nil {
 		return false, "审查执行失败"
+	}
+	if errors.Is(err, ErrDraftSkipped) {
+		return true, ErrDraftSkipped.Error()
 	}
 	redacted := logredact.Redact(err.Error())
 	low := strings.ToLower(redacted)

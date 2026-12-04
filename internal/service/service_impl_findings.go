@@ -28,9 +28,14 @@ func unixOrZero(t time.Time) int64 {
 
 // listFindings 的包级实现（转发壳见 service_findings.go）。
 func listFindings(s *Service, ctx context.Context, platform, owner, repo, status string, limit int) (map[string]any, int) {
+	// 参数先于装配判定（#140）：裸查询（缺坐标）此前报「platform 未在部署装配」
+	// ——把缺参误诊成未配置，运维会去找不存在的 ARGUS_PLATFORM_*。
+	if platform == "" || owner == "" || repo == "" {
+		return map[string]any{"error": "需要 platform/owner/repo 参数（findings 按仓查询，不支持裸查询）"}, http.StatusBadRequest
+	}
 	platform, _, ok := s.requirePlatform(platform)
 	if !ok {
-		return map[string]any{"error": "platform 未在部署装配（ARGUS_PLATFORM_*），无消费面"}, http.StatusBadRequest
+		return platformNotConfiguredErr(platform), http.StatusBadRequest
 	}
 	if err := validateRepoSettingsIdentity(platform, owner, repo); err != nil {
 		return map[string]any{"error": err.Error()}, http.StatusBadRequest

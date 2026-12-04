@@ -46,15 +46,16 @@ func CreateTask(ctx context.Context, c *app.RequestContext) {
 	}
 	resp, status := Svc.CreateTask(ctx, &req)
 	if status != consts.StatusOK {
+		// errDetail 优先透传 service 错误载荷（draft 拒绝等精确原因），缺载荷才回罐头文案。
 		switch status {
 		case consts.StatusForbidden:
-			mw.Fail(ctx, c, errcode.New(errcode.Forbidden, "创建任务失败（仓库不在允许清单内，或令牌无权操作该仓库）"))
+			mw.Fail(ctx, c, errcode.New(errcode.Forbidden, errDetail(resp, "创建任务失败（仓库不在允许清单内，或令牌无权操作该仓库）")))
 		case consts.StatusConflict:
-			mw.Fail(ctx, c, errcode.New(errcode.TaskConflict, "该 PR 已有正在执行的审查任务"))
+			mw.Fail(ctx, c, errcode.New(errcode.TaskConflict, errDetail(resp, "该 PR 已有正在执行的审查任务")))
 		case consts.StatusBadRequest:
-			mw.Fail(ctx, c, errcode.New(errcode.TaskCoordsInvalid, "任务参数非法，请检查平台、仓库坐标与 PR 编号"))
+			mw.Fail(ctx, c, errcode.New(errcode.TaskCoordsInvalid, errDetail(resp, "任务参数非法，请检查平台、仓库坐标与 PR 编号")))
 		default:
-			mw.ErrorResp(c, status, "创建任务失败，请稍后重试或检查平台接入状态")
+			mw.ErrorResp(c, status, errDetail(resp, "创建任务失败，请稍后重试或检查平台接入状态"))
 		}
 		return
 	}

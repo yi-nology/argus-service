@@ -11,7 +11,6 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
-	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 )
@@ -23,7 +22,11 @@ func MergeEligibility(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.MergeEligibilityRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	// bind 而非 BindAndValidate 丢错：缺 platform/owner/repo/number 时此前
+	// 泛化成「合并资格查询失败」，调用方无从自纠（#139，与 fix-approvals 同坑）。
+	if !bind(ctx, c, &req) {
+		return
+	}
 	resp, status := Svc.MergeEligibility(ctx, &req)
 	reply(c, status, resp, "合并资格查询失败")
 }

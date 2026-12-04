@@ -7,6 +7,7 @@ argus.db
 argus.db-shm
 argus.db-wal
 bin/*
+!bin/argus
 !bin/argus-amd64
 !bin/ocr-amd64
 deploy/

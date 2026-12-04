@@ -262,10 +262,30 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 			"action", "保持 running，待心跳过期重置回 pending")
 		return
 	}
+	// draft 跳过（#138）：终态注明原因，但零外部写——不回 PR 评论、不建 marker
+	//（草稿上连「审查终止」通知都不该有），审计走 announce 的 task.finished。
+	if errors.Is(runErr, ErrDraftSkipped) {
+		skipMsg := logredact.Redact(runErr.Error())
+		r.Log.Info("argus.runner.task_draft_skipped", "task", task.ID, "reason", skipMsg)
+		used := 0
+		if budget != nil {
+			used = budget.Used()
+		}
+		_, ferr := finishTask(r, ctx, terminalWrite{
+			Task: task, Cause: causeFailed, FailReason: skipMsg, Tokens: used,
+			Announce: true, NoRetry: true,
+		})
+		if ferr != nil {
+			r.Log.Warn("argus.runner.finish_failed", "task", task.ID, "error", ferr.Error())
+		}
+		return
+	}
 	errMsg := logredact.Redact(runErr.Error())
 	noRetry, userSummary := classifyUserFailure(runErr)
+	// cause 字段只在取消/接管分类下有意义（gakloop CauseOK 在此恒为普通失败），
+	// 早前记 "cause":"ok" 与 error 同现纯误导（#139）——失败日志以 error 为准。
 	r.Log.Error("argus.runner.task_failed", "task", task.ID,
-		"cause", classifyRunEnd(ctx, runErr), "no_retry", noRetry, "error", errMsg)
+		"no_retry", noRetry, "error", errMsg)
 	used := 0
 	if budget != nil { // Phase1①：panic 可能发生在 Budget 创建前
 		used = budget.Used()

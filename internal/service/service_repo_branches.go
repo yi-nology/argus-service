@@ -11,9 +11,13 @@ import (
 
 // RepoBranches 仓库分支名清单 + 默认分支（read 档；方法内仓库维度判定）。
 func (s *Service) RepoBranches(ctx context.Context, platform, owner, repo string) (map[string]any, int) {
+	// 参数先于装配判定（#140，与 findings 同坑同修）。
+	if platform == "" || owner == "" || repo == "" {
+		return map[string]any{"error": "需要 platform/owner/repo 参数"}, http.StatusBadRequest
+	}
 	platform, _, ok := s.requirePlatform(platform)
 	if !ok {
-		return map[string]any{"error": "platform 未在部署装配（ARGUS_PLATFORM_*），无分支面"}, http.StatusBadRequest
+		return platformNotConfiguredErr(platform), http.StatusBadRequest
 	}
 	if err := validateRepoSettingsIdentity(platform, owner, repo); err != nil {
 		return map[string]any{"error": err.Error()}, http.StatusBadRequest

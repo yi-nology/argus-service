@@ -25,6 +25,18 @@ func strPtrOrEmpty(s string) *string {
 	return ptrx.Of(s)
 }
 
+// apiErr 非 2xx 的可读错误载荷：handler replyMsg→errDetail 直通调用方，
+// 取代「操作失败」泛化 fallback（#139 错误诚实收口）。返回 any 是为了让
+// typed 响应的方法也能在错误路径携带原因（签名统一 (any, int)）。
+func apiErr(msg string) any { return map[string]any{"error": msg} }
+
+// platformNotConfiguredErr 平台未接入的报错载荷（#140）：此前文案指向
+// ARGUS_PLATFORM_*——配置面根本没有这个前缀（真实 env 是 ARGUS_<平台>_*，
+// 如 ARGUS_GITEA_URL/ARGUS_GITEA_TOKEN），指错排障方向。
+func platformNotConfiguredErr(platform string) map[string]any {
+	return map[string]any{"error": "platform \"" + platform + "\" 未接入：配置 ARGUS_<平台>_*_{URL,TOKEN}（如 ARGUS_GITEA_URL）或在「平台账户」添加凭据后重试"}
+}
+
 // ---------- helpers ----------
 
 // kindIDLTable IDL 枚举 → 内部 kind 词表的映射注册表（canonical 词表见

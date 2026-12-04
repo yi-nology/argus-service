@@ -12,7 +12,8 @@ import (
 )
 
 // CreateTask CLI/其他系统手动提交审查任务（🔒）。与 webhook 任务同语义（§5.1 规则 5）。
-func (s *Service) CreateTask(ctx context.Context, req *argus.CreateTaskRequest) (*argus.CreateTaskResponse, int) {
+// (any, int)：错误路径带 apiErr 可读原因（#138/#139）。
+func (s *Service) CreateTask(ctx context.Context, req *argus.CreateTaskRequest) (any, int) {
 	return createTask(s, ctx, req)
 }
 

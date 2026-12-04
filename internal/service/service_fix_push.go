@@ -21,7 +21,8 @@ type FixPushConfirmFunc func(ctx context.Context, taskID, expectedHead string) (
 	status, message, headSHA, fixStatus string, err error)
 
 // FixPushPreview 只读预览（GET /fix-push/preview）。
-func (s *Service) FixPushPreview(ctx context.Context, req *argus.FixPushPreviewRequest) (*argus.FixPushPreviewResponse, int) {
+// (any, int)：错误路径带 apiErr 可读原因（#139）。
+func (s *Service) FixPushPreview(ctx context.Context, req *argus.FixPushPreviewRequest) (any, int) {
 	return fixPushPreview(s, ctx, req)
 }
 
@@ -68,18 +69,18 @@ func latestFixPushTask(s *Service, ctx context.Context, platform, owner, repo, n
 	return nil, nil
 }
 
-func fixPushPreview(s *Service, ctx context.Context, req *argus.FixPushPreviewRequest) (*argus.FixPushPreviewResponse, int) {
+func fixPushPreview(s *Service, ctx context.Context, req *argus.FixPushPreviewRequest) (any, int) {
 	if !fixPushAdmin(ctx) {
 		fixPushDeny(s, ctx, "preview", req.GetPlatform()+":"+req.GetOwner()+"/"+req.GetRepo())
-		return nil, http.StatusForbidden
+		return apiErr("需要业务裁定权（decide_review，maintainer 或部署超管）——平台 admin 刻意无裁定权"), http.StatusForbidden
 	}
 	platform, owner, repo, number := req.GetPlatform(), req.GetOwner(), req.GetRepo(), req.GetNumber()
 	if platform == "" || owner == "" || repo == "" || number == "" {
-		return nil, http.StatusBadRequest
+		return apiErr("platform/owner/repo/number 不能为空"), http.StatusBadRequest
 	}
 	if !s.Authorize(ctx, platform, owner, repo) {
 		fixPushDeny(s, ctx, "preview.repo", platform+":"+owner+"/"+repo)
-		return nil, http.StatusForbidden
+		return apiErr("仓库不在 token 约束范围或无权访问"), http.StatusForbidden
 	}
 	resp := &argus.FixPushPreviewResponse{Message: "无任务"}
 	if s.Cfg != nil && s.Cfg.FixPushMode != "" {
@@ -93,7 +94,7 @@ func fixPushPreview(s *Service, ctx context.Context, req *argus.FixPushPreviewRe
 	if err != nil || task == nil {
 		if err != nil {
 			s.log().Error("argus.fixpush.preview_failed", "error", err.Error())
-			return nil, http.StatusInternalServerError
+			return apiErr("查询修复推送态失败（内部错误）"), http.StatusInternalServerError
 		}
 		return resp, http.StatusOK
 	}
@@ -105,7 +106,7 @@ func fixPushPreview(s *Service, ctx context.Context, req *argus.FixPushPreviewRe
 	if task.HeadSHA != "" {
 		n, err := s.Store.CountPendingFixApprovals(ctx, platform, owner, repo, number, task.HeadSHA)
 		if err != nil {
-			return nil, http.StatusInternalServerError
+			return apiErr("统计待审批票失败（内部错误）"), http.StatusInternalServerError
 		}
 		resp.PendingApprovals = int32(n)
 	}

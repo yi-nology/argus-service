@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/oekit/hertz/validatorh"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 )
 
@@ -20,7 +19,10 @@ func FixPushPreview(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.FixPushPreviewRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	// bind 而非 BindAndValidate 丢错：缺参时此前泛化成「修复推送预览失败」（#139）。
+	if !bind(ctx, c, &req) {
+		return
+	}
 	resp, status := Svc.FixPushPreview(ctx, &req)
 	reply(c, status, resp, "修复推送预览失败")
 }

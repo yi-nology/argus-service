@@ -9,7 +9,8 @@ import (
 )
 
 // MergeEligibility 只读资格查询（GET /merges/eligibility，admin 档）。
-func (s *Service) MergeEligibility(ctx context.Context, req *argus.MergeEligibilityRequest) (*argus.MergeEligibilityResponse, int) {
+// (any, int)：错误路径带 apiErr 可读原因（#139）。
+func (s *Service) MergeEligibility(ctx context.Context, req *argus.MergeEligibilityRequest) (any, int) {
 	return mergeEligibility(s, ctx, req)
 }
 

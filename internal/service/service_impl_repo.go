@@ -132,7 +132,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 // upsertRepoSettings 的包级实现（转发壳见原文件）。
 func upsertRepoSettings(s *Service, ctx context.Context, platform, owner, repo string, body []byte) (map[string]any, int) {
 	if !s.validRepoSettingsPlatform(platform) {
-		return map[string]any{"error": fmt.Sprintf("platform %q 未在部署装配（ARGUS_PLATFORM_*），无消费面", platform)}, http.StatusBadRequest
+		return platformNotConfiguredErr(platform), http.StatusBadRequest
 	}
 	if err := validateRepoSettingsIdentity(platform, owner, repo); err != nil {
 		return map[string]any{"error": err.Error()}, http.StatusBadRequest
