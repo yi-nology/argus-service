@@ -67,6 +67,20 @@ func GitHostBase(platform, baseURL string) string {
 	if i := strings.Index(u, "://"); i >= 0 && strings.EqualFold(u[i+3:], "api.github.com") {
 		return "https://github.com"
 	}
+	// gitcode：API 主机（api.gitcode.com/api/v5）≠ 克隆主机（gitcode.com），
+	// 归一（v9.10.2 GitCode 实测修复）：单 base 字段要同时喂 SDK 的 API 端点与
+	// workcopy 克隆，不归一则克隆拼到 api 主机上必挂。
+	if platform == "gitcode" {
+		if i := strings.Index(u, "://"); i >= 0 {
+			host := u[i+3:]
+			if j := strings.Index(host, "/"); j >= 0 {
+				host = host[:j]
+			}
+			if strings.EqualFold(host, "api.gitcode.com") {
+				return "https://gitcode.com"
+			}
+		}
+	}
 	return u
 }
 
@@ -201,7 +215,7 @@ func repomapGitAuthArgs(token string) []string {
 // P0-03）。
 func repoMapCloneURL(baseURL, owner, repo string) string {
 	u := strings.TrimSuffix(strings.TrimSpace(baseURL), "/")
-	for _, suffix := range []string{"/api/v1", "/api/v4", "/api/v3", "/api"} {
+	for _, suffix := range []string{"/api/v1", "/api/v4", "/api/v3", "/api/v5", "/api"} {
 		u = strings.TrimSuffix(u, suffix)
 	}
 	scheme := "https://"
