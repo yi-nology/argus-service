@@ -39,6 +39,9 @@ type SDKCtx struct {
 	// rawTokenFor 平台原始 token 获取（PAT / GitHub App）——check-runs 等
 	// provider 未暴露面的裸 HTTP 调用（T16）。NewSDKCtx 从 cfg 装配。
 	rawTokenFor func(platform string) string
+	// platformBase 平台 API base 与 TLS 策略（v9.10.4）：适配器漏映射字段时的
+	// 兜底直调（当前用于 gitcode HeadSHA 补齐）。NewSDKCtx 从 cfg 装配。
+	platformBase func(platform string) (base string, skipTLS bool)
 }
 
 // defaultSDKCallTimeout ARGUS_SDK_TIMEOUT 未配置时的兜底值。
@@ -89,6 +92,12 @@ func NewSDKCtx(cfg *config.Config, log logx.Logger) (*SDKCtx, error) {
 			return pc.Token
 		}
 		return ""
+	}
+	s.platformBase = func(platform string) (string, bool) {
+		if pc, ok := cfg.Platform(platform); ok {
+			return pc.BaseURL, pc.SkipTLS
+		}
+		return "", false
 	}
 	retry := &provider.RetryConfig{
 		MaxRetries: 1, BaseDelay: 500 * time.Millisecond, MaxDelay: 5 * time.Second,
