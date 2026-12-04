@@ -3,9 +3,12 @@ package argusctx
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
@@ -103,6 +106,71 @@ func (s *SDKCtx) gitcodeHeadSHA(ctx context.Context, owner, repo, number string)
 		return ""
 	}
 	return pr.Head.SHA
+}
+
+// gitcodeCommentID 把 GitCode 创建评论返回的 32 位 hex（实为 discussion_id）
+// 解析为平台数字评论 ID：列出 PR 评论并按 discussion_id 匹配（列表接口的 id
+// 是 int64，删除/更新端点也只认这个数字 ID）。
+// 刚创建的评论可能尚未进入列表，有限重试；失败返回 0，由调用方回退合成锚点。
+func (s *SDKCtx) gitcodeCommentID(ctx context.Context, owner, repo, number, discussionID string) int64 {
+	if discussionID == "" || s.platformBase == nil || s.rawTokenFor == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(number)
+	if err != nil {
+		return 0
+	}
+	base, skipTLS := s.platformBase("gitcode")
+	if base == "" {
+		base = "https://api.gitcode.com/api/v5"
+	}
+	tok := s.rawTokenFor("gitcode")
+	if tok == "" {
+		return 0
+	}
+	hc := &http.Client{Timeout: 15 * time.Second}
+	if skipTLS {
+		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // 平台显式要求
+	}
+	type gcComment struct {
+		ID           int64  `json:"id"`
+		DiscussionID string `json:"discussion_id"`
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		for page := 1; page <= 10; page++ {
+			u := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/comments?per_page=100&page=%d",
+				strings.TrimRight(base, "/"), owner, repo, n, page)
+			req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+			if rerr != nil {
+				return 0
+			}
+			req.Header.Set("Authorization", "Bearer "+tok)
+			resp, derr := hc.Do(req)
+			if derr != nil {
+				break
+			}
+			var comments []gcComment
+			derr = json.NewDecoder(resp.Body).Decode(&comments)
+			resp.Body.Close()
+			if derr != nil || resp.StatusCode != http.StatusOK {
+				break
+			}
+			for _, c := range comments {
+				if c.ID > 0 && c.DiscussionID == discussionID {
+					return c.ID
+				}
+			}
+			if len(comments) < 100 {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return 0
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return 0
 }
 
 // CreateCR 创建 PR/MR（v7.0 Verified Fix Loop 阶段 2：修复分支开 PR）。

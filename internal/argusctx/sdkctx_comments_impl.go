@@ -48,12 +48,18 @@ func createIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 		if dm, ok := p.(provider.DiffManager); ok {
 			noteID, err := dm.CreateNote(ctx, owner, repo, number, body)
 			if err == nil {
-				// 非数字 note ID（GitCode 32 位十六进制）→ 合成稳定锚点；纯数字平台原样。
+				// GitCode 创建响应返回的是 32 位 hex（discussion_id 系），不是列表/删除端点
+				// 认的数字 ID：先按 discussion_id 反查数字 ID，查不到才合成稳定锚点。
 				id, perr := strconv.ParseInt(noteID, 10, 64)
 				if perr != nil {
-					id = noteID64(noteID)
+					if platform == "gitcode" {
+						id = s.gitcodeCommentID(ctx, owner, repo, number, noteID)
+					}
+					if id == 0 {
+						id = noteID64(noteID)
+					}
 					s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
-						"note_id", noteID, "synthetic_id", id)
+						"note_id", noteID, "resolved_id", id)
 				}
 				return &model.IssueComment{ID: id, Body: body}, nil
 			}
@@ -106,11 +112,16 @@ func updateIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, n
 		}
 		newID, perr := strconv.ParseInt(nid, 10, 64)
 		if perr != nil {
-			// 新评论已建但 ID 为平台不透明串（GitCode 32 位 hex）：合成稳定锚点，
-			// 与 CreateNote 路径同语义——留 0 会被 poster 判「副作用结果缺 comment_id」整任务 failed。
-			newID = noteID64(nid)
+			// 换新响应同 CreateNote：GitCode hex 先反查数字 ID，失败再合成锚点——
+			// 留 0 会被 poster 判「副作用结果缺 comment_id」整任务 failed。
+			if platform == "gitcode" {
+				newID = s.gitcodeCommentID(ctx, owner, repo, number, nid)
+			}
+			if newID == 0 {
+				newID = noteID64(nid)
+			}
 			s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
-				"note_id", nid, "synthetic_id", newID, "error", perr.Error())
+				"note_id", nid, "resolved_id", newID, "error", perr.Error())
 		}
 		if derr := dm.DeleteNote(ctx, owner, repo, number, strconv.FormatInt(commentID, 10)); derr != nil {
 			s.log.Warn("argus.sdkctx.update_swap_delete_failed", "platform", platform,

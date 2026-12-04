@@ -6,6 +6,8 @@ package argusctx
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,6 +164,45 @@ func TestDeleteIssueCommentRouting(t *testing.T) {
 	f3 := &capsFake{deleteIssueErr: errors.New("no delete"), deleteNoteErr: errors.New("no note")}
 	if err := capsStub(f3).DeleteIssueComment(ctx, "gitlab", "o", "r", "1", 7); err == nil {
 		t.Fatal("两路皆败应返回错误")
+	}
+}
+
+// GitCode 创建评论返回的 hex 是 discussion_id，需反查列表里的数字 ID：
+// 数字 ID 才能被更新/删除端点使用，避免每次重跑都新建重复总结评论。
+func TestGitcodeCommentIDResolvesDiscussionID(t *testing.T) {
+	const hexID = "c2257dbb32e8a1b2c3d4e5f60718293a"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/repos/o/r/pulls/1/comments" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":206934576,"discussion_id":"` + hexID + `"}]`))
+	}))
+	defer srv.Close()
+
+	s := NewSDKCtxStubbed(nopLogx{}, nil)
+	s.platformBase = func(string) (string, bool) { return srv.URL, false }
+	s.rawTokenFor = func(string) string { return "tok" }
+
+	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", hexID); got != 206934576 {
+		t.Fatalf("discussion_id 反查数字 ID = %d, want 206934576", got)
+	}
+	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", "not-there"); got != 0 {
+		t.Fatalf("未命中应返回 0, got %d", got)
+	}
+
+	// 创建路径：GitCode hex → 数字 ID（而非合成锚点）。
+	f := &capsFake{noteID: hexID}
+	s2 := NewSDKCtxStubbed(nopLogx{}, map[string]provider.Provider{"gitcode": f})
+	s2.platformBase = func(string) (string, bool) { return srv.URL, false }
+	s2.rawTokenFor = func(string) string { return "tok" }
+	got, err := s2.CreateIssueComment(context.Background(), "gitcode", "o", "r", "1", "body")
+	if err != nil || got.ID != 206934576 {
+		t.Fatalf("GitCode 创建评论应反查数字 ID: %+v %v", got, err)
 	}
 }
 
