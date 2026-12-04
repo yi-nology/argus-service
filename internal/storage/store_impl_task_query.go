@@ -164,9 +164,12 @@ func listTasks(s *Store, ctx context.Context, status string, limit int) ([]Task,
 }
 
 // taskSummaryColumns 清单摘要列（LONGTEXT 报告/调试列不进列表，见 listTasks 注释）。
+// v9.9.1：补 fail_reason/reply_state/fix_status/silenced_*——控制台列表行此前
+// 静默丢这些运营字段（回帖语义/过期原因悬停在列表页永远为空）。
 var taskSummaryColumns = []string{
 	"id", "kind", "platform", "owner", "repo", "number", "head_sha", "event_type",
 	"status", "verdict", "runner_id", "summary_comment_id", "tokens_used", "artifacts_json",
+	"fail_reason", "reply_state", "fix_status", "silenced_floor", "silenced_cap",
 	"created_at", "started_at", "finished_at", "heartbeat_at", "updated_at",
 }
 
