@@ -97,3 +97,21 @@ kubectl -n argus logs deploy/argus --tail=100 | grep -iE 'migrate|lease|error'
 - **master01 解析 ghcr.io 间歇失败**（`dial tcp: lookup ghcr.io: Try again`）→ kubelet `ImagePullBackOff`；worker02 拉 `argus-frontend` GHCR 正常——**DNS 按节点抖，不是 GHCR 不可达**
 - 处置：Mac 构建同 commit 镜像 → `docker save` → scp → `ctr -n k8s.io images import` → `set image argus:vX.Y.Z`（本仓清单镜像名即本地 tag 名，与 CI 官方镜像同 commit 等价）
 - 节点镜像库按节点独立：import 到 A 节点后别把 Pod 调度过 B 节点（会 ImagePullBackOff）
+
+## webhook 43 直连 18999（2026-12-04 全量迁移）
+
+- **背景**：om-gitlab → 10.60.226.43 **按端口放行**（test-webhook 实弹：30899 全部
+  `Failed to open TCP connection`，**18999 返回 argus JSON 往返实证**）。45 仓 webhook
+  已全量从 215 前门切至直连 `http://10.60.226.43:18999/webhook/gitlab`；
+  `ARGUS_PUBLIC_URL=http://10.60.226.43:18999`（ensure 幂等锚+报告分享链接同源）。
+- **机制**：18999 不在 k3s NodePort 默认范围（30000-32767）→ 宿主机 iptables 跳进
+  kube-proxy `KUBE-EXT` 服务链（复刻外部 NodePort 路径，Pod 换 IP 自动跟随）。
+  安装/拆除/回滚一律走 **`bash deploy/k8s43/webhook-dnat-18999.sh install|remove`**
+  （动态解析链名，Service 重建 hash 变化也不怕；systemd 持久化
+  `argus-webhook-dnat.service` 随 k3s 自启重放）。
+- **踩坑记录**：DNAT 直接指 NodePort 30899 不通（nat 表单次遍历，DNAT 后不再进
+  kube-proxy 链）；DNAT 指 Pod IP 重启即失效；kube 链名要查 `KUBE-NODEPORTS` 子链。
+- **回滚锚**：215 前门（`http://10.44.129.215:8899/webhook/gitlab`）保留未拆——急时
+  `bash webhook-dnat-18999.sh remove` + 钩子/`ARGUS_PUBLIC_URL` 改回前门即秒级恢复。
+- **死配置待清理（不动不碍事）**：`ops/insights-qa-ticket` 已迁移仓的 405 死钩；
+  `kylin-insights-chart/frontend/server` 三仓各存一条前门改版前的 `215:30899` 旧 argus 死钩。

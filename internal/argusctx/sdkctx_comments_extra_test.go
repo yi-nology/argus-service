@@ -6,6 +6,8 @@ package argusctx
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,11 +53,15 @@ func TestCreateIssueCommentRoutesAndMasksPII(t *testing.T) {
 		t.Fatal("主路成功不应回退 IssueManager")
 	}
 
-	// note ID 不可解析：留 ID=0（调用方按 0 视为定位失效），但仍返回评论。
-	f2 := &capsFake{noteID: "not-a-number"}
+	// note ID 不可解析（GitCode 32 位 hex）：合成稳定正 int64 锚点，仍返回评论。
+	const hexNoteID = "c2257dbbc4f7a0e9c2257dbbc4f7a0e9"
+	f2 := &capsFake{noteID: hexNoteID}
 	got, err = capsStub(f2).CreateIssueComment(context.Background(), "gitlab", "o", "r", "1", "body")
-	if err != nil || got.ID != 0 {
-		t.Fatalf("不可解析 note id 应 ID=0: %+v %v", got, err)
+	if err != nil || got.ID <= 0 {
+		t.Fatalf("不可解析 note id 应合成正锚点: %+v %v", got, err)
+	}
+	if want := noteID64(hexNoteID); got.ID != want {
+		t.Fatalf("合成锚点不稳定: got %d want %d", got.ID, want)
 	}
 
 	// CreateNote 失败 → IssueManager 回退。
@@ -103,14 +109,17 @@ func TestUpdateIssueCommentRouting(t *testing.T) {
 		t.Fatalf("删除的旧 note ID = %q, want 5", f3.lastDeletedNoteID)
 	}
 
-	// 4) 换新时新 note ID 不可解析 → ID=0（缓存定位失效但评论已建）。
+	// 4) 换新时新 note ID 不可解析 → 同样合成稳定正锚点（不得留 0 触发 poster 缺 id）。
 	f4 := &capsFake{
 		updateNoteErr: errors.New("no notes"), updateCommentErr: errors.New("no edit"),
 		noteID: "abc",
 	}
 	got, err = capsStub(f4).UpdateIssueComment(ctx, "gitlab", "o", "r", "1", 5, "b")
-	if err != nil || got.ID != 0 {
-		t.Fatalf("不可解析新 note id 应 ID=0: %+v %v", got, err)
+	if err != nil || got.ID <= 0 {
+		t.Fatalf("不可解析新 note id 应合成正锚点: %+v %v", got, err)
+	}
+	if want := noteID64("abc"); got.ID != want {
+		t.Fatalf("换新合成锚点不稳定: got %d want %d", got.ID, want)
 	}
 
 	// 5) 换新 CreateNote 也失败 → 返回原 IssueManager 错误。
@@ -155,6 +164,58 @@ func TestDeleteIssueCommentRouting(t *testing.T) {
 	f3 := &capsFake{deleteIssueErr: errors.New("no delete"), deleteNoteErr: errors.New("no note")}
 	if err := capsStub(f3).DeleteIssueComment(ctx, "gitlab", "o", "r", "1", 7); err == nil {
 		t.Fatal("两路皆败应返回错误")
+	}
+}
+
+// GitCode 创建评论返回的 hex 是 discussion_id，需反查列表里的数字 ID：
+// 数字 ID 才能被更新/删除端点使用，避免每次重跑都新建重复总结评论。
+func TestGitcodeCommentIDResolvesDiscussionID(t *testing.T) {
+	const hexID = "c2257dbb32e8a1b2c3d4e5f60718293a"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/pulls/1/comments":
+			_, _ = w.Write([]byte(`[{"id":206934576,"discussion_id":"` + hexID + `"}]`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/o/r/pulls/comments/111":
+			_, _ = w.Write([]byte(`{"id":111}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/repos/o/r/pulls/comments/112":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := NewSDKCtxStubbed(nopLogx{}, nil)
+	s.platformBase = func(string) (string, bool) { return srv.URL, false }
+	s.rawTokenFor = func(string) string { return "tok" }
+
+	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", hexID); got != 206934576 {
+		t.Fatalf("discussion_id 反查数字 ID = %d, want 206934576", got)
+	}
+	if got := s.gitcodeCommentID(context.Background(), "o", "r", "1", "not-there"); got != 0 {
+		t.Fatalf("未命中应返回 0, got %d", got)
+	}
+
+	// 更新/删除必须走 /pulls/comments/{id}（issues 路径对 PR note 报 Note type 不符）。
+	if got, err := s.UpdateIssueComment(context.Background(), "gitcode", "o", "r", "1", 111, "new body"); err != nil || got.ID != 111 {
+		t.Fatalf("GitCode 更新应走 pulls 注释端点: %+v %v", got, err)
+	}
+	if err := s.DeleteIssueComment(context.Background(), "gitcode", "o", "r", "1", 112); err != nil {
+		t.Fatalf("GitCode 删除应走 pulls 注释端点: %v", err)
+	}
+
+	// 创建路径：GitCode hex → 数字 ID（而非合成锚点）。
+	f := &capsFake{noteID: hexID}
+	s2 := NewSDKCtxStubbed(nopLogx{}, map[string]provider.Provider{"gitcode": f})
+	s2.platformBase = func(string) (string, bool) { return srv.URL, false }
+	s2.rawTokenFor = func(string) string { return "tok" }
+	got, err := s2.CreateIssueComment(context.Background(), "gitcode", "o", "r", "1", "body")
+	if err != nil || got.ID != 206934576 {
+		t.Fatalf("GitCode 创建评论应反查数字 ID: %+v %v", got, err)
 	}
 }
 

@@ -103,6 +103,7 @@ func consoleTasksPagedHandler(s *Service) app.HandlerFunc {
 				"fix_status":     r.FixStatus,
 				"tokens_used":    r.TokensUsed,
 				"reply_state":    r.ReplyState,
+				"fail_reason":    r.FailReason,
 				"silenced_floor": r.SilencedFloor,
 				"silenced_cap":   r.SilencedCap,
 				"created_at":     r.CreatedAt.Unix(),

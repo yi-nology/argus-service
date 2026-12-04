@@ -1,11 +1,20 @@
 package argusctx
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
+	gitcode "github.com/yi-nology/go-gitcode"
 )
 
 // ---------- CR / diff / issue / file ----------
@@ -54,9 +63,158 @@ func call2[T1, T2 any](s *SDKCtx, ctx context.Context, platform string,
 
 // GetCR 拉取 PR 详情。
 func (s *SDKCtx) GetCR(ctx context.Context, platform, owner, repo, number string) (*model.ChangeRequest, error) {
-	return call(s, ctx, platform, func(ctx context.Context, p provider.Provider) (*model.ChangeRequest, error) {
+	cr, err := call(s, ctx, platform, func(ctx context.Context, p provider.Provider) (*model.ChangeRequest, error) {
 		return p.GetCR(ctx, owner, repo, number)
 	})
+	if err != nil || cr == nil {
+		return cr, err
+	}
+	// gitcode HeadSHA 补齐（v9.10.4）：SDK go-git-platform v1.2.0 的 gitcode
+	// 适配器 convertPullRequest 漏映射 HeadSHA（只写 SourceBranch；github/
+	// gitlab/gitee 均有）。head 空会让 workcopy 克隆、OCR、影响面全部跳过
+	// （20 环境 PR#580 实测「无 head SHA」）。用平台 client 直读 head.sha 补。
+	if cr.HeadSHA == "" && platform == "gitcode" {
+		if sha := s.gitcodeHeadSHA(ctx, owner, repo, number); sha != "" {
+			cr.HeadSHA = sha
+		}
+	}
+	return cr, nil
+}
+
+// gitcodeHeadSHA 直读 GitCode PR 的 head.sha（兜底补齐用；失败只告警）。
+func (s *SDKCtx) gitcodeHeadSHA(ctx context.Context, owner, repo, number string) (sha string) {
+	n, err := strconv.Atoi(number)
+	if err != nil {
+		return ""
+	}
+	base, skipTLS := s.platformBase("gitcode")
+	if base == "" {
+		base = "https://api.gitcode.com/api/v5"
+	}
+	tok := s.rawTokenFor("gitcode")
+	if tok == "" {
+		return ""
+	}
+	cli := gitcode.NewClientWithBaseURL(base, tok)
+	if skipTLS {
+		cli.SetHTTPClient(&http.Client{Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // 平台显式要求
+		}})
+	}
+	pr, err := cli.GetPullRequest(ctx, owner, repo, n)
+	if err != nil || pr == nil || pr.Head == nil {
+		s.log.Warn("argus.sdkctx.gitcode_head_backfill_failed", "repo", owner+"/"+repo,
+			"number", number, "error", fmt.Sprintf("%v", err))
+		return ""
+	}
+	return pr.Head.SHA
+}
+
+// gitcodeCommentID 把 GitCode 创建评论返回的 32 位 hex（实为 discussion_id）
+// 解析为平台数字评论 ID：列出 PR 评论并按 discussion_id 匹配（列表接口的 id
+// 是 int64，删除/更新端点也只认这个数字 ID）。
+// 刚创建的评论可能尚未进入列表，有限重试；失败返回 0，由调用方回退合成锚点。
+func (s *SDKCtx) gitcodeCommentID(ctx context.Context, owner, repo, number, discussionID string) int64 {
+	if discussionID == "" || s.platformBase == nil || s.rawTokenFor == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(number)
+	if err != nil {
+		return 0
+	}
+	base, skipTLS := s.platformBase("gitcode")
+	if base == "" {
+		base = "https://api.gitcode.com/api/v5"
+	}
+	tok := s.rawTokenFor("gitcode")
+	if tok == "" {
+		return 0
+	}
+	hc := &http.Client{Timeout: 15 * time.Second}
+	if skipTLS {
+		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // 平台显式要求
+	}
+	type gcComment struct {
+		ID           int64  `json:"id"`
+		DiscussionID string `json:"discussion_id"`
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		for page := 1; page <= 10; page++ {
+			u := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/comments?per_page=100&page=%d",
+				strings.TrimRight(base, "/"), owner, repo, n, page)
+			req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+			if rerr != nil {
+				return 0
+			}
+			req.Header.Set("Authorization", "Bearer "+tok)
+			resp, derr := hc.Do(req)
+			if derr != nil {
+				break
+			}
+			var comments []gcComment
+			derr = json.NewDecoder(resp.Body).Decode(&comments)
+			resp.Body.Close()
+			if derr != nil || resp.StatusCode != http.StatusOK {
+				break
+			}
+			for _, c := range comments {
+				if c.ID > 0 && c.DiscussionID == discussionID {
+					return c.ID
+				}
+			}
+			if len(comments) < 100 {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return 0
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return 0
+}
+
+// gitcodeNoteRequest 直接调用 GitCode PR 注释端点 /pulls/comments/{id}。
+// PR note 的更新/删除只能走该路径：SDK 的 issues 路径对 PR note 返回
+// 「Note type is not correct」。返回 HTTP 状态码；网络/构造失败返回 0。
+func (s *SDKCtx) gitcodeNoteRequest(ctx context.Context, method, owner, repo, commentID, body string) int {
+	if s.platformBase == nil || s.rawTokenFor == nil {
+		return 0
+	}
+	base, skipTLS := s.platformBase("gitcode")
+	if base == "" {
+		base = "https://api.gitcode.com/api/v5"
+	}
+	tok := s.rawTokenFor("gitcode")
+	if tok == "" {
+		return 0
+	}
+	hc := &http.Client{Timeout: 15 * time.Second}
+	if skipTLS {
+		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // 平台显式要求
+	}
+	var rdr io.Reader
+	if body != "" {
+		payload, _ := json.Marshal(map[string]string{"body": body})
+		rdr = bytes.NewReader(payload)
+	}
+	u := fmt.Sprintf("%s/repos/%s/%s/pulls/comments/%s", strings.TrimRight(base, "/"), owner, repo, commentID)
+	req, err := http.NewRequestWithContext(ctx, method, u, rdr)
+	if err != nil {
+		return 0
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode
 }
 
 // CreateCR 创建 PR/MR（v7.0 Verified Fix Loop 阶段 2：修复分支开 PR）。

@@ -319,6 +319,9 @@ func TestGitHostBase(t *testing.T) {
 		{"gitea", "", ""},
 		{"gitea", "https://gitea.example.com", "https://gitea.example.com"},
 		{"github", "file:///tmp/bare.git", "file:///tmp/bare.git"},
+		// gitcode：API 主机归一到克隆主机（v9.10.2 实测修复）。
+		{"gitcode", "https://api.gitcode.com/api/v5", "https://gitcode.com"},
+		{"gitcode", "https://gitcode.com", "https://gitcode.com"},
 	}
 	for _, c := range cases {
 		if got := GitHostBase(c.platform, c.baseURL); got != c.want {
@@ -338,5 +341,8 @@ func TestCloneURLPlatformAware(t *testing.T) {
 	}
 	if got := CloneURL("gitlab", "https://gitlab.com/api/v4", "g", "r"); got != "https://gitlab.com/g/r.git" {
 		t.Errorf("gitlab 路径式 API 应剥后缀: %q", got)
+	}
+	if got := CloneURL("gitcode", "https://api.gitcode.com/api/v5", "yi-nology", "iam-server"); got != "https://gitcode.com/yi-nology/iam-server.git" {
+		t.Errorf("gitcode API base 应得 gitcode.com 克隆 URL: %q", got)
 	}
 }

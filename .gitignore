@@ -94,3 +94,6 @@ web/.vuepress/dist/
 # 覆盖率跑批产物（baseline 文件入库，profile 不入库）
 coverage.out
 coverage.txt
+
+# 本地 GUI 测试截图（Playwright 实弹产物）
+/gui-test-screenshots/
