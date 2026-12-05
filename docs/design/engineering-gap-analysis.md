@@ -183,7 +183,7 @@ Argus 的**后端工程纪律已是业界第一梯队**（架构可执行门禁�
 | # | 缺口 | 建议 |
 |---|---|---|
 | G10 | 无 SSO/OIDC/SCIM（CAPABILITY-MATRIX 明确划出范围外） | 若面向企业私有化，SSO 是采购门槛；先做 OIDC，SCIM 后置 |
-| G11 | 审计日志无查询面（仅日志行 + 可选转发） | 落库 + `/audit` 查询 API + 前端审计页（read_audit 权限已预留） |
+| G11 | 审计日志无查询面（仅日志行 + 可选转发） | 落库 + `/audit` 查询 API + 前端审计页（read_audit 权限把关） |
 | G12 | 无 CODEOWNERS 感知的审查者路由 | 解析 CODEOWNERS，按路径指派人工复核者 |
 | G13 | 无 PR 描述/工单双向回写（Jira/Linear 状态联动） | 需求复核结论回写工单 |
 | G14 | 插件无市场/版本化（`plugins.yaml` 静态） | 插件清单版本化 + 兼容性声明 |
@@ -423,5 +423,5 @@ motion:    120 / 180 / 240 ms，ease-out，仅 transform/opacity
 - **P0 残余**：✅ G2 Checks API 注解化 · ✅ G3 建议采纳回流 · ✅ G4 出站 webhook 签名订阅
 - **P1**：✅ G5 Learnings 透明面 · ✅ G6 dryRun eval API + F2/成本口径 · ✅ G7 effort 分档 · ✅ G8 commit 级批准贴标
 - **调试面残余**：✅ D2 任务级 trace 根 · ✅ D3 错误码表 · ✅ D4 webhook 载荷重放 · ✅ D5 慢阶段采样 · ◐ D6 service/runner 覆盖率（套件在，两包基线仍垫底）· ✅ D7 OpenAPI + CI 门禁 · ✅ D8 前端错误上报
-- **F3 企业化**：✅ G11 审计查询面（**前端审计页待做**：read_audit 权限已预留）· ✅ G12 CODEOWNERS 路由（**通知/指派集成待做**：owners 已落任务 artifacts）· ✅ G14 插件版本化 · ⬜ G10 OIDC SSO · ⬜ G13 工单双向回写
+- **F3 企业化**：✅ G11 审计查询面 + 前端审计页（AuditLog 挂 `/audit` 路由，listAudits/exportAuditsBlob 对 `/console/audits{,/export}`，read_audit 权限把关）· ✅ G12 CODEOWNERS 路由（**通知/指派集成待做**：owners 已落任务 artifacts）· ✅ G14 插件版本化 · ⬜ G10 OIDC SSO · ⬜ G13 工单双向回写
 - **架构重构**：转发壳合并（326 个壳 + ctx 非首参）· Runner/Service 上帝结构拆分 · mergeConfirm 等 4 个超大函数 · 前端 vitest/Playwright 测试起步
