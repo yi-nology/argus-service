@@ -174,7 +174,7 @@ Argus 的**后端工程纪律已是业界第一梯队**（架构可执行门禁�
 |---|---|---|---|
 | G5 | 学习环无「透明度 + 审批」面：FP suppress 存在但用户看不见「系统学到了什么」 | CodeRabbit Learnings（org/路径作用域 + admin 审批 + 仪表盘）、Greptile Suggested Rules（约 10 个 PR 后自动学规则） | 把 `pattern`/`regret` 原料升格为可查询的 Learnings 面 + 管理员批准流 |
 | G6 | eval 未对客暴露：无 dryRun API、无 per-finding resolution 统计、无成本/PR·成本/bug 口径 | BugBot `dryRun` + `/analytics/team/bugbot-reviews`；Greptile CLI eval 协议（pinned-SHA + precision/recall）；CodeReviewBench 用 **F2**（recall 加权） | 暴露 `POST /tasks?dry_run=1`（分析不回帖不计副作用）+ findings 解析率统计 + F2/成本口径 |
-| G7 | 无面向用户的 effort/严格度分档 | Copilot Lite/Balanced/Max/Adaptive、Greptile Base/Plus/Apex/Auto、BugBot low/default/high/**smart** | repo-settings 增加 `effort: low\|standard\|strict\|adaptive`（adaptive 按 PR 体量/风险选档），映射到插件 budget 与采样数 |
+| G7 | effort 分档 | 已落地：repo-settings effort(low\|standard\|strict\|adaptive)+EffortVocab 校验、EffortBudgetScale(low×0.5/strict×2)、EffortReviewN(strict=2)、resolveEffort adaptive 按 diff 体量/高危路径升 strict、loadTaskKnobs 预算接线、buildPluginTask ReviewN 接线、effort_test.go。本机无 Go 工具链，test 待复验 |
 | G8 | 无 commit 级「本次 head 通过」自动贴标 | Qodo「Qodo approved」标签随新 commit 自动撤回；Copilot 自动批准计入合并要求 | 资格门通过时贴 `argus/approved@<sha>` 标签，head 变更自动移除 |
 | G9 | 行内无 thread/resolve 生命周期（平台侧） | CodeRabbit/Greptile/Qodo 皆有 | 若平台支持，回复原评论形成 thread 并在修复后 resolve |
 
