@@ -56,6 +56,41 @@ func TestRenderHTML(t *testing.T) {
 	}
 }
 
+// TestRenderHTMLEscapesInlineJSHandlers 内联 onclick 的 JS 字符串上下文转义
+// （2026-12-05 审计）：文件路径来自被审仓（PR 作者可控），带 ' 或 \ 可闭合
+// JS 字符串注入脚本；共变区块走服务端拼接，必须是 HTML 属性转义后的引号，
+// 面板模板的动态值必须走 jsesc（JS 转义 + HTML 转义）。
+func TestRenderHTMLEscapesInlineJSHandlers(t *testing.T) {
+	const evil = "evil');alert(1);//"
+	s := &Snapshot{
+		Version: 1,
+		Changed: []string{"ok.go"},
+		Nodes: []Node{
+			{ID: "file:ok.go", Kind: "file", Label: "ok.go"},
+			{ID: "file:" + evil, Kind: "file", Label: evil},
+		},
+		Coupling: []Couple{{File: evil, Other: "ok.go", Count: MinCoupleCount}},
+	}
+	page := RenderHTMLFull(s, "task-x", ViewOpts{})
+	if page == "" {
+		t.Fatal("非空快照应渲染")
+	}
+	// 服务端共变区块：引号必须被 HTML 转义（&#34; / &#39;），不能原样落进属性。
+	if strings.Contains(page, `focusFileNode("file:`+evil) {
+		t.Fatalf("共变内联 handler 未做属性转义")
+	}
+	if !strings.Contains(page, "&#34;file:evil&#39;);alert(1);//") {
+		t.Fatal("共变路径的 JS 字符串未按 HTML 属性转义")
+	}
+	// 面板模板：动态值必须走 jsesc（旧实现 focusFileNode('file:'+esc(o) 只做文本转义）。
+	if !strings.Contains(page, `focusFileNode(\'file:'+jsesc(o)`) {
+		t.Fatal("面板模板应使用 jsesc 转义路径")
+	}
+	if strings.Contains(page, `focusFileNode(\'file:'+esc(o)`) {
+		t.Fatal("面板模板仍在使用裸 esc 拼接内联 JS")
+	}
+}
+
 // TestNoDanglingEdges 不变量：所有边的端点必须落在节点集内。回归锚——
 // v3.183.0 曾因改动包挂边漏 file: 前缀产 3 条悬挂边，SVG/mermaid 双面静默丢边。
 func TestNoDanglingEdges(t *testing.T) {

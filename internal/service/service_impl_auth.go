@@ -93,15 +93,24 @@ func bearerMiddleware(s *Service) app.HandlerFunc {
 }
 
 // tokenRateOK 的包级实现（转发壳见原文件）。
+// apiRateLimiterMaxEntries 未认证限流桶的容量护栏（2026-12-05 审计）：
+// 限速发生在 token 校验之前，攻击者持续发送唯一 Bearer 值可在 TTL 窗口内
+// 无界增长 keyed map（TTL 1h + 30min 清扫）；4096 个桶远大于真实 token 规模
+// （API token/会话数量级为十位），只封死内存膨胀面。
+const apiRateLimiterMaxEntries = 4096
+
 func tokenRateOK(s *Service, ctx context.Context, rawToken string) bool {
 	if s.Cfg == nil || s.Cfg.APIRateRPM <= 0 {
 		return true
 	}
 	rpm := s.Cfg.APIRateRPM
 	s.rateOnce.Do(func() {
-		s.rateLimiter = ratelimit.NewKeyedLimiter(func() ratelimit.Limiter {
+		s.rateLimiter = ratelimit.NewKeyedLimiterOf[string](func() ratelimit.Limiter {
 			return ratelimit.NewTokenBucket(rate.Limit(float64(rpm)/60.0), max(10, rpm/6))
-		}, time.Hour)
+		},
+			ratelimit.WithIdleTTL[string](time.Hour),
+			ratelimit.WithMaxEntries[string](apiRateLimiterMaxEntries),
+		)
 	})
 	// #104：限速键并入租户段——同 token 在不同租户维度独立桶（token 已带
 	// 租户声明时 tokenHash 天然分桶；ctx 租户作第二维度兜内部路径）。
@@ -119,9 +128,10 @@ func authorizeTask(s *Service, ctx context.Context, platform, owner, repo string
 }
 
 // authorizeEvent 的包级实现（转发壳见原文件）。事件租户维度（#105）：
-// local/空坐标事件没有仓坐标可判，按事件 Tenant 与 ctx 租户比对——同租户
-// 或双方 default 放行；跨租户拒绝（此前 local 直通=任意 read token 可见
-// 全部 local 任务元数据的串扰面）。
+// local/空坐标事件没有仓坐标可判，按事件 Tenant 与 ctx 租户比对——**严格同租户**
+// 放行；事件不带租户字段的旧事件归 default，只有 default 调用方可见（2026-12-05
+// 审计修正：旧条件 `et != caller && et != Default` 把 default 事件对任意租户放行，
+// 非 default read token 可持续收到默认租户 repo/PR/task 元数据）。
 func authorizeEvent(s *Service, ctx context.Context, platform, owner, repo, evTenant string) bool {
 	caller := tenant.FromContext(ctx)
 	et := tenant.Normalize(evTenant)
@@ -131,9 +141,8 @@ func authorizeEvent(s *Service, ctx context.Context, platform, owner, repo, evTe
 	if platform == "local" {
 		return et == caller // local 空坐标：纯租户维度（替代旧直通）
 	}
-	if et != caller && et != tenant.Default {
-		return false // 事件租户与调用租户不匹配（事件不带租户字段的旧事件
-		// 归 default——与 default 调用方互见，跨租户不可见）
+	if et != caller {
+		return false // 跨租户一律不可见（含 default 事件对非 default 调用方）
 	}
 	tp := TokenReposFromContext(ctx)
 	if tp == "" {

@@ -145,4 +145,12 @@ func TestAuthorizeEventFilter(t *testing.T) {
 			t.Fatalf("AuthorizeEvent(%s/%s/%s)=%v 期望 %v", c.platform, c.owner, c.repo, got, c.want)
 		}
 	}
+	// 2026-12-05 审计：default 事件不得对非 default 租户放行（严格同租户）。
+	ctxA := tenant.NewContext(context.Background(), "tenant-a")
+	if svc.AuthorizeEvent(ctxA, "gitea", "myorg", "app", tenant.Default) {
+		t.Fatal("非 default 租户不得看见 default 租户事件")
+	}
+	if !svc.AuthorizeEvent(ctxA, "gitea", "myorg", "app", "tenant-a") {
+		t.Fatal("同租户事件应放行")
+	}
 }

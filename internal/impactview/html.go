@@ -218,7 +218,7 @@ func couplingDetails(s *Snapshot) string {
 			continue
 		}
 		b.WriteString(`<div class="cplrow" onclick="window.focusFileNode &amp;&amp; window.focusFileNode(` +
-			strconv.Quote("file:"+c.File) + `)">` +
+			html.EscapeString(strconv.Quote("file:"+c.File)) + `)">` +
 			html.EscapeString(shortLabel(c.File)) + ` ↔ ` + html.EscapeString(shortLabel(c.Other)) +
 			` <b>×` + fmt.Sprint(c.Count) + `</b>（同 commit 共现）</div>`)
 	}
