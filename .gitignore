@@ -72,6 +72,8 @@ test/quality/results/
 /argus
 /argus-copilot
 /dbcopy
+# OpenAPI 生成器构建残留（make openapi-gen 走 go run ./scripts/openapi-gen，根目录二进制勿入库）
+/openapi-gen
 
 # 本地工具缓存与验证截图（工作树卫生，v5.1.1）
 .playwright-mcp/

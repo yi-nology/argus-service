@@ -11,8 +11,8 @@
 //
 // # 模式
 //
-// ARGUS_OUTBOUND_MODE=off|warn|enforce，缺省 warn：记录违规但放行，首版不
-// 改变线上行为；e2e 通过后切 enforce。off 完全旁路。
+// ARGUS_OUTBOUND_MODE=off|warn|enforce，缺省 enforce（fail-closed：拒绝违规
+// 出站）；warn 记录违规但放行（灰度观测面）。off 完全旁路。
 //
 // # 逐跳
 //

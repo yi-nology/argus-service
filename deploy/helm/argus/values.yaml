@@ -38,6 +38,8 @@ podAnnotations:
   prometheus.io/scrape: "true"
   prometheus.io/port: "8899"
   prometheus.io/path: "/metrics"
+# 注意：ARGUS_METRICS_AUTH 默认开（#106 多租户指标含租户负载信息），无 token
+# 抓取会 401。需要无鉴权抓取时在 config 里显式加 ARGUS_METRICS_AUTH: "0"。
 
 # ---- 资源配额（k8s43 在役值为锚；新集群按负载调整）----
 resources:

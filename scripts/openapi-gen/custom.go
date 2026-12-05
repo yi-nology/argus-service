@@ -1,5 +1,10 @@
 // custom.go —— 手挂路由的 OpenAPI 补录（registerCustom 五端点 + G5 learnings
 // 三端点）。与 main.go 的 paths 段衔接：同路径多方法共享路径块。
+//
+// 已知覆盖面（不静默）：本表只收录对外契约的稳定子集（公共探针/MCP/learnings/
+// telemetry/platforms/tenants）。SSO、审计、批次控制台、controlplane webhook
+// 等手挂路由尚未收录——增补前先定 schema；当前完整路由面以
+// docs/guide/API-COMPAT.md 为准（此处是生成器缺口，不是服务缺口）。
 
 package main
 
@@ -20,7 +25,7 @@ func renderCustomPaths(e *emitter, emitted map[string]bool) {
 		{"get", "/healthz", "health.PingHandler", "进程存活探针（零依赖；统一信封）", true, "envelope"},
 		{"get", "/readyz", "health.NewHealthHandler", "就绪探针（DB/LLM/守卫检查，任一失败 503）", true, "envelope"},
 		{"get", "/version", "versionh.Handler", "版本元数据（ldflags 注入值 + uptime）", true, "envelope"},
-		{"get", "/metrics", "hertzmetrics.MetricsHandlerFor", "Prometheus 指标（ARGUS_METRICS_AUTH=1 时挂 Bearer）", true, "text"},
+		{"get", "/metrics", "hertzmetrics.MetricsHandlerFor", "Prometheus 指标（ARGUS_METRICS_AUTH 默认开、要求 Bearer；=0 显式关闭时为公开端点）", false, "text"},
 		{"get", "/mcp", "mcpserver.HertzBridge", "MCP streamable http（Bearer；JSON-RPC 2.0 裸协议体，无信封）", false, "jsonrpc"},
 		{"post", "/mcp", "mcpserver.HertzBridge", "MCP streamable http（Bearer；JSON-RPC 2.0 裸协议体，无信封）", false, "jsonrpc"},
 		{"delete", "/mcp", "mcpserver.HertzBridge", "MCP 会话终止（Bearer）", false, "jsonrpc"},

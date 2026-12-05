@@ -1530,8 +1530,7 @@ paths:
     get:
       summary: "hertzmetrics.MetricsHandlerFor"
       operationId: "get__metrics"
-      description: "Prometheus 指标（ARGUS_METRICS_AUTH=1 时挂 Bearer）"
-      security: []
+      description: "Prometheus 指标（ARGUS_METRICS_AUTH 默认开、要求 Bearer；=0 显式关闭时为公开端点）"
       responses:
         '200':
           description: "Prometheus 文本指标（非信封）"

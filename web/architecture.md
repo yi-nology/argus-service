@@ -126,7 +126,7 @@ Argus 是单二进制审查平台，但通用能力几乎全部下沉到四个�
 <div class="layer-row"><span class="lay-tag">L3 能力</span><div class="lay-body"><b>领域能力</b><small>service 门面 · storage · impactview 影响面 · poster 回帖 · qa 问答 · semsearch 检索</small></div></div>
 <div class="layer-row"><span class="lay-tag">L4 插件</span><div class="lay-body"><b>核心扩展点</b><small>plugin：Registry（插件注册）→ Dispatcher（路由/编队）→ Merger（合并/抑制）</small></div></div>
 <div class="layer-row"><span class="lay-tag">L1 形态</span><div class="lay-body"><b>接入适配</b><small>webhook / poller · TaskAPI · MCP / A2A · CLI 副驾——形态是适配器，加接入不动核心</small></div></div>
-<div class="layer-row"><span class="lay-tag">L0 底座</span><div class="lay-body"><b>纯底座（零 internal 依赖）</b><small>config · langcap 语言矩阵 · codesearch · semsearch · storage 方言——make arch 门禁守方向</small></div></div>
+<div class="layer-row"><span class="lay-tag">L0 底座</span><div class="lay-body"><b>纯底座（零 internal 依赖）</b><small>config · codesearch · semsearch · storage 方言——make arch 门禁守方向</small></div></div>
 </div>
 </div>
 
@@ -136,6 +136,6 @@ Argus 是单二进制审查平台，但通用能力几乎全部下沉到四个�
 
 - **换库不伤领域**：平台 API 改版、LLM 换代、日志/存储底座升级，都发生在共享库层——argus 的领域代码（R1–R5、真值表、影响面）不受波及。
 - **通用能力一处修全局受益**：词法索引（textx）、韧性 LLM 客户端（oekit/oagentkit 系）在多项目复用，修一次全员升级。
-- **防漂移有门禁**：平台词表（config.SupportedPlatforms ↔ SDK registry）、语言矩阵（internal/langcap ↔ 各能力面）、MCP 描述词表——三处一致性都有 CI 测试钉死，架构图上的每一层都有对账单。
+- **防漂移有门禁**：平台词表（config.SupportedPlatforms ↔ SDK registry）、语言矩阵（textx/codeintel ↔ 各能力面）、MCP 描述词表——三处一致性都有 CI 测试钉死，架构图上的每一层都有对账单。
 
 仓内更细的架构叙述（包级依赖矩阵、信任分层、数据面）见 [ARCHITECTURE.md](https://github.com/yi-nology/argus-service/blob/main/ARCHITECTURE.md) 与 [docs/design/architecture-deep-dive.md](https://github.com/yi-nology/argus-service/blob/main/docs/design/architecture-deep-dive.md)。

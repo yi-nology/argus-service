@@ -24,7 +24,7 @@ data:
         skills: [code-review]
         needs: [diff, repo-file-read]
         cost: standard
-        timeout: 120s
+        timeout: 600s
 
       - name: security
         kind: builtin
@@ -32,7 +32,7 @@ data:
         needs: [diff, repo-file-read]
         lockRepoConfig: true
         cost: heavy
-        timeout: 120s
+        timeout: 600s
 
       # cli/remote 插件示例见仓库根 plugins.example.yaml；
       # 集群内 cli 二进制需自行打进镜像或挂载（§8 供应链信任：路径白名单）。

@@ -73,10 +73,11 @@ e2e:
 	go test ./test/e2e/ -count=1 -v
 
 # 可执行架构守卫：architecture-policy.yaml + kernel archcheck（声明面=可执行面）
-# + 包文档完整性（archcheck 不覆盖的那一项）。依赖方向变更先改 policy。
+# + 包文档完整性与部署形态清单一致性（archcheck 不覆盖的那两项）。
+# 依赖方向变更先改 policy；新增部署形态把路径加进 test/arch。
 arch:
 	go run . archcheck
-	go test ./test/arch/ -count=1 -run TestPackageDocs
+	go test ./test/arch/ -count=1
 
 # 版本一致性门禁（#65）：Chart/README/CHANGELOG/releases 五处同源（tag 构建加
 # git tag 对账）。发布只改一处版本源：scripts/sync-version.sh <vX.Y.Z>。
