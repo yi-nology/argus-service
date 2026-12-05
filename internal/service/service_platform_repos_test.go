@@ -15,6 +15,7 @@ import (
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // reposFakePR 打桩平台：ListRepos 供发现面；其余借嵌入接口（不应触达）。
@@ -115,5 +116,44 @@ func TestPlatformReposRegister(t *testing.T) {
 	// 空坐标不计、未知平台拒载。
 	if _, status := s.RegisterPlatformRepos(ctx, RegisterReposInput{Platform: "nope", Repos: []PlatformRepoRef{{Owner: "a", Repo: "b"}}}); status != 400 {
 		t.Fatalf("未知平台 status=%d, want 400", status)
+	}
+}
+
+// TestPlatformReposRegisterTenantConflictProtected 归属保护（2026-12-05 审计）：
+// 租户 admin 不得覆盖其他租户已登记的仓库映射（webhook 事件路由可被劫持）；
+// default 租户实例管理员可显式改派。
+func TestPlatformReposRegisterTenantConflictProtected(t *testing.T) {
+	st, err := storage.Open(filepath.Join(t.TempDir(), "pr.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := &Service{Cfg: &config.Config{}, Store: st}
+	ctx := context.Background()
+
+	adminCtx := func(tid string) context.Context {
+		c := ContextWithSession(ContextWithScope(ctx, "admin"), "u-"+tid, storage.RoleAdmin)
+		return tenant.NewContext(c, tid)
+	}
+	in := RegisterReposInput{Platform: "gitlab", Repos: []PlatformRepoRef{{Owner: "obs", Repo: "tools"}}}
+	if data, status := s.RegisterPlatformRepos(adminCtx("tenant-b"), in); status != 200 || data["registered"].(int) != 1 {
+		t.Fatalf("tenant-b 首次登记失败: status=%d data=%+v", status, data)
+	}
+
+	// tenant-a 尝试覆盖：不得生效，返回 conflicts。
+	data, status := s.RegisterPlatformRepos(adminCtx("tenant-a"), in)
+	if status != 200 || data["registered"].(int) != 0 || data["conflicts"].(int) != 1 {
+		t.Fatalf("跨租户覆盖应被拒: status=%d data=%+v", status, data)
+	}
+	if tid, _ := st.ResolveTenantRepo(ctx, "gitlab", "obs", "tools"); tid != "tenant-b" {
+		t.Fatalf("映射被越权改写: %s", tid)
+	}
+
+	// 实例管理员（default 租户）可显式改派。
+	if data, status := s.RegisterPlatformRepos(adminCtx("default"), in); status != 200 || data["registered"].(int) != 1 {
+		t.Fatalf("实例管理员改派失败: status=%d data=%+v", status, data)
+	}
+	if tid, _ := st.ResolveTenantRepo(ctx, "gitlab", "obs", "tools"); tid != "default" {
+		t.Fatalf("实例管理员改派未生效: %s", tid)
 	}
 }

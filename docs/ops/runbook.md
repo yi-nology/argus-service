@@ -683,7 +683,7 @@ grep "argus.ocrdeleg" /var/log/argus.log | tail -5
 | `ARGUS_COMMENT_CONCURRENCY` | `2` | 评论回帖并发数 |
 | `ARGUS_TASK_MAX_RETRIES` | `2` | failed 任务自动重试上限（指数退避 5m×3^n 封顶 1h；0=禁用重试） |
 | `ARGUS_WORKER_GRACE` | `60s` | worker 优雅停机时等待在途任务的时长（超时硬取消） |
-| `ARGUS_METRICS_AUTH` | `false` | /metrics 鉴权开关（开启后需 `Authorization: Bearer $ARGUS_APITOKEN`） |
+| `ARGUS_METRICS_AUTH` | `true` | /metrics 鉴权开关（#106 默认开，需 `Authorization: Bearer $ARGUS_APITOKEN`；`=0` 显式关闭供无 token 抓取） |
 | `ARGUS_DEBUG` | `false` | 留存阶段调试产物 |
 | `ARGUS_POLL_INTERVAL` | `0` | 轮询间隔（0=关闭） |
 | `ARGUS_POLL_REPOS` | 空 | 轮询仓库列表 |
@@ -694,7 +694,7 @@ grep "argus.ocrdeleg" /var/log/argus.log | tail -5
 | `ARGUS_MODEL_CONTEXT_TOKENS` | `128000` | 模型上下文窗口 |
 | `ARGUS_WEBHOOK_MAX_BODY` | `1048576` | Webhook 请求体上限（字节） |
 | `ARGUS_SINK_URL` / `ARGUS_SINK_TOKEN` | 空 | 结果上报 sink（v3.9.0）：审查完成后 push 给 review-service；URL 非空即启用，失败只告警 |
-| `ARGUS_SINK_EGRESS` | `enforce` | sink 出站守卫两态（v7.4.0 #44）：仅 `warn` 为影子档（违规留痕后放行，灰度实测拦截面），其余值一律 enforce（违规拒发） |
+| `ARGUS_OUTBOUND_MODE` / `ARGUS_OUTBOUND_ALLOW` | `enforce` / 空 | 出站 SSRF 守卫全局开关（v7.4.0 内核出站守卫收编，替代已删除的 `ARGUS_SINK_EGRESS`）：`off|warn|enforce`，缺省 `enforce`；`ALLOW` 为公网 host 白名单（只豁免名字层，不放行私网）。sink 上报同受该开关约束 |
 | `ARGUS_OCR_BIN` / `ARGUS_OCR_TIMEOUT` | 空 / `90s` | OCR delegate 委托前置（v3.9.0）：OCR 文件分诊+仓库规则注入 R4 |
 | `ARGUS_OCR_HISTORY_DIR` | 空 | OCR 原始产物留档目录（delegate/ocrshim 双通道，v3.9.0） |
 | `ARGUS_REACT_MAX_ITERATIONS` | `12` | builtin ReAct 迭代上限 |

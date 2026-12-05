@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -45,6 +46,10 @@ func TestClassifyUserFailure(t *testing.T) {
 		{"429限流", "429 Too Many Requests rate limit exceeded", false, "限流"},
 		{"超时", "context deadline exceeded", false, "超时"},
 		{"凭据脱敏", "dial failed Authorization: Bearer sk-secret-99999999", false, ""},
+		// 2026-12-05 审计：裸 "not found" 不再判永久失败（LLM/插件文案常含它，
+		// 误判会让一次瞬时/配置错误永久 NoRetry 且文案指向仓库不存在）。
+		{"模型不存在可重试", "openai: model not found: qwen-x", false, ""},
+		{"插件命令不存在可重试", "exec: \"ocr\": command not found", false, ""},
 	}
 	for _, c := range cases {
 		noRetry, summary := classifyUserFailure(errors.New(c.errText))
@@ -57,6 +62,11 @@ func TestClassifyUserFailure(t *testing.T) {
 		if strings.Contains(summary, "sk-secret-99999999") {
 			t.Errorf("%s: summary leaked secret: %q", c.name, summary)
 		}
+	}
+	// 类型化哨兵优先于文案：SDK 的 ErrNotFound 即使文案无 "404" 也判永久失败。
+	if noRetry, summary := classifyUserFailure(fmt.Errorf("sdk: %w", provider.ErrNotFound)); !noRetry ||
+		!strings.Contains(summary, "不存在") {
+		t.Errorf("provider.ErrNotFound 应判永久失败: noRetry=%v summary=%q", noRetry, summary)
 	}
 }
 

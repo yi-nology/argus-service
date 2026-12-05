@@ -65,7 +65,7 @@ func tplScriptPanelFile() string {
   // v6.9.3 方向 E：被折叠函数可点击 → 触发搜索定位（v6.9.2 展示版的交互超集）
   const folded=folddata[n.id]||[];
   if(folded.length){
-   extra+='<h3 style="margin-top:12px">被折叠函数 '+folded.length+'</h3>'+folded.map(fn=>'<div class="kv cplrow" onclick="q.value=\''+esc(fn).replace(/'/g,"\\'")+';q.dispatchEvent(new Event(\'input\'))">'+esc(fn)+'</div>').join('');
+   extra+='<h3 style="margin-top:12px">被折叠函数 '+folded.length+'</h3>'+folded.map(fn=>'<div class="kv cplrow" onclick="q.value=\''+jsesc(fn)+';q.dispatchEvent(new Event(\'input\'))">'+esc(fn)+'</div>').join('');
   }
   const fds=(data.func_diffs||[]).filter(fd=>fd.file===filePath);
   if(fds.length){
@@ -81,7 +81,7 @@ func tplScriptPanelFile() string {
   if(coup.length){
    extra+='<h3 style="margin-top:12px">历史共变 '+coup.length+'</h3>'+coup.map(c=>{
     const o=c.other===filePath?c.file:c.other;
-    return '<div class="cplrow" onclick="window.focusFileNode && window.focusFileNode(\'file:'+esc(o)+'\')">'+esc(o)+' ×'+c.count+'</div>';
+    return '<div class="cplrow" onclick="window.focusFileNode && window.focusFileNode(\'file:'+jsesc(o)+'\')">'+esc(o)+' ×'+c.count+'</div>';
    }).join('');
   }
   // v5.8.0/v5.8.2 审查意见挂图+历史档案：该文件的 findings 与跨 MR 意见史
@@ -95,7 +95,7 @@ func tplScriptPanelFile() string {
     const sev={high:'🔴',medium:'🟡',critical:'🔴',low:'🟢'};
     extra+='<h3 style="margin-top:12px">审查意见 '+fs.length+'</h3>'+fs.map(f=>
      '<div class="kv">'+(sev[(f.severity||'').toLowerCase()]||'⚪')+' <b>'+(f.line||'?')+':</b> '+esc(f.comment)
-     +(f.fp?' <span class="cplrow" title="点击复制修复指令" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'fix fp:'+esc(String(f.fp).slice(0,8))+'\')">📋fp:'+esc(String(f.fp).slice(0,8))+'</span>':'')+'</div>').join('')
+     +(f.fp?' <span class="cplrow" title="点击复制修复指令" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'fix fp:'+jsesc(String(f.fp).slice(0,8))+'\')">📋fp:'+esc(String(f.fp).slice(0,8))+'</span>':'')+'</div>').join('')
      +'<div class="kv" style="color:#64748b">完整意见与修复建议见任务报告</div>';
    }
   }
@@ -105,7 +105,7 @@ func tplScriptPanelFile() string {
   +(n.detail?'<div class="kv"><b>详情</b>'+esc(n.detail)+'</div>':'')
   +'<div class="kv"><b>ID</b>'+esc(n.id)+'</div>'
   // v6.9.6 方向 S：复制文件路径按钮
-  +(n.id.startsWith('file:')?' <span class="cplrow" title="点击复制路径" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+esc(n.id.slice(5)).replace(/'/g,"\\'")+'\')">📋复制路径</span>':'')
+  +(n.id.startsWith('file:')?' <span class="cplrow" title="点击复制路径" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+jsesc(n.id.slice(5))+'\')">📋复制路径</span>':'')
   +'<div class="kv"><b>聚焦</b>'+(focusId?'已聚焦一跳邻居（再点本节点取消）':'未聚焦')+'</div>'
   +'<h3 style="margin-top:12px">入边 '+edgesIn.length+'</h3>'+li(edgesIn)
   +'<h3 style="margin-top:12px">出边 '+edgesOut.length+'</h3>'+li(edgesOut)
@@ -146,6 +146,10 @@ document.getElementById('export').onclick=()=>{
  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 };
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+// jsesc 同时做 JS 字符串转义 + HTML 属性转义：动态值进入内联 onclick 的
+// 单引号字符串时必须过这里（先转义反斜杠/单引号，再 HTML 转义）。
+// 只用 esc 会漏掉 ' 与 \：文件名带 \\';alert(1);// 可闭合 JS 字符串（2026-12-05 审计）。
+function jsesc(s){return esc(String(s).replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/\r/g,'\\r').replace(/'/g,"\\'"));}
 // v6.9.5 方向 R：URL 参数直达——?focus=<nodeId> 自动聚焦并开侧栏
 (function(){
  const params=new URLSearchParams(location.search);

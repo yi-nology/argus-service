@@ -153,11 +153,16 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 	// #82 租户签名密钥候选集：平台全局 secret + 各租户 profile 的该平台
 	// secret——签名先于载荷可信，无法先解析再反查租户，只能候选集轮试
 	//（候选数=配了该平台密钥的租户数，常数有界）。全候选失败 = 签名拒绝。
+	// 2026-12-05 审计：候选必须保留**密钥归属租户**，验签通过后再与 payload
+	// 反查出的租户比对——否则租户 A 可用自己的 secret 伪造租户 B 仓的事件。
 	var evParse *model.NormalizedEvent
 	var parseErr error
-	for _, secret := range s.webhookSecretCandidates(platform, pcfg.Secret) {
-		evParse, parseErr = s.SDK.ParseWebhook(platform, httpReq, secret)
+	var matchedSecret *webhookSecretCandidate
+	cands := s.webhookSecretCandidates(platform, pcfg.Secret)
+	for i := range cands {
+		evParse, parseErr = s.SDK.ParseWebhook(platform, httpReq, cands[i].secret)
 		if parseErr == nil || !errors.Is(parseErr, provider.ErrWebhookValidation) {
+			matchedSecret = &cands[i]
 			break
 		}
 		// 签名不匹配：重建 body reader 供下一候选重验（ParseWebhook 消费 body）。
@@ -203,6 +208,18 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 			}, http.StatusOK, false
 		}
 		ctxOut = tenant.NewContext(ctx, s.webhookTenantOf(ctx, platform, ev.Repo.Owner, ev.Repo.Name))
+		// 2026-12-05 审计：租户密钥只能签自己租户的仓库事件。全局 secret
+		// （tenants==nil）是实例级主密钥，保持原有跨租户能力；租户 secret
+		// 验签通过但 payload 坐标属于别的租户 = 伪造/密钥错配，401 拒绝。
+		if resolved := tenant.FromContext(ctxOut); !webhookSecretAllowsTenant(matchedSecret, resolved) {
+			obs.IncrWebhookRejected(ctx, "tenant_secret_mismatch")
+			s.log().Warn("argus.webhook.tenant_secret_mismatch", "platform", platform,
+				"delivery", delivery, "resolved_tenant", resolved,
+				"secret_tenant_count", len(matchedSecret.tenants))
+			s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody),
+				encodeInboundHeaders(in.Headers), false, "", "rejected", "tenant_secret_mismatch", "")
+			return ctxOut, nil, delivery, whResp(whError, "签名密钥与仓库租户不匹配"), http.StatusUnauthorized, false
+		}
 	}
 	// v9.7.0 租户平台准入：入站坐标归属租户未启用该平台 → skipped（不建任务、
 	// 不去重预查；直连 API 的同一判定在 createTaskDirect）。
@@ -239,21 +256,6 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		}
 	}
 	return ctxOut, ev, delivery, nil, 0, true
-}
-
-// webhookSecretCandidates 平台签名密钥候选集（#82）：全局 secret 打头 +
-// TenantProfiles 各租户该平台 secret（去重）。签名验证先于载荷可信，
-// 租户归属反查在签名之后——候选集轮试是本问题的正解形态。
-func (s *Service) webhookSecretCandidates(platform, global string) []string {
-	out := []string{global}
-	seen := map[string]bool{global: true}
-	for _, prof := range s.Cfg.TenantProfiles {
-		if pc, ok := prof.Platforms[platform]; ok && pc.Secret != "" && !seen[pc.Secret] {
-			seen[pc.Secret] = true
-			out = append(out, pc.Secret)
-		}
-	}
-	return out
 }
 
 // webhookRepoAllowed 入站坐标白名单判定（#82：matchRepoPattern 复用——

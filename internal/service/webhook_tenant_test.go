@@ -113,13 +113,47 @@ func TestWebhookSecretCandidates(t *testing.T) {
 		}},
 	}
 	cands := s.webhookSecretCandidates("gitea", "global-sec")
-	if len(cands) != 3 || cands[0] != "global-sec" {
-		t.Fatalf("候选集应 [global, sec-a, sec-b] 去重, got %v", cands)
+	if len(cands) != 3 || cands[0].secret != "global-sec" || cands[0].tenants != nil {
+		t.Fatalf("候选集应 [global(nil), sec-a, sec-b] 去重, got %+v", cands)
+	}
+	bySecret := map[string]map[string]bool{}
+	for _, c := range cands[1:] {
+		bySecret[c.secret] = c.tenants
+	}
+	if !bySecret["sec-a"]["tenant-a"] || !bySecret["sec-a"]["tenant-c"] || len(bySecret["sec-a"]) != 2 {
+		t.Fatalf("sec-a 应合并归属 {tenant-a,tenant-c}: %+v", bySecret["sec-a"])
+	}
+	if !bySecret["sec-b"]["tenant-b"] || len(bySecret["sec-b"]) != 1 {
+		t.Fatalf("sec-b 应归属 tenant-b: %+v", bySecret["sec-b"])
 	}
 	// 平台维度隔离：github 只带全局+sec-gh。
 	gh := s.webhookSecretCandidates("github", "global-sec")
-	if len(gh) != 2 || gh[1] != "sec-gh" {
-		t.Fatalf("github 候选集错: %v", gh)
+	if len(gh) != 2 || gh[1].secret != "sec-gh" || !gh[1].tenants["tenant-a"] {
+		t.Fatalf("github 候选集错: %+v", gh)
+	}
+}
+
+// TestWebhookSecretTenantBinding 验签密钥归属校验（2026-12-05 审计）：
+// 租户 secret 只能签自己租户的仓库事件；全局 secret 保持实例级跨租户能力。
+func TestWebhookSecretTenantBinding(t *testing.T) {
+	global := &webhookSecretCandidate{secret: "g"}
+	scoped := &webhookSecretCandidate{secret: "a", tenants: map[string]bool{"tenant-a": true, "tenant-c": true}}
+	cases := []struct {
+		name     string
+		c        *webhookSecretCandidate
+		resolved string
+		want     bool
+	}{
+		{"全局密钥任意租户", global, "tenant-b", true},
+		{"租户密钥命中自身", scoped, "tenant-a", true},
+		{"租户密钥命中复用租户", scoped, "tenant-c", true},
+		{"租户密钥签他租户事件", scoped, "tenant-b", false},
+		{"无候选保守放行", nil, "tenant-b", true},
+	}
+	for _, tc := range cases {
+		if got := webhookSecretAllowsTenant(tc.c, tc.resolved); got != tc.want {
+			t.Errorf("%s: got=%v want=%v", tc.name, got, tc.want)
+		}
 	}
 }
 

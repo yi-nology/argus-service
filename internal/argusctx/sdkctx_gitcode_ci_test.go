@@ -157,3 +157,62 @@ func TestEvalCIStatus(t *testing.T) {
 		t.Fatalf("含 failure 应 failure（取最坏）, got %q", state)
 	}
 }
+
+// TestListCRsGitcodeBackfillsHeadSHA 轮询源补齐（2026-12-05 审计）：
+// SDK gitcode 适配器 ListCRs 不返回 head，poller 会静默零建任务；ListCRs
+// 包装必须逐条 GetCR 回填（GetCR 内的 gitcodeHeadSHA 兜底）。
+func TestListCRsGitcodeBackfillsHeadSHA(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/o/r/pulls/1" {
+			_, _ = w.Write([]byte(`{"head":{"sha":"sha-backfilled"}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	f := &capsFake{
+		cr: &model.ChangeRequest{Number: "1"}, // GetCR 返回 head 空 → 触发 platform 兜底
+		crs: []*model.ChangeRequest{
+			{Number: "1"},                  // 待回填
+			{Number: "2", HeadSHA: "sha2"}, // 已有 head：不得覆盖
+		},
+	}
+	s := NewSDKCtxStubbed(nopLogx{}, map[string]provider.Provider{"gitcode": f})
+	s.platformBase = func(string) (string, bool) { return srv.URL, false }
+	s.rawTokenFor = func(string) string { return "tok" }
+
+	items, _, err := s.ListCRs(context.Background(), "gitcode", provider.ListCROptions{Owner: "o", Repo: "r"})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("ListCRs = %v err=%v", items, err)
+	}
+	if items[0].HeadSHA != "sha-backfilled" {
+		t.Fatalf("gitcode 空 head 应回填, got %q", items[0].HeadSHA)
+	}
+	if items[1].HeadSHA != "sha2" {
+		t.Fatalf("已有 head 不应被覆盖, got %q", items[1].HeadSHA)
+	}
+
+	// 非 gitcode 平台不做逐条回填（避免无谓 N+1）。用独立 fake：上面的
+	// 对象已被回填写入，复用会让断言失真。
+	ghFake := &capsFake{crs: []*model.ChangeRequest{{Number: "1"}}}
+	gh := NewSDKCtxStubbed(nopLogx{}, map[string]provider.Provider{"github": ghFake})
+	items, _, err = gh.ListCRs(context.Background(), "github", provider.ListCROptions{Owner: "o", Repo: "r"})
+	if err != nil || len(items) != 1 || items[0].HeadSHA != "" {
+		t.Fatalf("github 不应回填: %v err=%v", items, err)
+	}
+}
+
+// TestGetCRGitcodeNilHooksNoPanic 钩子未装配时 gitcodeHeadSHA fail-soft：
+// NewSDKCtxStubbed 不设 platformBase/rawTokenFor，旧实现会 nil func panic。
+func TestGetCRGitcodeNilHooksNoPanic(t *testing.T) {
+	f := &capsFake{cr: &model.ChangeRequest{Number: "1"}} // HeadSHA 空 → 触发兜底
+	s := NewSDKCtxStubbed(nopLogx{}, map[string]provider.Provider{"gitcode": f})
+	cr, err := s.GetCR(context.Background(), "gitcode", "o", "r", "1")
+	if err != nil || cr == nil {
+		t.Fatalf("GetCR = %+v err=%v", cr, err)
+	}
+	if cr.HeadSHA != "" {
+		t.Fatalf("无钩子应保持空 head, got %q", cr.HeadSHA)
+	}
+}

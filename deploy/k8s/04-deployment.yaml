@@ -27,6 +27,8 @@ spec:
       labels:
         app.kubernetes.io/name: argus
       annotations:
+        # 注意：ARGUS_METRICS_AUTH 默认开（#106），无 token 抓取会 401——
+        # 需要 prometheus 直抓时在容器 env 显式设 ARGUS_METRICS_AUTH=0。
         prometheus.io/scrape: "true"
         prometheus.io/port: "8899"
         prometheus.io/path: "/metrics"

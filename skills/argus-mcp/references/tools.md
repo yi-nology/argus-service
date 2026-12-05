@@ -15,8 +15,8 @@
 
 - `number` 一律纯数字 PR/MR 序号（`ask_argus` 服务端强校验，其余工具在服务层校验）。
 - `fp` 指纹短码：6-64 位十六进制，来自报告正文 `fp:` 后或 `list_findings` 的 `fp` 字段；服务端统一转小写，大小写不敏感。
-- 平台词表：全部平台类参数统一为 gitea/forgejo/github/gitlab/gitee/gitcode/tencent_code（与 mcpserver `platformVocab` / config.SupportedPlatforms 同步）；实际以部署接入的平台为准（可用 `list_agents` 或部署配置确认）。gitcode / 腾讯工蜂为 SDK 支持、Argus 未实测档。
-- 语言口径：审查管线全语言（文本 diff）；工具/图层/funcdiff 的语言矩阵见 README §5.5（程序面单源 `internal/langcap`）。词法级=正则启发，引用前须 `get_file` 核实。
+- 平台词表：全部平台类参数统一为 gitea/forgejo/github/gitlab/gitee/gitcode/tencent_code（与 mcpserver `platformVocab` / config.SupportedPlatforms 同步）；实际以部署接入的平台为准（可用 `list_agents` 或部署配置确认）。gitcode 已实测接入（2026-12）；腾讯工蜂为 SDK 支持、Argus 未实测档。
+- 语言口径：审查管线全语言（文本 diff）；工具/图层/funcdiff 的语言矩阵见 README §5.5（程序面单源 `oagentkit/textx/codeintel`，v8.3.0 起取代 internal/langcap）。词法级=正则启发，引用前须 `get_file` 核实。
 
 ## 工具明细
 

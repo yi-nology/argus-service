@@ -75,6 +75,13 @@ func (s *Store) RequestTaskCancel(ctx context.Context, id, reason string) (TaskC
 		}
 		if res.RowsAffected > 0 {
 			out = TaskCancelResult{Status: StatusFailed, Cancelled: true}
+			// 操作员终止即任务生命终结：同步释放预算预留（2026-12-05 审计）。
+			// 不释放则预留等租约 TTL（5min）+ 清扫周期才归还，期间同仓其他
+			// 任务可能被 ReserveQuotaExceeded 拒绝；release 失败上抛，由调用方
+			// 重试（幂等分支返回 {failed,false}），预留到期兜底仍在。
+			if rerr := s.releaseTaskReservations(ctx, []string{id}, ReservationReleased, now); rerr != nil {
+				return rerr
+			}
 			return nil
 		}
 		// 未命中：读当前行态做分类（不存在/幂等/不可终止）。

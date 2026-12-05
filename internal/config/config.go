@@ -7,7 +7,8 @@ package config
 // 与上游 go-git-platform 注册后端集合的对齐由 config 防漂移测试把关（SDK 增删平台
 // 即门禁红，强迫人工决策）；新增平台须同步 webhook_ensure 事件词表、mcpserver
 // platformVocab 与 skills/argus-mcp/references/tools.md。
-// gitcode / 腾讯工蜂（tencent_code）：SDK 后端已注册，Argus 端未实测（文档已标注）。
+// gitcode：已实测接入（2026-12，iam-server#580 全链：审计/回帖/影响面/OCR）；
+// 腾讯工蜂（tencent_code）：SDK 后端已注册，Argus 端未实测（文档已标注）。
 var SupportedPlatforms = []string{"gitea", "forgejo", "github", "gitlab", "gitee", "gitcode", "tencent_code"}
 
 func Load() *Config {

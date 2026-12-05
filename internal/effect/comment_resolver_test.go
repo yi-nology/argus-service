@@ -10,12 +10,20 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
-// fakeCommentFinder 记录调用参数并返回预设结果。
+// fakeCommentFinder 记录调用参数并返回预设结果。总结评论与决策简报两族
+// 查询分开计数：Key 前缀决定走哪一族，互查即测试失败。
 type fakeCommentFinder struct {
 	id    int64
 	found bool
 	err   error
 	calls []struct {
+		platform, owner, repo, number, taskID, headSHA string
+	}
+
+	decisionID    int64
+	decisionFound bool
+	decisionErr   error
+	decisionCalls []struct {
 		platform, owner, repo, number, taskID, headSHA string
 	}
 }
@@ -25,12 +33,21 @@ func (f *fakeCommentFinder) FindTaskComment(_ context.Context, platform, owner, 
 	return f.id, f.found, f.err
 }
 
+func (f *fakeCommentFinder) FindDecisionComment(_ context.Context, platform, owner, repo, number, taskID, headSHA string) (int64, bool, error) {
+	f.decisionCalls = append(f.decisionCalls, struct{ platform, owner, repo, number, taskID, headSHA string }{platform, owner, repo, number, taskID, headSHA})
+	return f.decisionID, f.decisionFound, f.decisionErr
+}
+
 func TestParseCommentKey(t *testing.T) {
 	valid := map[string]commentKey{
-		"comment:summary:t-1:sha-1":   {kind: "summary", taskID: "t-1", headSHA: "sha-1"},
-		"comment:summary:t-1:":        {kind: "summary", taskID: "t-1", headSHA: ""},
-		"comment:rotate:t-2:sha-2:42": {kind: "rotate", taskID: "t-2", headSHA: "sha-2", oldID: 42},
-		"comment:rotate:t-2::42":      {kind: "rotate", taskID: "t-2", headSHA: "", oldID: 42},
+		"comment:summary:t-1:sha-1":           {kind: "summary", taskID: "t-1", headSHA: "sha-1"},
+		"comment:summary:t-1:":                {kind: "summary", taskID: "t-1", headSHA: ""},
+		"comment:rotate:t-2:sha-2:42":         {kind: "rotate", taskID: "t-2", headSHA: "sha-2", oldID: 42},
+		"comment:rotate:t-2::42":              {kind: "rotate", taskID: "t-2", headSHA: "", oldID: 42},
+		"comment:decision:t-3:sha-3":          {kind: "decision", taskID: "t-3", headSHA: "sha-3"},
+		"comment:decision:t-3:":               {kind: "decision", taskID: "t-3", headSHA: ""},
+		"comment:decision:rotate:t-4:sha-4:7": {kind: "decision-rotate", taskID: "t-4", headSHA: "sha-4", oldID: 7},
+		"comment:decision:rotate:t-4::7":      {kind: "decision-rotate", taskID: "t-4", headSHA: "", oldID: 7},
 	}
 	for key, want := range valid {
 		got, ok := parseCommentKey(key)
@@ -42,7 +59,10 @@ func TestParseCommentKey(t *testing.T) {
 		"", "argus:summary:t:s", "comment:unknown:t:s", "comment:summary:t",
 		"comment:summary::s", "comment:summary:t:s:extra", "comment:rotate:t:s",
 		"comment:rotate:t:s:0", "comment:rotate:t:s:-1", "comment:rotate:t:s:abc",
-		"comment:start:t:s",
+		"comment:start:t:s", "comment:decision:t", "comment:decision::s",
+		"comment:decision:t:s:extra", "comment:decision:rotate:t:s",
+		"comment:decision:rotate:t:s:0", "comment:decision:rotate:t:s:abc",
+		"comment:decision:other:t:s:1", "comment:decision:rotate::s:1",
 	} {
 		if got, ok := parseCommentKey(key); ok {
 			t.Errorf("parseCommentKey(%q) 应拒绝，got %+v", key, got)
@@ -115,6 +135,56 @@ func TestCommentResolverRotateFoundNestedGroup(t *testing.T) {
 	if call.platform != "gitlab" || call.owner != "group/sub" || call.repo != "repo" ||
 		call.number != "3" || call.taskID != "t-2" || call.headSHA != "sha-2" {
 		t.Errorf("finder 参数错: %+v", call)
+	}
+}
+
+func TestCommentResolverDecisionUsesDecisionFinder(t *testing.T) {
+	// 决策简报表必须走 FindDecisionComment（锚点 argus:decision），且
+	// 不能误用总结评论的 FindTaskComment（锚点 argus:report）——两族证据
+	// 互查会把「总结评论在」当成「决策简报已生效」。
+	for _, key := range []string{
+		"comment:decision:t-9:sha-9",
+		"comment:decision:rotate:t-9:sha-9:31",
+	} {
+		finder := &fakeCommentFinder{decisionID: 321, decisionFound: true}
+		res, ok, err := NewCommentResolver(finder).Resolve(context.Background(), storage.UncertainSideEffect{
+			Key:      key,
+			Resource: "pr:github:acme/widgets#17",
+		})
+		if err != nil || !ok || !res.Applied {
+			t.Fatalf("%s Resolve = %+v,%v,%v", key, res, ok, err)
+		}
+		if len(finder.calls) != 0 {
+			t.Errorf("%s 不应查总结评论: %v", key, finder.calls)
+		}
+		if len(finder.decisionCalls) != 1 {
+			t.Fatalf("%s 决策查询次数 = %d", key, len(finder.decisionCalls))
+		}
+		call := finder.decisionCalls[0]
+		if call.taskID != "t-9" || call.headSHA != "sha-9" || call.owner != "acme" {
+			t.Errorf("%s 决策查询参数错: %+v", key, call)
+		}
+		var payload commentResolutionPayload
+		if err := json.Unmarshal(res.Result.Payload, &payload); err != nil || payload.CommentID != 321 {
+			t.Fatalf("%s 结果载荷 = %q, err=%v", key, res.Result.Payload, err)
+		}
+	}
+}
+
+func TestCommentResolverDecisionMarkerAbsentIsRetryable(t *testing.T) {
+	finder := &fakeCommentFinder{decisionFound: false}
+	res, ok, err := NewCommentResolver(finder).Resolve(context.Background(), storage.UncertainSideEffect{
+		Key:      "comment:decision:t-10:sha-10",
+		Resource: "pr:gitlab:group/sub/repo#4",
+	})
+	if err != nil || !ok {
+		t.Fatalf("Resolve = %+v,%v,%v", res, ok, err)
+	}
+	if res.Applied || !res.ForceRetryable || res.Reason != "comment marker absent" {
+		t.Fatalf("决策简报未命中应显式可重试: %+v", res)
+	}
+	if len(finder.calls) != 0 || len(finder.decisionCalls) != 1 {
+		t.Fatalf("查询分派错: task=%d decision=%d", len(finder.calls), len(finder.decisionCalls))
 	}
 }
 

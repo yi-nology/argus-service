@@ -83,6 +83,42 @@ func TestStalenessIgnoresEmptyHeadTasks(t *testing.T) {
 	}
 }
 
+// 2026-12-05 审计：同 PR 更晚的 ci_analysis/describe/changelog 不接管回帖，
+// 不得把进行中的审查压成 stale（否则审查结果被静默丢弃、只留误导文案）。
+func TestStalenessIgnoresNonReviewKinds(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	review := mkTask("t1", nil, "sha-a")
+	if err := s.CreateTask(ctx, review); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	for _, kind := range []string{"ci_analysis", "describe", "changelog", "diff_preview"} {
+		tk := mkTask("t-"+kind, nil, "sha-a")
+		tk.Kind = kind
+		if err := s.CreateTask(ctx, tk); err != nil {
+			t.Fatalf("create %s: %v", kind, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	stale, err := s.HasNewerNonFailedTask(ctx, "gitea", "acme", "app", "7", "t1", review.CreatedAt)
+	if err != nil || stale {
+		t.Fatalf("非审查任务不应构成 staleness: stale=%v err=%v", stale, err)
+	}
+
+	// 对照：更晚的审查类任务仍构成 staleness。
+	time.Sleep(10 * time.Millisecond)
+	review2 := mkTask("t2", nil, "sha-b")
+	review2.Kind = "code_review"
+	if err := s.CreateTask(ctx, review2); err != nil {
+		t.Fatal(err)
+	}
+	stale, err = s.HasNewerNonFailedTask(ctx, "gitea", "acme", "app", "7", "t1", review.CreatedAt)
+	if err != nil || !stale {
+		t.Fatalf("更晚的审查任务应构成 staleness: stale=%v err=%v", stale, err)
+	}
+}
+
 // staleness 单条件：存在更晚创建的非 failed 任务 ⇒ stale。
 func TestStaleness(t *testing.T) {
 	s := openTestStore(t)

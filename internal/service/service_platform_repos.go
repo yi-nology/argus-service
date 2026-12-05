@@ -81,7 +81,9 @@ func platformReposList(s *Service, ctx context.Context, platform string) (map[st
 	if s.SDK == nil {
 		return map[string]any{"error": "SDK 未装配"}, http.StatusServiceUnavailable
 	}
-	p, err := s.SDK.Provider(platform)
+	// 租户维度（2026-12-05 审计）：用 ProviderFor 而非全局 Provider——配了
+	// 租户自有凭据时只列该租户可见仓库；未配则按继承语义回落全局（部署选择）。
+	p, err := s.SDK.ProviderFor(ctx, platform)
 	if err != nil {
 		return map[string]any{"error": "平台未装配：" + logredact.Redact(err.Error())}, http.StatusNotFound
 	}
@@ -159,11 +161,21 @@ func platformReposRegister(s *Service, ctx context.Context, in RegisterReposInpu
 		return map[string]any{"error": fmt.Sprintf("单批登记上限 %d 条", platformRepoFetchCap)}, http.StatusBadRequest
 	}
 	tenantID := tenant.FromContext(ctx)
-	registered := 0
+	instanceAdmin := canManageInstance(ctx)
+	registered, conflicts := 0, 0
 	for _, ref := range in.Repos {
 		owner := strings.TrimSpace(ref.Owner)
 		repo := strings.TrimSpace(ref.Repo)
 		if owner == "" || repo == "" {
+			continue
+		}
+		// 归属保护（2026-12-05 审计）：同坐标换租户=覆盖是控制面实例主权，
+		// 不能让租户 admin 抢走其他租户已登记的仓库（可劫持 webhook 事件路由）。
+		if tid, mapped := s.Store.ResolveTenantRepo(ctx, platform, owner, repo); mapped &&
+			tid != tenantID && !instanceAdmin {
+			conflicts++
+			s.log().Warn("argus.platform_repos.owner_conflict", "platform", platform,
+				"owner", owner, "repo", repo, "tenant", tenantID)
 			continue
 		}
 		row := storage.TenantRepo{
@@ -179,5 +191,10 @@ func platformReposRegister(s *Service, ctx context.Context, in RegisterReposInpu
 		}
 		registered++
 	}
-	return map[string]any{"registered": registered, "tenant": tenantID}, http.StatusOK
+	out := map[string]any{"registered": registered, "tenant": tenantID}
+	if conflicts > 0 {
+		out["conflicts"] = conflicts
+		out["error"] = fmt.Sprintf("%d 个仓库已归属其他租户，未覆盖（实例管理员可改派）", conflicts)
+	}
+	return out, http.StatusOK
 }

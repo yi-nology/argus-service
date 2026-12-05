@@ -441,8 +441,8 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 
 	// Prometheus（ekit：挂 metrics.Registry——obs.Init 已补齐 go/process 收集器；
 	// MetricsHandlerFor 内部完成 RequestContext→http.ResponseWriter 适配）。
-	// v3.8.0：ARGUS_METRICS_AUTH=1 时挂 Bearer——与 fail-closed 姿态对齐的可选
-	// 加固；默认保持无鉴权（k8s prometheus 注解无 token 抓取，开了会 401）。
+	// #106 起 ARGUS_METRICS_AUTH 缺省开（多租户指标含租户负载信息）：Prometheus
+	// 无 token 抓取会 401；集群里显式设 ARGUS_METRICS_AUTH=0 或配 Bearer 抓取。
 	metricsHandlers := []app.HandlerFunc{hertzmetrics.MetricsHandlerFor(ekitmetrics.Registry)}
 	if cfg.MetricsAuth {
 		metricsHandlers = []app.HandlerFunc{svc.BearerMiddleware(), hertzmetrics.MetricsHandlerFor(ekitmetrics.Registry)}

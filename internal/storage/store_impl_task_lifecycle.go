@@ -128,9 +128,22 @@ func touchHeartbeatsFor(s *Store, ctx context.Context, taskIDs []string) error {
 			Update("heartbeat_at", now).Error; err != nil {
 			return err
 		}
+		// 只给「仍在 running 且归属本实例」的任务续预留（2026-12-05 审计）：
+		// 操作员取消会并发把任务置 failed，旧实现无条件按 taskIDs 续期，
+		// 让已终止任务的预留继续被续 5 分钟（同仓配额被白占）。这里在更新后
+		// 重新取一遍存活集合，取消/接管后的任务不再续。
+		var renewed []string
+		if err := s.db.WithContext(ctx).Model(&Task{}).
+			Where("status = ? AND runner_id = ? AND id IN ?", StatusRunning, s.RunnerID, taskIDs).
+			Pluck("id", &renewed).Error; err != nil {
+			return err
+		}
+		if len(renewed) == 0 {
+			return nil
+		}
 		// 预留租约随心跳续期（#32 验收④）：expires_at 与任务活性绑定——
 		// 进程活着预留不掉，进程死心跳停 → 预留到期释放（清扫+查询双兜底）。
-		return s.renewTaskReservations(ctx, taskIDs, now)
+		return s.renewTaskReservations(ctx, renewed, now)
 	})
 }
 

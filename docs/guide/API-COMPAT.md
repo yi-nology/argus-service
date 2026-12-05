@@ -40,7 +40,7 @@ get_repo_map         get_impact              search_findings      fix_finding
 | `/healthz` | GET | 无 | 存活探针 |
 | `/readyz` | GET | 无 | 就绪探针（依赖 db/LLM 检查） |
 | `/version` | GET | 无 | 版本元数据 |
-| `/metrics` | GET | 可选 🔒 Bearer | Prometheus 指标（`ARGUS_METRICS_AUTH=1` 时要求 Bearer；默认无鉴权供集群抓取） |
+| `/metrics` | GET | 可选 🔒 Bearer | Prometheus 指标（`ARGUS_METRICS_AUTH` 默认开、要求 Bearer；`=0` 显式关闭供无 token 抓取） |
 | `/.well-known/agent.json` | GET | 无 | A2A Agent Card 发现文档（协议端点，不经响应信封） |
 
 `/healthz`、`/readyz`、`/version` 统一返回 `{code,data,message,trace_id}` 信封。

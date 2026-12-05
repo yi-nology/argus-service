@@ -103,11 +103,15 @@ func listTasksByHead(s *Store, ctx context.Context, platform, owner, repo, numbe
 }
 
 // hasNewerNonFailedTask 的包级实现（转发壳见原文件）。
+// 只统计审查类 kind（reviewKindList = domain.IsReviewKind 单源：requirement_compliance/
+// code_review/visual_check）：同 PR 更晚的 ci_analysis/describe/changelog 任务不会
+// 接管回帖，若把它们计入 staleness，进行中的审查会被误判 stale 而静默不回帖
+// （2026-12-05 审计：webhook 同 SHA 建 ci_analysis 可压掉审查结果）。
 func hasNewerNonFailedTask(s *Store, ctx context.Context, platform, owner, repo, number, taskID string, createdAt time.Time) (bool, error) {
 	var cnt int64
 	err := s.db.WithContext(ctx).Model(&Task{}).
-		Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND id <> ? AND created_at > ? AND status <> ? AND head_sha <> ''",
-			platform, owner, repo, number, taskID, createdAt, StatusFailed).
+		Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND id <> ? AND created_at > ? AND kind IN ? AND status <> ? AND head_sha <> ''",
+			platform, owner, repo, number, taskID, createdAt, reviewKindList(), StatusFailed).
 		Count(&cnt).Error
 	return cnt > 0, err
 }

@@ -20,13 +20,13 @@
 <div class="roadmap-phase">
 <div class="when">v6.x · 2026-11</div>
 <h3>开源与收口</h3>
-<p>Apache-2.0 开源（全历史脱敏）、四库深度收敛、IDL 收敛、平台配置面七平台单一事实源、语言能力矩阵（internal/langcap）、宣传页 VuePress 2 + 真实回帖画廊。</p>
+<p>Apache-2.0 开源（全历史脱敏）、四库深度收敛、IDL 收敛、平台配置面七平台单一事实源、语言能力矩阵（textx/codeintel）、宣传页 VuePress 2 + 真实回帖画廊。</p>
 </div>
 
 ## 近期（v6.7+）
 
 - ✅ **SQL 审查专家插件**（bounded 设计已出）：`skills/sql-audit` + skillRefs 接线——SQL 迁移/查询审查进 R4 专家面，覆盖 deploy-sql 类仓库的高频真实场景。
-- ✅ **polyglot 词法表补 shell**（上游 [oagentkit/textx#83](https://github.com/oagentkit/textx/issues/83)）：get_poly_symbol 覆盖 shell（+.mjs/.cjs/.pyw），补齐后同步 internal/langcap。
+- ✅ **polyglot 词法表补 shell**（上游 [oagentkit/textx#83](https://github.com/oagentkit/textx/issues/83)）：get_poly_symbol 覆盖 shell（+.mjs/.cjs/.pyw），补齐后同步 textx/codeintel。
 - ✅ **QA 路径 DefaultBranch 漏填修复**（ops/tools#4 恒败的既有 bug 实锤）。
 - ✅ **webhook 入站直连 43**：网络放行后 PUBLIC_URL 切换 + 滚动重启自动翻转全仓（215 前门退役）。
 - 🔍 **gitcode / 腾讯工蜂实测**：接入面已随 v6.5.0 收口（SDK 后端+事件词表就绪），待真实实例实弹验证后转正。

@@ -174,8 +174,8 @@ argus 自身永不执行待审代码。`ARGUS_TESTGEN_VERIFY_TIMEOUT` 缺省 5m�
 codegraph 在 Go 之外新增 Python/JS/TS 词法函数表（`get_poly_symbol`）与 Go 调用形态索引
 （`get_callers`）——词法级（非类型解析），工具描述已声明核实纪律。零新增依赖，`ARGUS_CODEGRAPH` 开关沿用。
 
-各能力的语言覆盖（精度档）一览——程序面单源 `internal/langcap`（图层/funcdiff/semsearch
-三面扩展名由它派生，防漂移测试钉一致性）：
+各能力的语言覆盖（精度档）一览——程序面单源 `oagentkit/textx/codeintel`（v8.3.0 上游收编；
+图层/funcdiff/semsearch 三面扩展名由它派生，防漂移测试钉一致性）：
 
 | 能力 | 语言覆盖（精度档） |
 |---|---|
@@ -475,14 +475,14 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `ARGUS_ADDR` | `:8899` | 监听地址 |
-| `ARGUS_DB_DSN` | `argus.db` | SQLite 文件；切 MySQL DSN 即集群化（多副本必须）|
+| `ARGUS_DB_DSN` | `argus.db` | SQLite 文件；MySQL / PostgreSQL DSN 即集群化（多副本必须；生产在役形态 `postgres://user:pass@host:5432/argus?sslmode=require`）|
 | `ARGUS_APITOKEN` | 空 | 🔒 路由 Bearer（等价 admin 档）；与 ARGUS_API_TOKENS 全空则 fail-closed 503 |
 | `ARGUS_API_TOKENS` | 空 | 🔒 多 token 分级（v3.87.0）：`tok1:admin,tok2:ci,tok3:read`——read 只读 / ci 可建任务与 MCP / admin 全权（含误报抑制）。可选后缀（v3.135.0/v3.136.0）：`tok:scope@platform:owner/repo#YYYY-MM-DD`——@ 限定该 token 可触达仓库（支持 /* 通配），# 过期时间（轮换=新 token 并行挂入、旧的到期自动失效）。**@ 仓库约束在全部读面生效**（v6.7.0 统一 Authorizer）：任务/报告/统计/用量/代码地图/按仓配置/SSE 事件按约束过滤，约束外一律 403 或行剔除 |
 | `ARGUS_MIGRATION_FAIL_OPEN` | 空 | 数据迁移失败语义（v6.7.0）：缺省 **fail-closed**——关键回写迁移失败拒绝启动（半迁移态库带病服务风险更高）；显式 `=1` 降级为告警继续（下次启动重试）。生产库升级建议独立 Migration Job 先行（deploy/k8s43 README） |
 | `ARGUS_BOT_USERNAME` | - | bot 账号名（自审保护；生产建议独立账号）|
 | `ARGUS_MAX_CONCURRENT_TASKS` | 2 | worker 数，按 LLM 配额调 |
 | `ARGUS_PLUGIN_MAX_CONCURRENT` | 2 | 单任务内插件 fan-out 并发上限（防 API burst 429） |
-| `ARGUS_TASK_TOKEN_BUDGET` | 200k | 单任务 token 预算，heavy 插件先裁 |
+| `ARGUS_TASK_TOKEN_BUDGET` | 窗口 60%（128k 窗口约 76.8k） | 单任务 token 预算，heavy 插件先裁；缺省 0 = 按模型窗口派生，显式值覆盖派生 |
 | `ARGUS_MAX_DIFF_CHARS` / `ARGUS_MODEL_CONTEXT_TOKENS` | - | diff 截断 / 上下文窗口（**须配模型真实窗口**：虚高如 flash 档配 1M 会让 FitModel 工具历史清理线到百万级 runes 永不触发，工具结果随 ReAct 轮数膨胀烧 token——启动期 >256K 告警 argus.boot.window_suspect）|
 | `ARGUS_GET_FILE_MAX_RUNES` / `ARGUS_GET_ISSUE_MAX_RUNES` | 0（公式派生）| get_file/get_issue 进上下文截断上限（rune）显式覆盖。get_file 走 get_detail 可取全文（收紧无损）；get_issue 有损，收紧需质量 A/B |
 | `ARGUS_SKIP_DRAFT` | true | 跳过 Draft PR |
@@ -493,7 +493,8 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_REPORT_TEMPLATE` | standard（空同） | 报告契约模板服务级默认（standard/analyst/minimal，详见 §5.1；按仓 yaml `review.report_template` 优先） |
 | `ARGUS_REPORT_MODE` | detailed（空同） | 评审报告模式服务级默认（#137；simple=仅合入决策简报 / detailed=深度报告 / both=简报+深度两条评论；repo_settings `report_mode` 优先，词表单源 `internal/reportmode`） |
 | `ARGUS_PII_MASK` | true | 出站评论（总结/行内/回复）值面 PII 脱敏（手机号/身份证四重校验打码 + 透明脚注；gak pii 单源，与 logredact 键名面互补）。合规优先缺省开；代码内容里的类证件号串可能被打码，误报护栏在 `internal/argusctx/pii_mask_test.go` |
-| `ARGUS_<P>_{URL,TOKEN,SECRET,SKIP_TLS,TOKEN_STYLE,CONDITIONAL_REQUESTS,WEBHOOK_EVENTS}` | - | 平台凭证（P ∈ gitea/forgejo/github/gitlab/gitee/gitcode/tencent_code，如 `ARGUS_GITHUB_TOKEN`；工蜂前缀 `ARGUS_TENCENT_CODE_*`）；**SECRET 必配**——空 secret 时该平台 webhook fail-closed 503（SDK 空 secret 会跳过签名校验）；TOKEN_STYLE=private/bearer 覆盖认证头风格，WEBHOOK_EVENTS 覆盖内置事件词表 |
+| `ARGUS_<P>_{URL,TOKEN,WRITE_TOKEN,SECRET,SKIP_TLS,TOKEN_STYLE,CONDITIONAL_REQUESTS,WEBHOOK_EVENTS}` | - | 平台凭证（P ∈ gitea/forgejo/github/gitlab/gitee/gitcode/tencent_code，如 `ARGUS_GITHUB_TOKEN`；工蜂前缀 `ARGUS_TENCENT_CODE_*`）；**SECRET 必配**——空 secret 时该平台 webhook fail-closed 503（SDK 空 secret 会跳过签名校验）；`WRITE_TOKEN` 为读写凭证分离（缺省回落 `TOKEN`，最小权限部署给写侧独立 token）；TOKEN_STYLE=private/bearer 覆盖认证头风格，WEBHOOK_EVENTS 覆盖内置事件词表 |
+| `ARGUS_TENANT_PROFILES` | 空 | 多租户差量覆盖文件（JSON：`{"tenants":{"<id>":{...}}}`；租户级平台凭证/LLM/仓库 allowlist 覆盖 env 基线）。不配 = 单租户（全部按 `default` 租户运行），配错文件按无覆盖继续并告警 |
 | `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | - | LLM（OpenAI 兼容协议）|
 | `ARGUS_MILVUS_ADDR` / `ARGUS_MILVUS_COLLECTION` | - | Milvus 向量知识库（需配 `ARGUS_EMBEDDING_BASE_URL/API_KEY/MODEL/DIM`；不配回退本地词元检索，知识飞轮随之关闭）|
 | `ARGUS_OCTOPUS_URL` / `_CHANNEL_ID` / `_USER` / `_TOKEN` | - | octopus IM 推送（审查完成通知）|
@@ -511,7 +512,7 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_GITHUB_APP_PRIVATE_KEY` | 空 | GitHub App 私钥（PEM 格式）|
 | `ARGUS_GITHUB_APP_INSTALLATION_ID` | 空 | GitHub App installation ID |
 | `ARGUS_SINK_URL` / `ARGUS_SINK_TOKEN` | 空 | 结果上报 sink（v3.9.0）：审查完成后 push 给 review-service；URL 非空即启用，失败只告警不阻断 |
-| `ARGUS_SINK_EGRESS` | enforce | sink 出站守卫两态（v7.4.0 #44）：仅 `warn` 为影子档（违规留痕后放行，灰度实测拦截面），其余值（含缺省）一律 enforce（违规拒发） |
+| `ARGUS_OUTBOUND_MODE` / `ARGUS_OUTBOUND_ALLOW` | enforce / 空 | 出站 SSRF 守卫全局开关（v7.4.0 内核出站守卫收编，替代已删除的 `ARGUS_SINK_EGRESS`）：`off|warn|enforce`，缺省 `enforce`（违规拒发；`warn` 仅留痕放行，`off` 完全旁路）；`ALLOW` 为公网 host 白名单（只豁免名字层，不放行私网）。sink 上报走可信档客户端，同受该开关约束 |
 | `ARGUS_OCR_BIN` / `ARGUS_OCR_TIMEOUT` | 空 / 90s | OCR delegate 委托前置（v3.9.0）：OCR 文件分诊+仓库规则注入 R4，审查循环仍归 argus |
 | `ARGUS_OCR_HISTORY_DIR` | 空 | OCR 原始产物留档目录（delegate/ocrshim 双通道） |
 | `ARGUS_REACT_MAX_ITERATIONS` | 12 | builtin ReAct 迭代上限 |
@@ -534,7 +535,7 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_COMMENT_TIMEOUT` / `ARGUS_COMMENT_CONCURRENCY` | 10m / 2 | 评论回帖整体超时 / 并发数 |
 | `ARGUS_TASK_MAX_RETRIES` | 2 | failed 任务自动重试上限（指数退避）|
 | `ARGUS_WORKER_GRACE` | 60s | worker 优雅停机等待在途任务时长 |
-| `ARGUS_METRICS_AUTH` | false | /metrics 鉴权开关（公网/办公网直露部署建议开启）|
+| `ARGUS_METRICS_AUTH` | true | /metrics 鉴权开关（#106 默认开：多租户下指标含各租户负载信息；`=0` 显式关闭供无 token 抓取）|
 | `ARGUS_EVAL_RESULTS_PATH` | eval/results/latest.json | golden 评测结果文件路径（eval-real 落盘 → /metrics 的 argus_eval_* 指标；不存在则静默跳过）|
 | `ARGUS_REPO_MONTHLY_TOKEN_BUDGET` | 0（不限） | 仓库月度 token 预算 |
 | `ARGUS_MEMORY_DIR` / `ARGUS_MEMORY_INDEX_BUDGET` | memory / 2000 | 评审记忆目录与 R3 索引注入 rune 预算（v3.35.0） |
@@ -542,8 +543,8 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_QA_HISTORY_BUDGET` | 6000 | QA 会话历史注入 token 预算（v3.152.0）：到 Critical 档（≥90%）走 harness/budget 压实后再进 prompt |
 | `ARGUS_QA_PTC` | false | QA 程序化工具编排（v3.158.0）：ask 证据采集走 harness/ptc（程序合成+goja 沙箱+作答两轮 LLM，替代 ReAct 多轮）；失败自动回退 ReAct，缺省关 |
 | `ARGUS_OTEL_ENDPOINT` / `ARGUS_OTEL_PROTOCOL` / `ARGUS_OTEL_INSECURE` / `ARGUS_OTEL_SAMPLE_RATE` | 空（关闭）/ http / true / 0（全量） | OTLP 链路导出（v3.163.0，oekit/tracing）：Endpoint 非空启用——全局 TracerProvider + gormotel 挂主库，DB 查询成 span 导出（jaeger all-in-one 接 4318 即活）；空 = 零开销 |
-| `ARGUS_KNOWLEDGE_DIR` | 空 | 本地知识目录（markdown；Milvus 不可用时的降级检索源，dream 导出落盘处） |
-| `ARGUS_EMBEDDING_BASE_URL` / `ARGUS_EMBEDDING_API_KEY` / `ARGUS_EMBEDDING_MODEL` / `ARGUS_EMBEDDING_DIM` | 空 | embedding 端点四件套（search_sem 与 Milvus 知识库共用；DIM 须与模型维度一致） |
+| `ARGUS_KNOWLEDGE_DIR` | knowledge | 本地知识目录（markdown；Milvus 不可用时的降级检索源，dream 导出落盘处） |
+| `ARGUS_EMBEDDING_BASE_URL` / `ARGUS_EMBEDDING_API_KEY` / `ARGUS_EMBEDDING_MODEL` / `ARGUS_EMBEDDING_DIM` | 空 / 空 / text-embedding-v3 / 1024 | embedding 端点四件套（search_sem 与 Milvus 知识库共用；DIM 须与模型维度一致——换模型必须同步改 DIM） |
 | `ARGUS_LLM_RESILIENCE_RETRIES` / `ARGUS_LLM_RESILIENCE_BASE_DELAY` | - | LLM 客户端韧性参数（重试次数/基础退避；其余口径见 config.go） |
 | `ARGUS_EXTERNAL_TOOL_CALL_LIMIT` | 5 | 单任务外部 MCP 工具调用上限（v3.41.0；破坏性工具可再配低） |
 | `ARGUS_SKILL_MODE` / `ARGUS_SKILL_CONTENT_CAP` | inject / 100000 | R3 方法论注入形态（inject=全文 / tool=渐进披露清单）与 use_skill 单次加载字节上限 |
@@ -684,7 +685,7 @@ internal/
   workflow/requirement/        R1 需求解析 / R2 变更理解 / R3 完成度 / R3.5 反思(可选, v3.4)
                                / R4 委派 / R5 真值表
   argusctx/                    diffprep(diff 清洗+RawDiff 回填) + sdkctx（v6.2.0 前名 context/，stdlib 撞名改名）
-  langcap/                     语言能力矩阵单一事实源（v6.6.0：图层/funcdiff/semsearch 参与面+描述口径）
+  # 语言能力矩阵单源已上游化：oagentkit/textx/codeintel（v8.3.0 起 internal/langcap 删除）
   impactview/                  改动影响面（分层管线 + 函数级图 diff + mermaid/HTML/MCP/prompt 四出口）
   storage/                     GORM：tasks(幂等/去重/心跳/staleness) + finding_prints
                                + review_targets + qa_sessions(v3.3) + leader_leases(v3.3)

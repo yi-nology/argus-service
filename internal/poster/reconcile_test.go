@@ -118,3 +118,53 @@ func TestFindTaskCommentRejectsInvalidWiring(t *testing.T) {
 		t.Fatal("nil Poster 必须报错")
 	}
 }
+
+func TestFindDecisionCommentMatchesExactTaskAndHead(t *testing.T) {
+	fp := newFakePlatform()
+	fp.comments = []*model.IssueComment{
+		nil,
+		// 总结报告头与决策锚点是两族证据：report 头不能当决策已生效。
+		{ID: 1, Body: "<!-- argus:report task_id=t-1 head=abc ver=v1 -->"},
+		{ID: 2, Body: "<!-- argus:decision task_id=t-10 head=abc -->"},
+		{ID: 3, Body: "<!-- argus:decision task_id=t-1 head=def -->"},
+		{ID: 4, Body: "正文引用 <!-- argus:decision task_id=t-1 head=abc --> 非独占行"},
+		{ID: 5, Body: "**No-Go**\n\n<!-- argus:decision task_id=t-1 head=abc -->"},
+		{ID: 6, Body: "更新版\n\n<!-- argus:decision task_id=t-1 head=abc -->"},
+	}
+	p := newPosterWithPlatform(fp)
+
+	id, found, err := p.FindDecisionComment(context.Background(), "gitea", "o", "r", "1", "t-1", "abc")
+	if err != nil || !found || id != 6 {
+		t.Fatalf("FindDecisionComment = (%d,%v,%v), want (6,true,nil)", id, found, err)
+	}
+}
+
+func TestFindDecisionCommentAuthorSpoofRejected(t *testing.T) {
+	fp := newFakePlatform()
+	fp.comments = []*model.IssueComment{
+		{ID: 1, Body: "<!-- argus:decision task_id=t-1 head=abc -->", Author: &model.CRUser{Username: "attacker"}},
+		{ID: 2, Body: "<!-- argus:decision task_id=t-1 head=abc -->"},
+		{ID: 3, Body: "<!-- argus:decision task_id=t-1 head=abc -->", Author: &model.CRUser{Username: "argus-bot"}},
+	}
+	p := newPosterWithPlatform(fp)
+	p.BotUsername = "argus-bot"
+
+	id, found, err := p.FindDecisionComment(context.Background(), "gitea", "o", "r", "1", "t-1", "abc")
+	if err != nil || !found || id != 3 {
+		t.Fatalf("作者伪造必须拒绝: (%d,%v,%v)", id, found, err)
+	}
+}
+
+func TestFindDecisionCommentRejectsInvalidWiring(t *testing.T) {
+	ctx := context.Background()
+	if _, _, err := (&Poster{}).FindDecisionComment(ctx, "gitea", "o", "r", "1", "t-1", "x"); err == nil {
+		t.Fatal("SDK 未装配必须报错")
+	}
+	p := newPosterWithPlatform(newFakePlatform())
+	if _, _, err := p.FindDecisionComment(ctx, "gitea", "o", "r", "1", "", "x"); err == nil {
+		t.Fatal("空 task_id 必须报错")
+	}
+	if _, _, err := (*Poster)(nil).FindDecisionComment(ctx, "gitea", "o", "r", "1", "t-1", "x"); err == nil {
+		t.Fatal("nil Poster 必须报错")
+	}
+}

@@ -259,6 +259,14 @@ func (p *Poller) pollOnce(ctx context.Context) {
 				continue
 			}
 			if cr.HeadSHA == "" {
+				// 不静默：head 空的任务无法去重也无法执行，此前直接 continue
+				// 会让 GitCode 等适配器漏映射 HeadSHA 的平台「轮询永不建任务」
+				// 且零日志零指标（2026-12-05 审计）。SDK 侧已对 gitcode 回填，
+				// 走到这里说明回填也失败——必须可观测。
+				obs.IncrPollerFailure(ctx, "head_sha_empty")
+				p.Log.Warn("argus.poller.head_sha_empty", "platform", t.Platform,
+					"repo", t.Owner+"/"+t.Repo, "number", cr.Number,
+					"hint", "平台适配器未返回 head SHA 且回填失败：该 PR 不会被轮询发现")
 				continue
 			}
 			task := storage.NewTask(domain.TaskKindRequirementCompliance, t.Platform, t.Owner, t.Repo, cr.Number)
