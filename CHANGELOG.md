@@ -3,6 +3,263 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.0.0] — 2026-12-06
+
+### fix(merge-gate): request_changes 票一票否决合并门禁——0 阻断发现+CI 绿也不放行
+
+- 此前 evaluateMergeGate 只要有已完成评审就 gateReviewDone=true, 不看 verdict,
+- 导致 request_changes 评审在无阻断发现、CI 通过时仍可合并。新增 gateNoRequestChanges
+- 门: verdict==request_changes 时判 false, 经既有 all-checks-ok 循环使 Eligible=false;
+- approve/comment 不受影响。
+
+### test(storage): TransitionMergeOp 败方零覆写回归——败方带非空 resultJSON, 断言不覆盖胜方 result/finished_at
+
+
+### fix(storage): TransitionMergeOp 的 CAS 胜方判定前移——败方零覆写，不再覆盖胜方 result/finished_at
+
+
+### fix(runner): 补 runner_report.go 缺失的 context 导入——buildReport 签名已用 context.Context
+
+
+### feat: 系统信息与合并决策依据读面 (v9.11.0)
+
+- 系统信息接口：前后端版本口径、运行时占用、依赖健康（只读不回显凭据）
+- 合并决策依据读面：意见/人工处置/问答聚合，供合并资格门页面人工判断
+- webhook 展示截断改 rune 安全 + stringx 切割
+- 控制台模板与 k8s20 部署脚本配套
+
+### gap-analysis G7 行回写：effort 分档已完整落地（词表/映射/adaptive 选档/双接线/测试），标注无 Go 工具链验证边界
+
+
+### gap-analysis G1 行回写：staleness 状态机+增量段已落地，标注无 Go 工具链验证边界
+
+
+### G1 报告增量段落地：PrintResolutionCounts.Pending +「上次审查后」渲染 + runner 接线
+
+- store_resolution_impl 查询第三条桶 Pending（staleness=stale 且未 resolution），domain.PrintStaleStale='stale' 字面值已核对
+- reportview Report 加 PriorAddressed/PriorIgnored/PriorPending，Suppressed 后渲染增量段（全零不渲染）
+- buildReport(ctx 透传)填充三计数，Store 查询失败降级为不渲染并 warn
+- 测试：TestRenderPriorRoundSection（渲染三态+零档负控）、TestPrintResolutionCounts_Pending（stale→Pending、ignored 负控）
+- 验证边界：本机无 Go 工具链，go build/test 未执行；静态核验括号/import/调用链/常量字面值
+
+### docs(gap-analysis): 修正 G11 过时说法——前端审计页已接线入 HEAD
+
+- '前端审计页待做'与现实不符：AuditLog.tsx 挂 /audit 路由(.umirc.ts)、
+- listAudits/exportAuditsBlob 对 /console/audits{,/export}(client.ts)、
+- RegisterAuditRoutes 已由 main.go:475 注册，四环均在 HEAD。
+- 只改本文件，不夹带工作树中他人的在途改动。
+
+### docs(delivery): 量化竞争力基准——9 项指标带出处与证据分级，差异化主线定为带证据报告+受控写+审批票治理链
+
+- 新增 docs/delivery/COMPETITIVE-BASELINE.md：指标-出处-证据状态三列，
+- 未测项（真实模型 verdict 命中率、试点结果）明确标注并给出补齐路径，
+- 不引用竞品宣传数值作对比
+- eval/EXPERIMENTS.md 夹具条数改为现场计数命令口径，清掉会腐烂的「27 条」死数
+
+### fix(build): 摘除半扫入的 RegisterSystemRoutes 调用——配套实现未入库，CI 编译断
+
+- 依赖升级提交 git add main.go 误带并行会话在建的系统信息路由调用（其
+- service_system_routes.go 等仍在其工作区未跟踪）——树半装配必然编译断。
+- 按「不动对方工程」纪律摘出该 hunk，其完整落地随其自身提交。
+
+### chore(deps): 全依赖升级吃改进红利——oekit 8 件/agent/runtime/mcp-go/otel 16 项
+
+- oekit：authx 0.17.1 / bootstrap 0.9.1 / concurrency 0.43.0 / data 0.26.2 /
+- hertz 0.19.1 / middleware 0.27.2 / pkg 0.69.0 / tracing 0.5.1；oagentkit/agent
+- 0.17.0（纯新增 iface）；goagent-runtime 0.10.0；mcp-go 1.7.0；otel 1.48.0；
+- sh/v3 3.15.0。BREAKING 面核对：WorkerManager.Close(ctx)（测试 2 处跟迁）、
+- Queue.Close(ctx)/pkg.config 删除/BloomChecker.Add 均零调用方，编译零修复
+- 红利落地：hmw.MiddlewareWith(WithTraceIDSource(traceid.SpanTraceFromContext))
+- ——OTel span 在场时 span trace-id 优先（middleware v0.27.1），日志 trace_id
+- 与 APM trace 双轨闭合；无 span 请求自生成缺省不变
+- 红利跟版免费生效：data 0.26.2 twolevel L1 回填世代守卫（写后失效防击穿）、
+- pkg 0.69 BizError.StatusCode/IsCanceled 谓词族、middleware 0.27 Bearer 面增强
+- 仍被上游 peer 拦：TS 7（typescript-eslint <6.1.0）、eslint 10（jsx-a11y ^9）
+- ——本轮继续钉 5.9/9.x，上游放行后下轮再吃
+
+### chore(ops+docs): 600s 全部署形态/metrics 口径/死旋钮/langcap/默认值表/卫生
+
+- correctness/security 600s 同步 deploy/k8s 与 k8s20（镜像默认并行批已改）；
+- 新增 test/arch 跨部署形态守卫（改回 120s 即红，反向验证过）
+- /metrics 鉴权默认 true 口径校准（README/runbook/API-COMPAT/OpenAPI/main 注释）；
+- OpenAPI /metrics 改默认 Bearer 并重生成；k8s/Helm 注明无 token 抓取需 =0
+- ARGUS_SINK_EGRESS 死旋钮 → ARGUS_OUTBOUND_MODE（默认 enforce）；outbound 注释修正
+- internal/langcap 全部改为 oagentkit/textx/codeintel（README/web/design/config/
+- skills）；gitcode 已实测状态更正
+- 默认值表修正：token 预算=窗口 60%、保留 30 天、knowledge/embedding 默认；
+- README 补 ARGUS_TENANT_PROFILES/WRITE_TOKEN/PostgreSQL DSN
+- 根目录 3MB openapi-gen 二进制移出索引并入 .gitignore
+- Makefile arch 目标覆盖 test/arch 全部守卫
+
+### fix(security): 审计五缺陷——影响面 XSS/SSE 租户/webhook 密钥绑定/限流桶/仓库映射
+
+- 影响面 HTML 内联 onclick 动态值改用 jsesc（JS 字符串 + HTML 属性双重转义，
+- 覆盖引号/反斜杠/换行）；html.go 共变区块补属性转义——文件名来自被审仓
+- （PR 作者可控），此前可闭合 JS 字符串注入脚本
+- SSE 事件租户判定严格同租户：删除 default 事件对任意 caller 放行的豁免
+- （非 default read token 曾可持续收到默认租户 repo/PR/task 元数据）
+- Webhook 密钥候选随带归属租户集合，验签后与 payload 反查租户比对：租户
+- secret 不能签他租户仓库（全局主密钥保持实例级能力）
+- 未认证限流桶加 WithMaxEntries(4096)：堵住唯一 Bearer 值无界增长 keyed map
+- 平台仓库发现改用租户 ProviderFor；租户 admin 不可覆盖他租户已登记的仓库
+- 映射（实例管理员可显式改派）
+
+### fix(engine): 审计四缺陷——GitCode 轮询回填/staleness 分族/失败分类/预留泄漏
+
+- ListCRs 对 gitcode 空 head 逐条 GetCR 回填（SDK convertPullRequest 漏映射），
+- poller 对仍空 head 记 head_sha_empty 指标 + Warn，不再静默零建任务；
+- gitcodeHeadSHA 补 nil 钩子 fail-soft（NewSDKCtxStubbed 下曾可 panic GetCR）
+- HasNewerNonFailedTask 只统计审查类 kind：同 PR 更晚的 ci_analysis/describe/
+- changelog 不再把在飞审查压成 stale（审查结果静默不回帖）
+- classifyUserFailure 先走 provider 类型化哨兵，文本回退只认 HTTP 状态短语：
+- model not found / command not found 不再被永久 NoRetry 且文案误指 PR 不存在
+- 操作员取消同步释放预算预留；心跳只续「仍 running 且本实例」的任务预留
+
+### fix(effect): 决策简报副作用接入对账——comment:decision[:rotate] + FindDecisionComment
+
+- postDecisionFor 产生的 uncertain 副作用键此前不被 parseCommentKey 识别，
+- reconcile 每分钟记 unknown key type 跳过（永挂 uncertain，崩溃恢复期可能
+- 重复发评论）。四形态在此收口：summary/rotate/decision/decision-rotate；
+- 决策族改走 Poster.FindDecisionComment（argus:decision 锚点，task/head/作者
+- 三重校验），与总结评论的 argus:report 锚点严格分族、互不误用。
+
+### fix(arch): 测试文件拆分——sdkctx_comments_extra_test 430>400 行阈值回落
+
+- 补测把文件顶出 400 行闸；gitcode/CI 判定用例移 sdkctx_gitcode_ci_test.go（283+159）。
+
+### fix(ci): Test 工作流三闸收口——modcheck 登记 tools 分叉/coverage 棘轮补测/超时守卫校准
+
+- modcheck：登记第三条 replace（oagentkit/tools => third_party 分叉，GitCode 方言
+- + workcopy TLS 修复，上游发版可撤销）——分叉提交只改了 go.mod 没登记清单，
+- 模块闸自 77a8107 起红
+- coverage 棘轮：argusctx 0.850→0.814 是 gitcode 批新增代码欠测；补
+- gitcodeHeadSHA/NoteRequest/CommentID 边路 + EvalCIStatus 七分支（原 0%），
+- 回升 0.872
+- make test -timeout 300s→600s：真方言下每用例独立建库+全量迁移 ≈0.8s，
+- 177 用例 × race 开销贴 300s 悬崖（历史 flaky 红绿摇摆）；守卫语义是防挂死
+- 不是慢而杀，挂死 10 分钟仍红。本地 MySQL 全量 race 实测 232s
+
+### fix(arch): SDKCtx gitcode 助手降包级函数——god-object 阈值回落（实质 27→24）
+
+- gitcode 批新增的 gitcodeHeadSHA/gitcodeCommentID/gitcodeNoteRequest 三个实质
+- 方法把 SDKCtx 顶出基线阈值（41 方法/实质 27>25，CI arch 闸红）；按「转发壳+
+- 包级实现」纪律降为包级函数（私有助手本无对外契约），不动基线。
+
+### fix(workcopy): fork 修 EnsureMergeBase 的 InsecureTLSOf 透传——workcopyx 补丁退役
+
+- third_party/oagentkit-tools（replace 源）Pool.EnsureMergeBase 此前写死走
+- 非 TLS 变体：自签/过期证书平台 deepen 必死（20 环境 Gitea 实证）；现走
+- EnsureMergeBaseTLS 并透传 InsecureTLSOf，与 clone/fetch 同判据
+- internal/workcopyx 按退役契约移除，cli/remote 适配器回归直调（子进程
+- GIT_SSL_NOVERIFY 豁免保留——OCR 内部 git 同判据）
+- plugins.example.yaml：correctness/security timeout 120s→600s 与 compose
+- 对齐（569ae1f 只改了 compose，example 漏网）
+
+### fix(gitcode): PR 注释更新/删除走 /pulls/comments/{id}——issues 路径报 Note type 不符
+
+- 实测：DELETE /issues/comments/{id} → 400 Note type is not correct；
+- /pulls/comments/{id} 才是 PR note 端点（合入后归档则 405）。
+- 更新/删除/换新删除均先走该路径，失败再回落原降级链。
+
+### fix(gitcode): 创建评论返回 hex=discussion_id，反查数字 ID 供更新/删除锚点
+
+- 列表接口 id 为数字、discussion_id 为 hex；创建响应给的是后者
+- 按 discussion_id 反查数字 ID（分页+3 次短暂重试），失败才回落合成锚点
+- 更新换新路径同语义；避免每次重跑新建重复总结评论
+- 新增 httptest 单测覆盖命中/未命中与创建路径
+
+### chore: 忽略本地 GUI 测试截图目录
+
+
+### fix(gitcode): 评论换新路径同样合成稳定 note ID——留 0 会重复触发 poster 缺 comment_id
+
+
+### chore(plugins): correctness/security 单次超时 120s→600s（大 PR 实证）
+
+- 67 文件/200K 字符 diff 上两插件必超 120s（PR#580 第六跑：duration_ms≈119996
+- 硬斩且同 ctx 后续调用瞬时失败），与 requirement-compliance/ocr 的 600s 对齐。
+
+### fix(gitcode): third_party 分叉 oagentkit/tools——PR ref 方言修复
+
+- oagentkit/tools@v0.17.1-0.20261129... workcopy.prRefspec 只认 gitlab→
+- refs/merge-requests/<n>/head，gitcode 落 refs/pull/<n>/head 必 fetch 404
+- （workcopy exit 128「无 head SHA 后克隆仍挂」实测）。发布面 v0.17.0 落后于
+- argus 所需伪版本，故 third_party 分叉（复用 gosqliteshim 先例）：prRefspec
+- case 加 gitcode → refs/merge-requests。影响面/代码图/OCR 依赖克隆的链路
+- 由此打通（PR#580 第四跑影响面 48 分/104 包实证）。
+
+### fix(gitcode): GetCR HeadSHA 兜底补齐（SDK 适配器漏映射）
+
+- go-git-platform v1.2.0 gitcode 适配器 convertPullRequest 只写 SourceBranch，
+- 漏 HeadSHA（github/gitlab/gitee 均有），导致 workcopy 克隆/OCR/影响面全部
+- 被「无 head SHA」跳过、报告 head= 空。SDKCtx 增 platformBase 闭包，GetCR
+- 对 gitcode 用 go-gitcode client 直读 head.sha 补齐（失败仅告警）。
+
+### fix(gitcode): 十六进制评论 ID 合成稳定 int64 锚点
+
+- GitCode note ID 为 32 位 hex 串（如 c2257dbb…），strconv.ParseInt 失败致
+- Comment.ID=0 → poster_effect「副作用结果缺 comment_id」整任务 failed
+- （PR#580 首跑 442K tokens 白烧实测抓获）。noteID64() 以 SHA-256 前缀合成
+- 正 int64：同串恒同值、跨重启稳定，保「锚点>0」不变式；已知取舍=按合成
+- ID 的 UpdateNote 平台侧 404 → 降级重建评论。
+
+### fix(gitcode): API 主机→克隆主机归一 + /api/v5 后缀剥离
+
+- GitCode 双主机拓扑：SDK API base=api.gitcode.com/api/v5，克隆/推送主机=
+- gitcode.com。GitHostBase 对 gitcode 把 api.gitcode.com 归一为 gitcode.com，
+- repoMapCloneURL 增 /api/v5 剥离散列——否则 workcopy 克隆拼到 API 主机必挂。
+- TestGitHostBase/TestCloneURL 补 gitcode 双用例。
+
+### feat(deploy): 43 webhook 直连 18999 端口转发安装器 + 运维文档（om-gitlab 按端口放行 18999/拒 30899 实测定论）
+
+
+### chore(deploy): 43 镜像滚动头 sha-2b04114——报告瘦身2.0+v9.10.0+OCR_LANGUAGE=zh-CN+ARGUS_REPORT_MODE=both
+
+
+### chore(deploy): 20 清单镜像对齐合并版 sha-123a508 + 插件清单 cm 单源入库
+
+- 30/40/50 三份清单镜像 tag 对齐在役合并版（main v9.10.0 + 列表列修复）
+- 70-plugins-cm.yaml：与 deploy/docker-compose/plugins.yaml 同源（main 严格模式兼容；
+- 并行 dev4 的 mutexMode/agents.mutex 为未发布特性，已从在线 cm 摘除，dev4 备份在节点）
+- 前端 pin rpi5-021（镜像仅该节点导入）
+
+### fix(console): 列表摘要列补 fail_reason/reply_state/fix_status/silenced_*
+
+- 控制台分页列表（taskSummaryColumns）此前未选这些运营字段——回帖语义与
+- 过期原因在列表页永远为空（悬停解释失效的根因）。补列后列表与详情语义一致。
+
+### feat(reviewers): OCR（alibaba/open-code-review）深度适配——技能互斥 + A/B 对比 + 两处链路修复
+
+- 互斥/对比框架：AgentDecl mutex/priority + plugins.yaml mutexMode(exclusive|ab)
+- ——同技能多专家收口或 A/B 评估；lock 插件豁免压制；未入选组员出「对比面不完整」
+- 注记（仓库 use/disable 造成的缺席不再静默）；对比按 By 归因计独有/共识（纯
+- 确定性不走 LLM）；报告单行「⚖️ A/B 对比」+ 运行注记折叠；result_json 结构化
+- 可观测：IDL AgentManifestDTO + mutex/mutexPriority（/agents 透出选型裁决可复算）
+- 链路修复①：上游 workcopy.Pool.EnsureMergeBase 不读 InsecureTLSOf——自签/过期
+- 证书平台 deepen 必死（OCR range 审查确定性丢失）；workcopyx.EnsureMergeBase
+- 复刻凭证注入走 EnsureMergeBaseTLS，cli/remote/ocrshim 三接入，子进程 git 同步
+- GIT_SSL_NOVERIFY（上游修复后可退役）
+- 链路修复②：OCR_LLM_PROTOCOL 白名单裸名 pass-through 占 seen，协议桥接
+- =openai 永不注入——OCR 默认 Anthropic 协议打 OpenAI 兼容网关必败
+- （"check your LLM configuration"）；桥接目标桥不出也不再注入裸名空值
+- 配置面：plugins.example.yaml 互斥组示例（ocr priority 20 胜 correctness）+
+- deploy/k8s20/65-plugins.yaml 套件化（argus-rpi5 在役 ConfigMap 同源）
+- 测试：mutex 5 例（让位/lock 豁免/ab 成团/缺角注记/模式兜底）+ 桥接协议防回归
+
+### fix(test): auth handler 罐头文案接 errDetail 优先透传——service 载荷不再被覆盖（#142 收尾）
+
+
+### fix(deep-eval): 二轮三缺陷收口——auth 错误载荷/防爆破共享态/生效值归一
+
+- #142 auth 面错误泛化收口（#139 同族漏网）：AuthInvite/AuthAcceptInvite/
+- AuthLogout 翻 (any,int) + apiErr——403 回「需要管理权（manage_membership）」、
+- 邀请码失效回明因；登录 401 保持防枚举泛化（刻意设计不动）
+- #143 防爆破锁态落库 login_guards（三面同步：模型+schema.sql+AutoMigrate）：
+- 多副本共享计数（不再 ×N 摊薄）/锁跨副本可见/重启不解封；无 store 注入保持
+- 纯内存（单测快路）；新增 TestLoginBruteGuardSharedAcrossReplicas 锚定
+- #144 repo-settings 生效值归一：report_mode/report_template/severity_floor
+- 并入 effective（顶层键保留兼容镜像）；既有测试同步 map[string]any 断言
+
 ## [v9.10.0] — 2026-12-04
 
 ### fix(deep-eval): 五缺陷收口——API draft 建任务闸+runner 权威守卫/错误载荷直通/报错分流/window 阈值/遥测正名
