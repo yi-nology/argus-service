@@ -165,3 +165,49 @@ func TestLatestReviewTaskForHead(t *testing.T) {
 		t.Fatalf("ids: %v err=%v", ids, err)
 	}
 }
+
+
+// TestMergeOpTransitionLoserNoOverwrite CAS 败方零覆写：输掉 from→to 的那次（行已被
+// 抢先迁走）不得回写 result_json/finished_at，否则覆盖胜方终态结果、状态与结果脱钩。
+// 用确定性顺序复现（败方带非空 resultJSON）即锁住该不变量，不依赖并发时序。
+func TestMergeOpTransitionLoserNoOverwrite(t *testing.T) {
+	st := openMergeStore(t)
+	ctx := context.Background()
+
+	op := &MergeOp{
+		Platform: "gitea", Owner: "acme", Repo: "app", Number: "9",
+		ExpectedRemoteHead: "abc123",
+	}
+	if err := st.CreateMergeOp(ctx, op); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// 胜方：pending → merged，落 result_json="winner"。
+	ok, err := st.TransitionMergeOp(ctx, op.ID, MergeOpPending, MergeOpMerged, "done", "winner")
+	if err != nil || !ok {
+		t.Fatalf("winner transition: ok=%v err=%v", ok, err)
+	}
+
+	// 败方：pending → failed 已抢不到（状态已 merged），须 ok=false 且零覆写。
+	ok, err = st.TransitionMergeOp(ctx, op.ID, MergeOpPending, MergeOpFailed, "x", "loser")
+	if err != nil {
+		t.Fatalf("loser transition err: %v", err)
+	}
+	if ok {
+		t.Fatalf("loser CAS 应失败，got ok=true")
+	}
+
+	got, err := st.GetMergeOp(ctx, op.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.Status != MergeOpMerged {
+		t.Fatalf("状态应保持胜方 merged，got %q", got.Status)
+	}
+	if got.ResultJSON != "winner" {
+		t.Fatalf("败方不得覆写 result_json：got %q, want %q", got.ResultJSON, "winner")
+	}
+	if got.FinishedAt == nil {
+		t.Fatalf("胜方 finished_at 应已落")
+	}
+}
