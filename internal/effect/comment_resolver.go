@@ -22,9 +22,13 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
-// CommentFinder 按任务身份查平台评论（poster.FindTaskComment 的接口投影）。
+// CommentFinder 按任务身份查平台评论（poster.FindTaskComment /
+// poster.FindDecisionComment 的接口投影）。两族评论锚点不同：总结评论认
+// `argus:report`，决策简报认 `argus:decision`，由 Key 前缀（summary/rotate
+// 与 decision）选对应查询，不能互查。
 type CommentFinder interface {
 	FindTaskComment(ctx context.Context, platform, owner, repo, number, taskID, headSHA string) (int64, bool, error)
+	FindDecisionComment(ctx context.Context, platform, owner, repo, number, taskID, headSHA string) (int64, bool, error)
 }
 
 // CommentResolver 评论型 Key 的对账裁决器。
@@ -45,22 +49,39 @@ type commentResolutionPayload struct {
 
 // commentKey 解析后的评论型副作用 Key。
 type commentKey struct {
-	kind    string // summary / rotate
+	kind    string // summary / rotate / decision / decision-rotate
 	taskID  string
 	headSHA string
 	oldID   int64 // rotate 专用
+}
+
+// decision 判断该 Key 属于决策简报表（锚点 `argus:decision`），需走
+// FindDecisionComment 而非总结评论的 FindTaskComment。
+func (k commentKey) decision() bool {
+	return k.kind == "decision" || k.kind == "decision-rotate"
 }
 
 // parseCommentKey 解析 Key。合法形态（段数精确匹配，任务 ID/head 不含冒号）：
 //
 //	comment:summary:<taskID>:<headSHA>
 //	comment:rotate:<taskID>:<headSHA>:<oldID>
+//	comment:decision:<taskID>:<headSHA>
+//	comment:decision:rotate:<taskID>:<headSHA>:<oldID>
 //
 // headSHA 允许为空（手动任务回填失败时报告头 head=）；oldID 必须是正整数。
+// poster_decision.go 的 postDecisionFor 产生的决策简报副作用此前落在 default
+// 分支被跳过（"unknown key type" 永挂 uncertain），四形态在此收口。
 func parseCommentKey(key string) (commentKey, bool) {
 	parts := strings.Split(key, ":")
 	if len(parts) < 4 || parts[0] != "comment" || parts[2] == "" {
 		return commentKey{}, false
+	}
+	parseOldID := func(s string) (int64, bool) {
+		v, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || v <= 0 {
+			return 0, false
+		}
+		return v, true
 	}
 	switch parts[1] {
 	case "summary":
@@ -72,11 +93,25 @@ func parseCommentKey(key string) (commentKey, bool) {
 		if len(parts) != 5 {
 			return commentKey{}, false
 		}
-		oldID, err := strconv.ParseInt(parts[4], 10, 64)
-		if err != nil || oldID <= 0 {
+		oldID, ok := parseOldID(parts[4])
+		if !ok {
 			return commentKey{}, false
 		}
 		return commentKey{kind: "rotate", taskID: parts[2], headSHA: parts[3], oldID: oldID}, true
+	case "decision":
+		// comment:decision:<taskID>:<headSHA>
+		if len(parts) == 4 {
+			return commentKey{kind: "decision", taskID: parts[2], headSHA: parts[3]}, true
+		}
+		// comment:decision:rotate:<taskID>:<headSHA>:<oldID>
+		if len(parts) == 6 && parts[2] == "rotate" && parts[3] != "" {
+			oldID, ok := parseOldID(parts[5])
+			if !ok {
+				return commentKey{}, false
+			}
+			return commentKey{kind: "decision-rotate", taskID: parts[3], headSHA: parts[4], oldID: oldID}, true
+		}
+		return commentKey{}, false
 	default:
 		return commentKey{}, false
 	}
@@ -127,7 +162,11 @@ func (r *CommentResolver) Resolve(ctx context.Context, u storage.UncertainSideEf
 	if !ok {
 		return sideeffect.Resolution{}, false, nil
 	}
-	id, found, err := r.finder.FindTaskComment(ctx, platform, owner, repo, number, ck.taskID, ck.headSHA)
+	find := r.finder.FindTaskComment
+	if ck.decision() {
+		find = r.finder.FindDecisionComment
+	}
+	id, found, err := find(ctx, platform, owner, repo, number, ck.taskID, ck.headSHA)
 	if err != nil {
 		return sideeffect.Resolution{}, true, fmt.Errorf("effect: 查询任务评论标记失败: %w", err)
 	}
