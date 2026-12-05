@@ -116,6 +116,12 @@ func (s *Store) TransitionMergeOp(ctx context.Context, id, from, to, reason, res
 		if q.Error != nil {
 			return q.Error
 		}
+		// CAS 胜方判定先于派生写：败方（RowsAffected==0，行已被并发迁走）零覆写，
+		// 否则会覆盖胜方刚落的 result/finished_at。withWrite 非事务，多条 UPDATE 会交错。
+		ok = q.RowsAffected > 0
+		if !ok {
+			return nil
+		}
 		if resultJSON != "" {
 			if err := s.db.WithContext(ctx).Model(&MergeOp{}).
 				Where("id = ?", id).Update("result_json", resultJSON).Error; err != nil {
@@ -133,7 +139,6 @@ func (s *Store) TransitionMergeOp(ctx context.Context, id, from, to, reason, res
 			_ = s.db.WithContext(ctx).Model(&MergeOp{}).
 				Where("id = ? AND confirmed_at IS NULL", id).Update("confirmed_at", now).Error
 		}
-		ok = q.RowsAffected > 0
 		return nil
 	})
 	return ok, err
