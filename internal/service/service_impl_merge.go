@@ -19,13 +19,14 @@ import (
 
 // 合资格门稳定机器码（前端/审计按码分支，不解析 message）。
 const (
-	gateCROpen     = "cr_open"
-	gateNotDraft   = "not_draft"
-	gateHeadMatch  = "head_match"
-	gateMergeable  = "mergeable"
-	gateReviewDone = "review_done"
-	gateNoBlocking = "no_blocking_findings"
-	gateCIPass     = "ci_pass"
+	gateCROpen           = "cr_open"
+	gateNotDraft         = "not_draft"
+	gateHeadMatch        = "head_match"
+	gateMergeable        = "mergeable"
+	gateReviewDone       = "review_done"
+	gateNoBlocking       = "no_blocking_findings"
+	gateCIPass           = "ci_pass"
+	gateNoRequestChanges = "no_request_changes"
 )
 
 // mergeGateResult 资格门内部投影（序列化进 GateJSON / 映射到 IDL）。
@@ -123,6 +124,8 @@ func evaluateMergeGate(s *Service, ctx context.Context, platform, owner, repo, n
 			g.ReviewTaskID = task.ID
 			g.ReviewVerdict = task.Verdict
 			add(gateReviewDone, true, "task="+task.ID+" verdict="+task.Verdict)
+			// request_changes 一票否决：即使 0 阻断发现 + CI 绿也不放行（approve/comment 不拦）。
+			add(gateNoRequestChanges, task.Verdict != "request_changes", "verdict="+task.Verdict)
 			ids, ierr := s.Store.ReviewTaskIDsForHead(ctx, platform, owner, repo, number, g.HeadSHA)
 			if ierr != nil {
 				return nil, ierr
