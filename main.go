@@ -477,6 +477,9 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 	service.RegisterSSORoutes(h, svc)
 	// 控制台规模化能力面（真分页任务列表 + 批量抑制 + 批量审批）。
 	service.RegisterConsoleScaleRoutes(h, svc)
+	// 系统信息（版本/占用）+ 合并人工决策依据（评论/回复/意见处置聚合）。
+	// 注意：decision-basis 不能挂在 /merges/* 下（会与 IDL 的 /merges/:opId 冲突）。
+	service.RegisterSystemRoutes(h, svc)
 	// register(h)（IDL 生成路由）与 customizedRegister（/events）勿在此重复注册
 	//（http_ready 日志在 runApp 的 RunServer 之后统一打）
 }

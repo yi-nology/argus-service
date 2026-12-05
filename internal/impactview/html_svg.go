@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"html"
 	"strings"
+
+	"github.com/oekit/pkg/stringx"
 )
 
 // svgBody 产出 SVG 主体（框 + 标签 + 贝塞尔边）。
@@ -227,11 +229,16 @@ func writeSVGNodes(b *strings.Builder, pos map[string][2]int, viewNodes []Node, 
 	}
 }
 
-// truncateRunes 显示截断（尾部省略号）。
+// truncateRunes 显示截断（尾部省略号）。语义钉住旧实现：总长 ≤ max，
+// 截断时占满 max 个 rune（末位是省略号）；stringx.TruncRunes 做 rune 安全切割。
 func truncateRunes(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
+	if max <= 0 {
+		return ""
 	}
-	return string(r[:max-1]) + "…"
+	out, truncated := stringx.TruncRunes(s, max)
+	if !truncated {
+		return out
+	}
+	head, _ := stringx.TruncRunes(s, max-1)
+	return head + "…"
 }

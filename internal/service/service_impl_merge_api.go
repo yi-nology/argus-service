@@ -22,9 +22,11 @@ import (
 // ---------- HTTP 面 ----------
 
 func mergeEligibility(s *Service, ctx context.Context, req *argus.MergeEligibilityRequest) (any, int) {
-	if !mergeAdmin(ctx) {
+	// 只读资格查询对 read 档开放（v9.11.0）：人类辅助决策需要先看到门禁与
+	// 决策依据，再决定是否点合并。写路径（preview/confirm）仍严格 decide_review。
+	if ScopeFromContext(ctx) == "" {
 		mergeDeny(s, ctx, "eligibility", req.GetPlatform()+":"+req.GetOwner()+"/"+req.GetRepo())
-		return apiErr("需要业务裁定权（decide_review，maintainer 或部署超管）——平台 admin 刻意无裁定权"), http.StatusForbidden
+		return apiErr("需要登录或 API Token"), http.StatusForbidden
 	}
 	platform, owner, repo, number := req.GetPlatform(), req.GetOwner(), req.GetRepo(), req.GetNumber()
 	if platform == "" || owner == "" || repo == "" || number == "" {

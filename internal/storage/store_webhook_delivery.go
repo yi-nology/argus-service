@@ -10,6 +10,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/oekit/pkg/stringx"
 	"gorm.io/gorm/clause"
 )
 
@@ -165,11 +166,10 @@ func listWebhookDeliveries(s *Store, ctx context.Context, status, subscriptionID
 }
 
 // truncateErr last_error 列（size:512）的落库截断：错误串可任意长（响应体
-// 片段/URL），不截会撑爆行或被方言截断成半个 UTF-8。
+// 片段/URL），不截会撑爆行或被方言截断成半个 UTF-8。stringx.TruncBytes
+// 保证切点落在 rune 边界（原手写 msg[:max] 会腰斩多字节）。
 func truncateErr(msg string) string {
 	const max = 500
-	if len(msg) <= max {
-		return msg
-	}
-	return msg[:max]
+	out, _ := stringx.TruncBytes(msg, max)
+	return out
 }

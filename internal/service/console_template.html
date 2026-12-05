@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Argus 质量控制台</title>
+<style>
+:root{color-scheme:light dark;--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--dim:#8b949e;--line:#30363d;--acc:#58a6ff;--ok:#3fb950;--bad:#f85149;--warn:#d29922}
+@media(prefers-color-scheme:light){:root{--bg:#f6f8fa;--card:#fff;--fg:#1f2328;--dim:#656d76;--line:#d0d7de;--acc:#0969da;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700}}
+*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px;color:var(--acc)}
+.sub{color:var(--dim);font-size:12px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.card .k{color:var(--dim);font-size:12px}.card .v{font-size:24px;font-weight:600;margin-top:2px}
+.card .v.ok{color:var(--ok)}.card .v.bad{color:var(--bad)}.card .v.warn{color:var(--warn)}
+table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
+th{color:var(--dim);font-weight:600;background:transparent}tr:last-child td{border-bottom:none}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.muted{color:var(--dim)}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<h1>📊 Argus 质量控制台</h1>
+<div class="sub">{{.Subtitle}}</div>
+
+<h2>审查概览（30 天）</h2>
+<div class="grid">
+  <div class="card"><div class="k">已完成任务</div><div class="v">{{.Overview.TasksDone}}</div></div>
+  <div class="card"><div class="k">通过 / 意见 / 打回</div><div class="v">{{.Overview.VerdictLine}}</div></div>
+  <div class="card"><div class="k">意见占比（comment）</div><div class="v warn">{{.Overview.CommentRatio}}</div></div>
+  <div class="card"><div class="k">误报抑制（累计）</div><div class="v ok">{{.Overview.Suppressed}}</div></div>
+  <div class="card"><div class="k">覆盖仓库</div><div class="v">{{.Overview.RepoCount}}</div></div>
+</div>
+
+<h2>Token 消费（本月）</h2>
+<div class="grid">
+  {{- if not .UsageAvailable}}
+  <div class="card muted">用量面暂不可用</div>
+  {{- else}}
+    {{- range .UsageCards}}
+  <div class="card"><div class="k">{{.K}}</div><div class="v {{.Tone}}">{{.V}}</div></div>
+    {{- end}}
+  {{- end}}
+</div>
+
+<h2>失败原因归类（进程累计）</h2>
+<table>
+  <tr><th>类别</th><th>维度</th><th class="num">次数</th></tr>
+  {{- if not .FailureRows}}
+  <tr><td colspan="3" class="muted">暂无失败记录 🎉</td></tr>
+  {{- else}}
+    {{- range .FailureRows}}
+  <tr><td>{{.Kind}}</td><td class="muted">{{.Dim}}</td><td class="num">{{.Count}}</td></tr>
+    {{- end}}
+  {{- end}}
+</table>
+
+<h2>修复闭环有效率（Verified Fix Loop）</h2>
+<div class="grid">
+  {{- range .FixLoopCards}}
+  <div class="card"><div class="k">{{.K}}</div><div class="v {{.Tone}}">{{.V}}</div></div>
+  {{- end}}
+</div>
+
+<h2>质量趋势（评测基线）</h2>
+{{- if not .Trend}}
+<p class="muted">暂无基线——运行 <code>make eval-baseline-real</code> 归档 eval/results/baseline-latest.json 后展示</p>
+{{- else}}
+<p class="muted">模型 {{.Trend.Model}} · 生成于 {{.Trend.GeneratedAt}} · 裁决稳定性 {{.Trend.Stability}}</p>
+<div class="grid">
+  {{- range .TrendCards}}
+  <div class="card"><div class="k">{{.K}}</div><div class="v {{.Tone}}">{{.V}}</div></div>
+  {{- end}}
+</div>
+{{- if .Trend.UnlabeledNote}}
+<p class="muted">{{.Trend.UnlabeledNote}}</p>
+{{- end}}
+{{- if .TrendLangRows}}
+<p class="muted">分语言</p>
+<table>
+  <tr><th>语言</th><th class="num">干净误报率</th><th class="num">误报率(历史)</th><th class="num">漏检率</th></tr>
+  {{- range .TrendLangRows}}
+  <tr><td>{{.Language}}</td><td class="num">{{.CFP}}</td><td class="num">{{.FP}}</td><td class="num">{{.Miss}}</td></tr>
+  {{- end}}
+</table>
+{{- end}}
+{{- end}}
+
+<h2>按仓明细（30 天）</h2>
+{{- if not .RepoRows}}
+<p class="muted">{{.RepoEmpty}}</p>
+{{- else}}
+<table>
+  <tr><th>仓库</th><th class="num">任务</th><th class="num">通过</th><th class="num">意见</th><th class="num">打回</th><th class="num">Token</th><th class="num">抑制</th></tr>
+  {{- range .RepoRows}}
+  <tr>
+    <td>{{.Platform}}/{{.Owner}}/{{.Repo}}</td>
+    <td class="num">{{.TasksDone}}</td>
+    <td class="num">{{.Approved}}</td>
+    <td class="num">{{.Commented}}</td>
+    <td class="num">{{.Rejected}}</td>
+    <td class="num">{{.Tokens}}</td>
+    <td class="num">{{.Suppressed}}</td>
+  </tr>
+  {{- end}}
+</table>
+{{- end}}
+</body>
+</html>

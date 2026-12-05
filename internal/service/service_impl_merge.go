@@ -8,8 +8,10 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
+	"github.com/oagentkit/textx/textutil"
 	"github.com/yi-nology/go-git-platform/model"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
@@ -109,7 +111,7 @@ func evaluateMergeGate(s *Service, ctx context.Context, platform, owner, repo, n
 	g.MergeStatus = cr.MergeStatus
 	ms := strings.ToLower(strings.TrimSpace(cr.MergeStatus))
 	mergeable := ms == "mergeable" || ms == "can_be_merged"
-	add(gateMergeable, mergeable, "merge_status="+or(cr.MergeStatus, "(空=未知)"))
+	add(gateMergeable, mergeable, "merge_status="+textutil.FirstNonEmpty(cr.MergeStatus, "(空=未知)"))
 
 	// 5. review_done + 6. no_blocking（当前 head）
 	if g.HeadSHA != "" {
@@ -160,28 +162,12 @@ func evaluateMergeGate(s *Service, ctx context.Context, platform, owner, repo, n
 // 常量重复漂移；值必须与 argusctx.CIStateSuccess 一致，由测试钉住）。
 const CIStateSuccessPass = "success"
 
-func or(a, b string) string {
-	if a == "" {
-		return b
-	}
-	return a
-}
-
+// itoa64 资格门计数展示：负数 = 未知（"?"），其余走 strconv（不再手写进制循环）。
 func itoa64(n int64) string {
 	if n < 0 {
 		return "?"
 	}
-	if n == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(buf[i:])
+	return strconv.FormatInt(n, 10)
 }
 
 // toIDLGate 映射内部投影 → IDL。

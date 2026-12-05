@@ -7,10 +7,11 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/oagentkit/guardx/logredact"
@@ -126,11 +127,8 @@ func platformReposList(s *Service, ctx context.Context, platform string) (map[st
 		views = kept
 	}
 
-	sort.Slice(views, func(i, j int) bool {
-		if views[i].Owner != views[j].Owner {
-			return views[i].Owner < views[j].Owner
-		}
-		return views[i].Repo < views[j].Repo
+	slices.SortFunc(views, func(a, b PlatformRepoView) int {
+		return cmp.Or(cmp.Compare(a.Owner, b.Owner), cmp.Compare(a.Repo, b.Repo))
 	})
 	return map[string]any{"platform": platform, "repos": views, "total": len(views)}, http.StatusOK
 }

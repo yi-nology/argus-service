@@ -5,9 +5,11 @@
 package service
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/yi-nology/argus/internal/config"
@@ -136,20 +138,20 @@ func platformAccountsList(s *Service, ctx context.Context) (map[string]any, int)
 		views = append(views, platformAccountView(byKey[key], eff, envHasCredentials(s.Cfg, key)))
 	}
 	// is_default 前置，其余按 key 字典序（deployed_platforms 同序语义）。
-	sort.SliceStable(views, func(i, j int) bool {
-		if views[i].IsDefault != views[j].IsDefault {
-			return views[i].IsDefault
+	slices.SortStableFunc(views, func(a, b PlatformAccountView) int {
+		switch {
+		case a.IsDefault != b.IsDefault:
+			if a.IsDefault {
+				return -1
+			}
+			return 1
+		default:
+			return cmp.Compare(a.Key, b.Key)
 		}
-		return views[i].Key < views[j].Key
 	})
 	return map[string]any{"platforms": views, "total": len(views)}, http.StatusOK
 }
 
 func sortedPlatformKeys(m map[string]*storage.PlatformAccount) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(m))
 }

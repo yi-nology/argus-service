@@ -14,13 +14,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/app/server"
-	mw "github.com/oekit/middleware"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/app/server"
+	mw "github.com/oekit/middleware"
+	"github.com/oekit/pkg/stringx"
 
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -150,16 +152,16 @@ func newShortID() string {
 	return hex.EncodeToString(b[:])
 }
 
+// truncateRunes 展示截断（rune 安全 + 专属后缀；stringx 做切割）。
 func truncateRunes(s string, n int) string {
-	if n <= 0 || len(s) <= n {
+	if n <= 0 {
 		return s
 	}
-	// 按 rune 截断，避免把多字节字符劈成两半。
-	r := []rune(s)
-	if len(r) <= n {
-		return s
+	out, truncated := stringx.TruncRunes(s, n)
+	if !truncated {
+		return out
 	}
-	return string(r[:n]) + "…(truncated)"
+	return out + "…(truncated)"
 }
 
 // ListInboundPayloads 入站载荷清单（D4 读侧）。

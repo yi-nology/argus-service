@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
@@ -185,23 +186,5 @@ func fixPushConfirm(s *Service, ctx context.Context, req *argus.FixPushConfirmRe
 }
 
 func itoa32(n int32) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [12]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
+	return strconv.FormatInt(int64(n), 10)
 }
