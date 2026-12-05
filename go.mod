@@ -11,8 +11,8 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/mark3labs/mcp-go v1.6.0
-	github.com/oagentkit/agent v0.16.0
+	github.com/mark3labs/mcp-go v1.7.0
+	github.com/oagentkit/agent v0.17.0
 	github.com/oagentkit/guardx v0.30.0
 	github.com/oagentkit/llm v0.27.0
 	github.com/oagentkit/mcpkit v0.15.0
@@ -26,30 +26,31 @@ require (
 	github.com/oagentkit/toolgate v0.17.5
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
-	github.com/oekit/authx v0.16.0
-	github.com/oekit/bootstrap v0.8.0
-	github.com/oekit/concurrency v0.42.0
+	github.com/oekit/authx v0.17.1
+	github.com/oekit/bootstrap v0.9.1
+	github.com/oekit/concurrency v0.43.0
 	github.com/oekit/core v0.21.0
-	github.com/oekit/data v0.25.2
+	github.com/oekit/data v0.26.2
 	github.com/oekit/gormx v0.16.1
-	github.com/oekit/hertz v0.17.0
+	github.com/oekit/hertz v0.19.1
 	github.com/oekit/hertz/validatorh v0.1.1
 	github.com/oekit/logx v0.14.0
 	github.com/oekit/metrics v0.4.3
-	github.com/oekit/middleware v0.26.0
-	github.com/oekit/pkg v0.65.1-0.20261130082217-05a3ef7ac67d
-	github.com/oekit/tracing v0.5.0
+	github.com/oekit/middleware v0.27.2
+	github.com/oekit/pkg v0.69.0
+	github.com/oekit/tracing v0.5.1
 	github.com/oekit/tracing/gormotel v0.1.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/yi-nology/agent-memory v0.16.0
 	github.com/yi-nology/go-git-platform v1.2.0
+	github.com/yi-nology/go-gitcode v0.18.0
 	github.com/yi-nology/goagent-kernel v0.80.0
-	github.com/yi-nology/goagent-runtime v0.9.0
-	go.opentelemetry.io/otel v1.47.0
-	go.opentelemetry.io/otel/sdk v1.47.0
-	go.opentelemetry.io/otel/trace v1.47.0
+	github.com/yi-nology/goagent-runtime v0.10.0
+	go.opentelemetry.io/otel v1.48.0
+	go.opentelemetry.io/otel/sdk v1.48.0
+	go.opentelemetry.io/otel/trace v1.48.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.53.0
@@ -57,7 +58,7 @@ require (
 	gorm.io/driver/mysql v1.6.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
-	mvdan.cc/sh/v3 v3.14.1
+	mvdan.cc/sh/v3 v3.15.0
 )
 
 require (
@@ -178,7 +179,7 @@ require (
 	github.com/next-bin/go-gitee v0.0.0-20260521141902-36ce436eee18 // indirect
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.1 // indirect
-	github.com/oekit/registry v0.10.0 // indirect
+	github.com/oekit/registry v0.11.1 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
@@ -204,12 +205,11 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect
 	github.com/yargevad/filepathx v1.0.0 // indirect
-	github.com/yi-nology/go-gitcode v0.18.0 // indirect
 	github.com/yi-nology/go-gongfeng v0.6.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	gitlab.com/gitlab-org/api/client-go/v3 v3.53.0 // indirect
-	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0 // indirect
 	go.opentelemetry.io/contrib/propagators/b3 v1.47.0 // indirect
@@ -219,9 +219,9 @@ require (
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.47.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0 // indirect
-	go.opentelemetry.io/otel/log v1.47.0 // indirect
-	go.opentelemetry.io/otel/metric v1.47.0 // indirect
-	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
+	go.opentelemetry.io/otel/log v1.48.0 // indirect
+	go.opentelemetry.io/otel/metric v1.48.0 // indirect
+	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect

@@ -35,6 +35,7 @@ import (
 	"github.com/oekit/pkg/stringx"
 	oekittracing "github.com/oekit/tracing"
 	gormotel "github.com/oekit/tracing/gormotel"
+	"github.com/oekit/tracing/traceid"
 
 	hapi "github.com/yi-nology/argus/biz/handler/argus"
 	rapi "github.com/yi-nology/argus/biz/router/argus"
@@ -343,8 +344,11 @@ func startHTTP(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger,
 		server.WithIdleTimeout(120*time.Second),
 	)
 	// oekit/middleware/hmw traceid：生成/透传 X-Trace-Id + 注入 RequestContext 与标准 context；
-	// mw 响应壳与 logx.Ctx* 日志的 trace_id 皆源于此
-	h.Use(hmw.Middleware()...)
+	// mw 响应壳与 logx.Ctx* 日志的 trace_id 皆源于此。
+	// WithTraceIDSource（middleware v0.27.1 红利）：OTel span 在场时 span trace-id
+	// 优先覆盖客户端头与自生成——日志 trace_id 与 APM trace 双轨就此闭合；
+	// 未开 OTel/无 span 的请求走自生成缺省，历史行为不变。
+	h.Use(hmw.MiddlewareWith(hmw.WithTraceIDSource(traceid.SpanTraceFromContext))...)
 	// 请求级指标（v3.9.2）：状态码/路由模板计数 + 时延分布（5xx 率可告警）
 	// 请求级指标（v5.0.0 收编 oekit/middleware.PrometheusMetrics，取代 v3.9.2 手写
 	// httpmw）：argus_http_requests_total{method,path,status_code} + 时延直方图，

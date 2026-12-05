@@ -51,7 +51,7 @@ func TestStartSideEffectReconcilerRegistersTicker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	wm := oekitbootstrap.NewWorkerManager(ctx)
-	defer wm.Close()
+	defer wm.Close(context.Background())
 
 	// Poster 已装配但 SDK 为 nil：本轮无未知态行，不会触达查询面。
 	startSideEffectReconciler(wm, st, &System{Poster: &poster.Poster{}}, &config.Config{}, logx.Nop())
@@ -62,7 +62,7 @@ func TestStartSideEffectReconcilerDisabledOrUnwired(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	wm := oekitbootstrap.NewWorkerManager(ctx)
-	defer wm.Close()
+	defer wm.Close(context.Background())
 
 	t.Setenv(effect.EnvMode, "off")
 	startSideEffectReconciler(wm, nil, &System{Poster: &poster.Poster{}}, &config.Config{}, logx.Nop())
