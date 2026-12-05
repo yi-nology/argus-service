@@ -376,3 +376,21 @@ func TestRenderSlim20Layout(t *testing.T) {
 		t.Fatalf("已在降级说明中的插件失败项不应在完备性中重复出现:\n%s", out)
 	}
 }
+
+func TestRenderPriorRoundSection(t *testing.T) {
+	zero := Render(Report{})
+	if strings.Contains(zero, "上次审查后") {
+		t.Fatalf("全零不应渲染增量段: %q", zero)
+	}
+	rep := Report{PriorAddressed: 2, PriorIgnored: 1, PriorPending: 3, Suppressed: 1}
+	out := Render(rep)
+	for _, want := range []string{"上次审查后", "2 条已修复", "1 条被忽略", "3 条所在代码已变动", "历史意见已被标记为误报"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("缺 %q: %s", want, out)
+		}
+	}
+	// 负控：只渲染有计数的档，不出现 0 条
+	if strings.Contains(out, "0 条") {
+		t.Fatalf("不应渲染零计数档: %s", out)
+	}
+}

@@ -86,7 +86,7 @@ func costRate(r *Runner, mdl string) [2]float64 {
 }
 
 // buildReport 的包级实现（转发壳见原文件）。
-func buildReport(r *Runner, task *storage.Task, pr *plugin.PRContext, out *plugin.WorkflowOutput,
+func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext, out *plugin.WorkflowOutput,
 	taskCost *llm.CostTracker) reportview.Report {
 	rep := reportview.Report{
 		TaskID:  task.ID,
@@ -116,6 +116,17 @@ func buildReport(r *Runner, task *storage.Task, pr *plugin.PRContext, out *plugi
 		rep.Degraded = out.Merged.Degraded
 		rep.Suppressed = out.Merged.Suppressed
 		rep.CrossReview = out.Merged.CrossReview
+	}
+	// G1 上次审查后增量段：历史意见处置归因计数进脚注。取数失败只降级为
+	// 不渲染（零值）并留 warn 可观察，不阻塞报告发布。
+	if r.Store != nil {
+		if counts, err := r.Store.PrintResolutionCounts(ctx, pr.Platform, pr.Owner, pr.Repo); err == nil {
+			rep.PriorAddressed = int(counts.Addressed)
+			rep.PriorIgnored = int(counts.Ignored)
+			rep.PriorPending = int(counts.Pending)
+		} else {
+			r.Log.Warn("argus.report.prior_counts_failed", "error", err.Error())
+		}
 	}
 	// G4 完备性段（DegradedNotes nil 安全：未启用/全通过 → nil）
 	rep.Completeness = out.Completeness.DegradedNotes()

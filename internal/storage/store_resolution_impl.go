@@ -116,5 +116,8 @@ func printResolutionCounts(s *Store, ctx context.Context, platform, owner, repo 
 	if err := base().Where("resolution = ?", ResolutionIgnored).Count(&out.Ignored).Error; err != nil {
 		return ResolutionCounts{}, err
 	}
+	if err := base().Where("staleness = ? AND resolution = ?", "stale", "").Count(&out.Pending).Error; err != nil {
+		return ResolutionCounts{}, err
+	}
 	return out, nil
 }

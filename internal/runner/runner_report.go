@@ -35,9 +35,9 @@ func cacheAdjustedInput(inputPerM float64, prompt, cached int, cacheRatio float6
 }
 
 // buildReport 报告输入组装（模板渲染交给 reportview）。taskCost 非 nil 时附成本摘要。
-func (r *Runner) buildReport(task *storage.Task, pr *plugin.PRContext, out *plugin.WorkflowOutput,
+func (r *Runner) buildReport(ctx context.Context, task *storage.Task, pr *plugin.PRContext, out *plugin.WorkflowOutput,
 	taskCost *llm.CostTracker) reportview.Report {
-	return buildReport(r, task, pr, out, taskCost)
+	return buildReport(r, ctx, task, pr, out, taskCost)
 }
 
 // ResultPayload GetTask 返回的结构化结果（result_json 列）。

@@ -116,6 +116,11 @@ type Report struct {
 	CrossReview string   // 交叉审查编队注记（空 = 无编队参与）
 	Degraded    []string // 降级注明（插件未参与原因）
 	Suppressed  int      // 被误报抑制的 finding 数（脚注）
+	// 上次审查后增量段（G1 finding 跨推送生命周期）：历史意见处置归因计数，
+	// 由 runner 从 Store.PrintResolutionCounts 填充；全零时整段不渲染。
+	PriorAddressed int // 上轮意见已按 diff 归因为已修复
+	PriorIgnored   int // 上轮意见被人工忽略
+	PriorPending   int // 上轮意见所在代码已变动但尚未确认修复（仍需关注）
 	// SilencedFloor/SilencedCap 仓级回复控制静默计数（v8.4.1）：floor 低于
 	// 级别地板 / cap 超出数量上限被从回复面移除的条数。非零时报告尾注必须
 	// 如实展示——「静默」不等于「没审」，用户需要知道过滤发生了多少。
@@ -334,6 +339,19 @@ func renderMeta(b *strings.Builder, r Report) {
 	}
 	if r.Suppressed > 0 {
 		fmt.Fprintf(b, "> 另有 %d 条历史意见已被标记为误报，本轮自动抑制。\n", r.Suppressed)
+	}
+	if r.PriorAddressed > 0 || r.PriorIgnored > 0 || r.PriorPending > 0 {
+		parts := make([]string, 0, 3)
+		if r.PriorAddressed > 0 {
+			parts = append(parts, fmt.Sprintf("%d 条已修复", r.PriorAddressed))
+		}
+		if r.PriorIgnored > 0 {
+			parts = append(parts, fmt.Sprintf("%d 条被忽略", r.PriorIgnored))
+		}
+		if r.PriorPending > 0 {
+			parts = append(parts, fmt.Sprintf("%d 条所在代码已变动、尚未确认修复", r.PriorPending))
+		}
+		fmt.Fprintf(b, "> 📜 上次审查后：%s。\n", strings.Join(parts, "、"))
 	}
 }
 

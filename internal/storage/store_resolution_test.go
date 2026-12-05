@@ -220,3 +220,42 @@ func TestReconcileAfterRound(t *testing.T) {
 		t.Fatalf("乙（本轮复现）不应被归因, got %q", got)
 	}
 }
+
+func TestPrintResolutionCounts_Pending(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	at := time.Now()
+	fA := domain.Finding{File: "a.go", Line: 1, Severity: "low", Comment: "A", By: "p"}
+	fB := domain.Finding{File: "b.go", Line: 2, Severity: "low", Comment: "B", By: "p"}
+	fpA, fpB := stFp(fA), stFp(fB)
+	if res := s.UpsertPrints(ctx, "github", "acme", "app", "11", "t1", at,
+		[]domain.PrintUpsert{{FP: fpA, Finding: fA}, {FP: fpB, Finding: fB}}); res[0].Err != nil {
+		t.Fatal(res[0].Err)
+	}
+	// 第二轮只出 fpA → fpB 未覆盖转 stale 且无 resolution，应计 Pending
+	if res := s.UpsertPrints(ctx, "github", "acme", "app", "11", "t2", at,
+		[]domain.PrintUpsert{{FP: fpA, Finding: fA}}); res[0].Err != nil {
+		t.Fatal(res[0].Err)
+	}
+	if ok, err := s.MarkPrintAddressedManual(ctx, "github", "acme", "app", "11", fpA[:8]); err != nil || !ok {
+		t.Fatalf("人工 addressed 失败: ok=%v err=%v", ok, err)
+	}
+	rc, err := s.PrintResolutionCounts(ctx, "github", "acme", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.Addressed != 1 || rc.Pending != 1 || rc.Ignored != 0 {
+		t.Fatalf("计数不符: %+v", rc)
+	}
+	// 负控：ignored 不进 Pending
+	if ok, err := s.MarkPrintIgnored(ctx, "github", "acme", "app", "11", fpB[:8]); err != nil || !ok {
+		t.Fatalf("忽略失败: ok=%v err=%v", ok, err)
+	}
+	rc, err = s.PrintResolutionCounts(ctx, "github", "acme", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.Ignored != 1 || rc.Pending != 0 || rc.Addressed != 1 {
+		t.Fatalf("负控后计数不符: %+v", rc)
+	}
+}

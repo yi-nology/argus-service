@@ -22,6 +22,9 @@ const (
 type ResolutionCounts struct {
 	Addressed int64 `json:"addressed"`
 	Ignored   int64 `json:"ignored"`
+	// Pending 跨推送生命周期（G1）增量段：staleness=stale 且尚未处置
+	// （resolution 为空）的历史意见数——代码已变动、既没归因修复也没忽略。
+	Pending int64 `json:"pending"`
 }
 
 // MarkPrintsAddressed 建议采纳回流（G3）批量自动归因：把

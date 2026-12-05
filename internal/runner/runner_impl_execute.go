@@ -339,7 +339,7 @@ func applyTaskReportTemplate(r *Runner, ptask *plugin.Task, task *storage.Task,
 func assembleReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
 	ptask plugin.Task, out *plugin.WorkflowOutput, taskCost *llm.CostTracker,
 	rc *plugin.RepoConfig, knobs taskKnobs) reportview.Report {
-	rep := r.buildReport(task, pr, out, taskCost)
+	rep := r.buildReport(ctx, task, pr, out, taskCost)
 	rep.ReportMode = reportmode.Resolve(knobs.reportMode, r.Cfg.ReportMode)
 	rep.Decision = r.buildDecisionReport(ctx, task, pr, out, knobs)
 	rep.VerdictText = reportview.VerdictText(out.Rule, countMissingPartial(out.Report))
