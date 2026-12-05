@@ -20,10 +20,12 @@ func (s *Store) ListTasksByHead(ctx context.Context, platform, owner, repo, numb
 }
 
 // HasNewerNonFailedTask staleness 单条件判定（§10.2 五轮评审修正）：
-// 存在同 PR 更晚创建的非 failed 且带 head 的任务 ⇒ 本任务 stale。
+// 存在同 PR 更晚创建的**审查类**非 failed 且带 head 的任务 ⇒ 本任务 stale。
 // 只统计 head_sha <> ” 的任务（webhook/poller 来源）：手动任务 head 为空（执行期才回填），
 // 若它先压 stale 再失败（手动任务参数/平台错误率高），本轮审查会被永久静默吞掉。
-// 数据全来自 tasks 表（head_sha/created_at），不依赖 review_targets.last_head_sha。
+// 另只统计审查类 kind（reviewKindList）：ci_analysis/describe/changelog 不接管
+// 回帖，计入会误判 stale（2026-12-05 审计）。
+// 数据全来自 tasks 表（kind/head_sha/created_at），不依赖 review_targets.last_head_sha。
 func (s *Store) HasNewerNonFailedTask(ctx context.Context, platform, owner, repo, number, taskID string, createdAt time.Time) (bool, error) {
 	return hasNewerNonFailedTask(s, ctx, platform, owner, repo, number, taskID, createdAt)
 }

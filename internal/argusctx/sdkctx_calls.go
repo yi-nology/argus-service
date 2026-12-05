@@ -83,6 +83,11 @@ func (s *SDKCtx) GetCR(ctx context.Context, platform, owner, repo, number string
 
 // gitcodeHeadSHA 直读 GitCode PR 的 head.sha（兜底补齐用；失败只告警）。
 func gitcodeHeadSHA(s *SDKCtx, ctx context.Context, owner, repo, number string) (sha string) {
+	// 钩子可能未装配（NewSDKCtxStubbed/自建 SDKCtx）：与 commentID/noteRequest
+	// 同口径 fail-soft，不能让 nil func 调用 panic 整个 GetCR（2026-12-05 审计）。
+	if s == nil || s.platformBase == nil || s.rawTokenFor == nil {
+		return ""
+	}
 	n, err := strconv.Atoi(number)
 	if err != nil {
 		return ""
@@ -235,10 +240,27 @@ func (s *SDKCtx) GetCRDiff(ctx context.Context, platform, owner, repo, number st
 // ListCRs 列出仓库 PR（轮询兜底任务源用）。
 // v0.94.0 起 SDK total 语义显式化（*int：nil=平台未提供权威总数）——
 // 本包装保持 int 返回面不变（消费方仅 poller 且丢弃 total），nil 归 0。
+//
+// GitCode 补齐：SDK 适配器 convertPullRequest 漏映射 HeadSHA（与 GetCR 同源
+// 缺陷，v9.10.4 实测），ListCRs 结果 head 恒空会让轮询兜底静默零建任务
+// （poller 对空 head 跳过）。逐条用 GetCR（内含 gitcodeHeadSHA 兜底）回填；
+// 回填失败保留空值，由 poller 统一计数告警，不再无声无息。
 func (s *SDKCtx) ListCRs(ctx context.Context, platform string, opts provider.ListCROptions) ([]*model.ChangeRequest, int, error) {
 	items, total, err := call2(s, ctx, platform, func(ctx context.Context, p provider.Provider) ([]*model.ChangeRequest, *int, error) {
 		return p.ListCRs(ctx, opts)
 	})
+	if err == nil && platform == "gitcode" {
+		for _, cr := range items {
+			if cr == nil || cr.HeadSHA != "" || cr.Number == "" {
+				continue
+			}
+			full, gerr := s.GetCR(ctx, platform, opts.Owner, opts.Repo, cr.Number)
+			if gerr != nil || full == nil || full.HeadSHA == "" {
+				continue // poller 层统一告警计数（head_sha_empty）
+			}
+			cr.HeadSHA = full.HeadSHA
+		}
+	}
 	if total == nil {
 		return items, 0, err
 	}
