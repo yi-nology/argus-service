@@ -163,7 +163,7 @@ Argus 的**后端工程纪律已是业界第一梯队**（架构可执行门禁�
 
 | # | 缺口 | 业界参照 | 现状证据 | 建议 |
 |---|---|---|---|---|
-| G1 | **finding 无跨推送生命周期**：新 head 推送 = 新任务，旧 finding 不失效/不迁移/不标记 addressed | BugBot `review.incremental` 默认开（只看上次审查后的变更）；CodeRabbit「Addressed in commit」自动归档 thread；Qodo per-commit「Previous reviews」折叠史 | `service_impl_webhook.go` 同 SHA 去重；`Task.HeadSHA` 有值但 finding↔head 无失效模型 | 引入 `Finding.anchor_sha` + `staleness`（`open→addressed|stale`），推送触发时按 diff 重锚定；报告输出「上次审查后」增量段 |
+| G1 | finding 跨推送生命周期 | 已落地：staleness 状态机（未覆盖转 stale/重锚定回 open/diff 命中 addressed）、PrintResolutionCounts 三桶、报告「上次审查后」增量段（全零不渲染+失败降级）、测试×2 组。本机无 Go 工具链，go build/test 未执行（静态核验括号/import/调用链/常量字面值） |
 | G2 | **无 GitHub Checks API / GitLab 状态注解**：findings 只是评论，不是 check run + annotations | 全部主流工具都输出 status check + 行内 annotation | `poster_inline.go` 走 CreateReview | 增加 check-run 输出（结论=verdict、annotations=findings），合并资格门可消费 |
 | G3 | **建议无采纳回流**：```suggestion``` 围栏渲染了，但平台端「一键应用」的接受/拒绝信号没接回学习环 | CodeRabbit/Greptile/Qodo 全有 accept-rate 反馈 | `learning` 只吃 FP suppress/regret | 监听 suggestion 应用事件（或 PR commit 归因），补 finding resolution 状态机 |
 | G4 | **无出站 webhook / 订阅 API**：只有 `ARGUS_SINK_URL` 报告落点 + 审计转发 | CodeRabbit/Greptile/Qodo 都有事件订阅 API + Slack/Teams/Jira 双向 | `notify` 仅 IM 单向 | 增加 `task.done / finding.created / approval.pending` 出站订阅（签名 + 重试 + 死信） |
