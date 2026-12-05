@@ -26,7 +26,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
       - name: argus
-        image: argus:v9.11.0-deploy090155
+        image: argus:v10.0.0
         imagePullPolicy: IfNotPresent
         command: ["/app/argus"]
         envFrom:

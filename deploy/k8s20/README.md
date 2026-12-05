@@ -20,7 +20,7 @@
 
 ## 关键口径
 
-- **镜像**：ghcr.io/yi-nology/argus:v9.9.0 / argus-frontend:v9.9.0（公开仓脱敏镜像，节点可直拉；argus-service 仓 sha tag 为私有包 403）
+- **镜像**：ghcr.io/yi-nology/argus:v10.0.0 / argus-frontend:v10.0.0（公开仓脱敏镜像，节点可直拉；argus-service 仓 sha tag 为私有包 403）
 - **LLM**：OPENAI_BASE_URL=https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1（sk-sp- 前缀套餐密钥须配套 Token Plan 专属 Base URL，通用 dashscope 域名会 401）
 - **模型**：kimi-k2.7-code（团队版多模型池，实测可用；ARGUS_MODEL_CONTEXT_TOKENS=262144）
 - **NodePort 30897** 避让 30898（fuxi DNAT 占用）/30899（43 后端）
