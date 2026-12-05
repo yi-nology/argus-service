@@ -6,10 +6,11 @@
 
 ## 固定 harness
 
-- 评测集：`eval/golden/*.yaml`（27 条，场景标签覆盖 injection / partial /
+- 评测集：`eval/golden/*.yaml`（场景标签覆盖 injection / partial /
   scope-creep / unverifiable / multilingual / merge / evidence-gate / guard）。
-  真实模式有效分母 = 21（6 条 `skip_real` 夹具不计分：canned persona
-  11/12/25/26、非诚实 R3 前提 16/23——真实模型不会复现打桩前提）。
+  条数以盘上为准：`ls eval/golden/*.yaml | wc -l` 总数，
+  `grep -l 'skip_real: true' eval/golden/*.yaml | wc -l` 为不计分条数（真实模型
+  不会复现打桩前提），有效分母 = 总数 − 不计分条数。
 - 执行：`make eval-real`（= `ARGUS_EVAL=1 go test ./test/e2e/ -run TestGoldenReviewEval`），
   走 `lacus/.env` 的 OPENAI_* 凭证，每条夹具跑完整 runner→R1→R5 链路。
 - 口径：**verdict 命中率**（主）+ 报告 must_find 子串（真实模式不判分，仅供人看）。
