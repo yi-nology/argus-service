@@ -14,9 +14,9 @@ import (
 func TestParseHarnessOutputCompleted(t *testing.T) {
 	out, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
 		SchemaVersion: HarnessSchemaV1,
-		Status:        HarnessStatusCompleted,
+		Status:        StatusCompleted,
 		Summary:       " 完成 ",
-		Coverage:      &HarnessCoverage{FilesTotal: 12, FilesReviewed: 12},
+		Coverage:      &Coverage{FilesTotal: 12, FilesReviewed: 12},
 		Findings: []HarnessFinding{{
 			File:       " internal/foo.go ",
 			Line:       42,
@@ -60,7 +60,7 @@ func TestParseHarnessOutputCompleted(t *testing.T) {
 func TestParseHarnessOutputPartial(t *testing.T) {
 	out, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
 		SchemaVersion: HarnessSchemaV1,
-		Status:        HarnessStatusPartial,
+		Status:        StatusPartial,
 		Findings: []HarnessFinding{{
 			File: "a.go", Line: 1, Severity: "medium", Comment: "部分结果",
 		}},
@@ -81,8 +81,8 @@ func TestParseHarnessOutputPartial(t *testing.T) {
 func TestParseHarnessOutputPartialByCoverage(t *testing.T) {
 	out, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
 		SchemaVersion: HarnessSchemaV1,
-		Status:        HarnessStatusPartial,
-		Coverage:      &HarnessCoverage{FilesTotal: 12, FilesReviewed: 10, FilesSkipped: []string{"a.go", "b.go"}},
+		Status:        StatusPartial,
+		Coverage:      &Coverage{FilesTotal: 12, FilesReviewed: 10, FilesSkipped: []string{"a.go", "b.go"}},
 	})))
 	if err != nil {
 		t.Fatalf("覆盖缺口型 partial 被拒：%v", err)
@@ -94,11 +94,11 @@ func TestParseHarnessOutputPartialByCoverage(t *testing.T) {
 }
 
 func TestParseHarnessOutputNonCompletedStatuses(t *testing.T) {
-	for _, status := range []string{
-		HarnessStatusFailed, HarnessStatusTimeout, HarnessStatusCancelled,
-		HarnessStatusUnsupported, HarnessStatusUncertain,
+	for _, status := range []ExecutionStatus{
+		StatusFailed, StatusTimeout, StatusCancelled,
+		StatusUnsupported, StatusUncertain,
 	} {
-		t.Run(status, func(t *testing.T) {
+		t.Run(string(status), func(t *testing.T) {
 			out, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
 				SchemaVersion: HarnessSchemaV1,
 				Status:        status,
@@ -115,7 +115,7 @@ func TestParseHarnessOutputNonCompletedStatuses(t *testing.T) {
 }
 
 func TestParseHarnessOutputRejects(t *testing.T) {
-	valid := HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted}
+	valid := HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted}
 	cases := []struct {
 		name string
 		raw  string
@@ -126,25 +126,25 @@ func TestParseHarnessOutputRejects(t *testing.T) {
 		{"JSON 后有多余内容", mustJSON(t, valid) + ` {"x":1}`},
 		{"未知顶层字段", `{"schema_version":"argus.harness.review/v1","status":"completed","by":"evil"}`},
 		{"finding 含服务端字段", `{"schema_version":"argus.harness.review/v1","status":"completed","findings":[{"file":"a.go","line":1,"severity":"high","comment":"x","fp":"evil"}]}`},
-		{"schema 版本不符", mustJSON(t, HarnessOutput{SchemaVersion: "v0", Status: HarnessStatusCompleted})},
+		{"schema 版本不符", mustJSON(t, HarnessOutput{SchemaVersion: "v0", Status: StatusCompleted})},
 		{"未知状态", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: "done"})},
-		{"completed 带 missing", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Missing: []string{"x"}})},
-		{"completed 带 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Reason: "x"})},
-		{"completed 但覆盖有缺口", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Coverage: &HarnessCoverage{FilesTotal: 12, FilesReviewed: 10}})},
-		{"completed 但结果截断", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Coverage: &HarnessCoverage{FilesTotal: 12, FilesReviewed: 12, Truncated: true}})},
-		{"partial 无缺口信号", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusPartial})},
-		{"partial 空 missing 条目", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusPartial, Missing: []string{" "}})},
-		{"failed 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusFailed})},
-		{"timeout 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusTimeout})},
-		{"cancelled 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCancelled})},
-		{"unsupported 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusUnsupported})},
-		{"uncertain 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusUncertain})},
-		{"failed 带 findings", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusFailed, Reason: "x", Findings: []HarnessFinding{{File: "a.go", Line: 1, Severity: "low", Comment: "x"}}})},
-		{"timeout 带 findings", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusTimeout, Reason: "x", Findings: []HarnessFinding{{File: "a.go", Line: 1, Severity: "low", Comment: "x"}}})},
-		{"failed 带 missing", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusFailed, Reason: "x", Missing: []string{"y"}})},
-		{"coverage reviewed 超过 total", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusPartial, Coverage: &HarnessCoverage{FilesTotal: 1, FilesReviewed: 2}, Missing: []string{"x"}})},
-		{"coverage 负值", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusPartial, Coverage: &HarnessCoverage{FilesTotal: -1}, Missing: []string{"x"}})},
-		{"coverage skipped 非仓内路径", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusPartial, Coverage: &HarnessCoverage{FilesTotal: 2, FilesReviewed: 1, FilesSkipped: []string{"../x"}}})},
+		{"completed 带 missing", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Missing: []string{"x"}})},
+		{"completed 带 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Reason: "x"})},
+		{"completed 但覆盖有缺口", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Coverage: &Coverage{FilesTotal: 12, FilesReviewed: 10}})},
+		{"completed 但结果截断", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Coverage: &Coverage{FilesTotal: 12, FilesReviewed: 12, Truncated: true}})},
+		{"partial 无缺口信号", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusPartial})},
+		{"partial 空 missing 条目", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusPartial, Missing: []string{" "}})},
+		{"failed 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusFailed})},
+		{"timeout 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusTimeout})},
+		{"cancelled 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCancelled})},
+		{"unsupported 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusUnsupported})},
+		{"uncertain 无 reason", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusUncertain})},
+		{"failed 带 findings", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusFailed, Reason: "x", Findings: []HarnessFinding{{File: "a.go", Line: 1, Severity: "low", Comment: "x"}}})},
+		{"timeout 带 findings", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusTimeout, Reason: "x", Findings: []HarnessFinding{{File: "a.go", Line: 1, Severity: "low", Comment: "x"}}})},
+		{"failed 带 missing", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusFailed, Reason: "x", Missing: []string{"y"}})},
+		{"coverage reviewed 超过 total", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusPartial, Coverage: &Coverage{FilesTotal: 1, FilesReviewed: 2}, Missing: []string{"x"}})},
+		{"coverage 负值", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusPartial, Coverage: &Coverage{FilesTotal: -1}, Missing: []string{"x"}})},
+		{"coverage skipped 非仓内路径", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusPartial, Coverage: &Coverage{FilesTotal: 2, FilesReviewed: 1, FilesSkipped: []string{"../x"}}})},
 		{"空 file", findingJSON(HarnessFinding{Line: 1, Severity: "low", Comment: "x"})},
 		{"绝对路径", findingJSON(HarnessFinding{File: "/etc/passwd", Line: 1, Severity: "low", Comment: "x"})},
 		{"路径穿越", findingJSON(HarnessFinding{File: "a/../../b", Line: 1, Severity: "low", Comment: "x"})},
@@ -156,15 +156,15 @@ func TestParseHarnessOutputRejects(t *testing.T) {
 		{"未知 severity", findingJSON(HarnessFinding{File: "a.go", Line: 1, Severity: "zebra", Comment: "x"})},
 		{"confidence 越界", findingJSON(HarnessFinding{File: "a.go", Line: 1, Severity: "low", Comment: "x", Confidence: 1.1})},
 		{"comment 超限", findingJSON(HarnessFinding{File: "a.go", Line: 1, Severity: "low", Comment: strings.Repeat("x", maxHarnessTextBytes+1)})},
-		{"usage 负值", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Usage: &HarnessUsage{Reported: true, InputTokens: -1}})},
-		{"未回报却带用量", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Usage: &HarnessUsage{Reported: false, OutputTokens: 1}})},
-		{"artifact 超长", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Artifacts: []string{strings.Repeat("x", maxHarnessPathBytes+1)}})},
-		{"artifact 空条目", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Artifacts: []string{" "}})},
-		{"requirement AC 空 id", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, RequirementSpec: &RequirementSpec{ACs: []AcceptanceCriterion{{Text: "x"}}}})},
-		{"requirement AC id 重复", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, RequirementSpec: &RequirementSpec{ACs: []AcceptanceCriterion{{ID: "AC-1", Text: "a"}, {ID: "AC-1", Text: "b"}}}})},
-		{"compliance 未知状态", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, ComplianceReport: &ComplianceReport{Checks: []ACCheck{{ID: "AC-1", Status: "done"}}}})},
-		{"compliance implemented 无 evidence", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, ComplianceReport: &ComplianceReport{Checks: []ACCheck{{ID: "AC-1", Status: ACImplemented}}}})},
-		{"compliance scope_creep 非仓内路径", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, ComplianceReport: &ComplianceReport{ScopeCreep: []ScopeCreepItem{{File: "../x"}}}})},
+		{"usage 负值", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Usage: &HarnessUsage{Reported: true, InputTokens: -1}})},
+		{"未回报却带用量", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Usage: &HarnessUsage{Reported: false, OutputTokens: 1}})},
+		{"artifact 超长", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Artifacts: []string{strings.Repeat("x", maxHarnessPathBytes+1)}})},
+		{"artifact 空条目", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Artifacts: []string{" "}})},
+		{"requirement AC 空 id", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, RequirementSpec: &RequirementSpec{ACs: []AcceptanceCriterion{{Text: "x"}}}})},
+		{"requirement AC id 重复", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, RequirementSpec: &RequirementSpec{ACs: []AcceptanceCriterion{{ID: "AC-1", Text: "a"}, {ID: "AC-1", Text: "b"}}}})},
+		{"compliance 未知状态", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, ComplianceReport: &ComplianceReport{Checks: []ACCheck{{ID: "AC-1", Status: "done"}}}})},
+		{"compliance implemented 无 evidence", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, ComplianceReport: &ComplianceReport{Checks: []ACCheck{{ID: "AC-1", Status: ACImplemented}}}})},
+		{"compliance scope_creep 非仓内路径", mustJSON(t, HarnessOutput{SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, ComplianceReport: &ComplianceReport{ScopeCreep: []ScopeCreepItem{{File: "../x"}}}})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -182,7 +182,7 @@ func TestParseHarnessOutputRejects(t *testing.T) {
 func TestParseHarnessOutputRequirementAndCompliance(t *testing.T) {
 	out, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
 		SchemaVersion: HarnessSchemaV1,
-		Status:        HarnessStatusCompleted,
+		Status:        StatusCompleted,
 		RequirementSpec: &RequirementSpec{
 			Source: "PR 描述",
 			ACs:    []AcceptanceCriterion{{ID: " AC-1 ", Text: " 登录可用 "}},
@@ -208,7 +208,7 @@ func TestParseHarnessOutputTooManyFindings(t *testing.T) {
 		findings[i] = HarnessFinding{File: "a.go", Line: 1, Severity: "low", Comment: "x"}
 	}
 	_, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
-		SchemaVersion: HarnessSchemaV1, Status: HarnessStatusCompleted, Findings: findings,
+		SchemaVersion: HarnessSchemaV1, Status: StatusCompleted, Findings: findings,
 	})))
 	if !errors.Is(err, ErrHarnessProtocol) {
 		t.Fatalf("超量 findings 未判协议违规：%v", err)
@@ -218,7 +218,7 @@ func TestParseHarnessOutputTooManyFindings(t *testing.T) {
 func TestParseHarnessOutputUsageReportedZero(t *testing.T) {
 	out, err := ParseHarnessOutput([]byte(mustJSON(t, HarnessOutput{
 		SchemaVersion: HarnessSchemaV1,
-		Status:        HarnessStatusCompleted,
+		Status:        StatusCompleted,
 		Usage:         &HarnessUsage{Reported: true},
 	})))
 	if err != nil {
@@ -268,7 +268,7 @@ func TestCapTextKeepsUTF8Boundary(t *testing.T) {
 func findingJSON(f HarnessFinding) string {
 	raw, _ := json.Marshal(HarnessOutput{
 		SchemaVersion: HarnessSchemaV1,
-		Status:        HarnessStatusCompleted,
+		Status:        StatusCompleted,
 		Findings:      []HarnessFinding{f},
 	})
 	return string(raw)

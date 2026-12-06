@@ -49,6 +49,9 @@ func TestInvoke_NoToolsHookFallsToSingle(t *testing.T) {
 	if len(res.Findings) != 1 || g.calls != 1 {
 		t.Fatalf("直连单轮应恰好一次生成得 1 条: findings=%d calls=%d", len(res.Findings), g.calls)
 	}
+	if res.Status != plugin.StatusCompleted {
+		t.Fatalf("直连单轮应落 completed，得到 %q", res.Status)
+	}
 }
 
 // budgetGen fakeGen + BudgetInjector：invokeSingle 的任务预算注入分支

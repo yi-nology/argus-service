@@ -43,14 +43,14 @@ func (o HarnessOutput) DomainFindings(by string) []domain.Finding {
 // 看起来像一次正常完成。
 func (o HarnessOutput) DegradedNote() string {
 	switch o.Status {
-	case HarnessStatusPartial:
+	case StatusPartial:
 		if len(o.Missing) > 0 {
 			return DegradationMarker + " harness partial：缺 " + strings.Join(o.Missing, "、")
 		}
 		return DegradationMarker + " harness partial：" + o.coverageReason()
-	case HarnessStatusFailed, HarnessStatusTimeout, HarnessStatusCancelled,
-		HarnessStatusUnsupported, HarnessStatusUncertain:
-		return DegradationMarker + " harness " + o.Status + "：" + o.Reason
+	case StatusFailed, StatusTimeout, StatusCancelled,
+		StatusUnsupported, StatusUncertain:
+		return DegradationMarker + " harness " + string(o.Status) + "：" + o.Reason
 	default:
 		return ""
 	}

@@ -175,14 +175,15 @@ func buildPayload(task plugin.Task, workcopyDir string) (*remotePayload, string,
 func parseFindings(text string) (plugin.Result, error) {
 	out, err := plugin.DecodeFindingsJSON(text)
 	if err != nil {
-		return plugin.Result{}, fmt.Errorf("remote 响应解析失败: %w（原文 %.200s）", err, text)
+		return plugin.Result{}, plugin.NewExecutionError(plugin.StatusFailed,
+			fmt.Errorf("remote 响应解析失败: %w（原文 %.200s）", err, text))
 	}
 	for i := range out.Findings {
 		if out.Findings[i].By == "" {
 			out.Findings[i].By = "remote"
 		}
 	}
-	return plugin.Result{Findings: out.Findings, Notes: out.Notes}, nil
+	return plugin.Result{Findings: out.Findings, Notes: out.Notes, Status: plugin.StatusCompleted}, nil
 }
 
 // textFromContents 拼接 MCP text content 数组。

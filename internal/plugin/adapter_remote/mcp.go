@@ -155,7 +155,8 @@ func (r *Remote) mcpWaitReview(ctx context.Context, c *client.Client, reviewID s
 		case "success", "success_with_publish_failed":
 			return st, nil
 		case a2aStateFailed:
-			return mcpReviewStatus{}, fmt.Errorf("mcp-server review %s 失败: %.200s", reviewID, logredact.Redact(st.Summary))
+			return mcpReviewStatus{}, plugin.NewExecutionError(plugin.StatusFailed,
+				fmt.Errorf("mcp-server review %s 失败: %.200s", reviewID, logredact.Redact(st.Summary)))
 		}
 		select {
 		case <-ctx.Done():
@@ -185,7 +186,7 @@ func mapMCPFindings(raw, summary string) (plugin.Result, error) {
 	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
 		return plugin.Result{}, fmt.Errorf("get_review_findings 响应非 JSON: %w（原文 %.200s）", err, logredact.Redact(raw))
 	}
-	out := plugin.Result{Notes: summary}
+	out := plugin.Result{Notes: summary, Status: plugin.StatusCompleted}
 	for _, f := range resp.Findings {
 		comment := f.Body
 		if f.Title != "" && f.Title != f.Body {

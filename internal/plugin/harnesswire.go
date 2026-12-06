@@ -72,17 +72,6 @@ import (
 // HarnessSchemaV1 外部 Harness 审查输出的当前协议版本。
 const HarnessSchemaV1 = "argus.harness.review/v1"
 
-// Harness 输出状态词表（与 B1 ExecutionStatus 同值，单一词表）。
-const (
-	HarnessStatusCompleted   = "completed"
-	HarnessStatusPartial     = "partial"
-	HarnessStatusFailed      = "failed"
-	HarnessStatusTimeout     = "timeout"
-	HarnessStatusCancelled   = "cancelled"
-	HarnessStatusUnsupported = "unsupported"
-	HarnessStatusUncertain   = "uncertain"
-)
-
 const (
 	maxHarnessInputBytes = 1 << 20 // 1 MiB：整份输出上限
 	maxHarnessFindings   = 1000
@@ -113,14 +102,6 @@ type HarnessFinding struct {
 	Chain           string  `json:"chain,omitempty"`
 }
 
-// HarnessCoverage 审查覆盖范围（对齐 B1 `plugin.Coverage` 的 wire 面）。
-type HarnessCoverage struct {
-	FilesTotal    int      `json:"files_total"`
-	FilesReviewed int      `json:"files_reviewed"`
-	FilesSkipped  []string `json:"files_skipped,omitempty"`
-	Truncated     bool     `json:"truncated,omitempty"`
-}
-
 // HarnessUsage 外部用量。reported=false 表示「不知道」，不是 0。
 type HarnessUsage struct {
 	Reported     bool  `json:"reported"`
@@ -132,9 +113,9 @@ type HarnessUsage struct {
 // HarnessOutput 一份外部 Harness 审查输出。
 type HarnessOutput struct {
 	SchemaVersion string           `json:"schema_version"`
-	Status        string           `json:"status"`
+	Status        ExecutionStatus  `json:"status"`
 	Summary       string           `json:"summary,omitempty"`
-	Coverage      *HarnessCoverage `json:"coverage,omitempty"`
+	Coverage      *Coverage        `json:"coverage,omitempty"`
 	Findings      []HarnessFinding `json:"findings,omitempty"`
 	Missing       []string         `json:"missing,omitempty"`
 	Reason        string           `json:"reason,omitempty"`
@@ -184,7 +165,7 @@ func (o *HarnessOutput) normalizeAndValidate() error {
 	if o.SchemaVersion != HarnessSchemaV1 {
 		return errors.Wrapf(ErrHarnessProtocol, "harness 协议: schema_version %q 不是 %q", o.SchemaVersion, HarnessSchemaV1)
 	}
-	o.Status = strings.ToLower(strings.TrimSpace(o.Status))
+	o.Status = ExecutionStatus(strings.ToLower(strings.TrimSpace(string(o.Status))))
 	o.Summary = capText(strings.TrimSpace(o.Summary), maxHarnessTextBytes)
 	o.Reason = capText(strings.TrimSpace(o.Reason), maxHarnessTextBytes)
 	o.Notes = capText(strings.TrimSpace(o.Notes), maxHarnessNotesBytes)
@@ -226,7 +207,7 @@ func (o *HarnessOutput) normalizeAndValidate() error {
 
 func (o *HarnessOutput) validateStatusShape() error {
 	switch o.Status {
-	case HarnessStatusCompleted:
+	case StatusCompleted:
 		if len(o.Missing) > 0 {
 			return errors.Wrap(ErrHarnessProtocol, "harness 协议: completed 不得带 missing（有缺失面就报 partial）")
 		}
@@ -236,14 +217,14 @@ func (o *HarnessOutput) validateStatusShape() error {
 		if gap, why := o.coverageGap(); gap {
 			return errors.Wrapf(ErrHarnessProtocol, "harness 协议: coverage 有缺口（%s）却报 completed——必须报 partial", why)
 		}
-	case HarnessStatusPartial:
+	case StatusPartial:
 		if len(o.Missing) == 0 {
 			if gap, _ := o.coverageGap(); !gap {
 				return errors.Wrap(ErrHarnessProtocol, "harness 协议: partial 必须给出缺口信号（missing 非空或 coverage 有缺口）")
 			}
 		}
-	case HarnessStatusFailed, HarnessStatusTimeout, HarnessStatusCancelled,
-		HarnessStatusUnsupported, HarnessStatusUncertain:
+	case StatusFailed, StatusTimeout, StatusCancelled,
+		StatusUnsupported, StatusUncertain:
 		if o.Reason == "" {
 			return errors.Wrapf(ErrHarnessProtocol, "harness 协议: %s 必须带 reason", o.Status)
 		}
@@ -273,7 +254,7 @@ func (o HarnessOutput) coverageGap() (bool, string) {
 	return false, ""
 }
 
-func (c *HarnessCoverage) normalizeAndValidate() error {
+func (c *Coverage) normalizeAndValidate() error {
 	if c.FilesTotal < 0 || c.FilesReviewed < 0 {
 		return errors.Wrap(ErrHarnessProtocol, "harness 协议: coverage 计数不得为负")
 	}

@@ -122,9 +122,9 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	if err != nil {
 		switch {
 		case errors.Is(err, execx.ErrProcessTimeout):
-			return plugin.Result{}, fmt.Errorf("cli 执行超时（%s）", p.manifest.Name)
+			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusTimeout, fmt.Errorf("cli 执行超时（%s）", p.manifest.Name))
 		case errors.Is(err, execx.ErrProcessCanceled) || errors.Is(err, context.Canceled):
-			return plugin.Result{}, fmt.Errorf("cli 执行被取消（%s）: %w", p.manifest.Name, err)
+			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusCancelled, fmt.Errorf("cli 执行被取消（%s）: %w", p.manifest.Name, err))
 		}
 		// OCR v1.14+ 部分分组超时但其余分组已审完时，会返回 exit 1 并在 stdout 输出
 		// status="partial" 的有效 findings：挽救保留已产出的意见与 token 记账，
@@ -141,6 +141,7 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 				return plugin.Result{
 					Findings: salvaged,
 					Notes:    "部分文件审查未完成，已保留已完成分组的审查意见",
+					Status:   plugin.StatusPartial,
 				}, nil
 			}
 		}
@@ -165,7 +166,7 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 		task.Budget.Add(tokensUsed)
 	}
 	p.finalizeFindings(findings)
-	return plugin.Result{Findings: findings}, nil
+	return plugin.Result{Findings: findings, Status: plugin.StatusCompleted}, nil
 }
 
 func (p *CLIPlugin) finalizeFindings(findings []domain.Finding) {
