@@ -39,6 +39,10 @@ type taskKnobs struct {
 	// 预算倍率在 loadTaskKnobs 生效（low×0.5/strict×2；adaptive 预算侧见该处
 	// 注释）；采样数在 buildPluginTask 按 diff 解析后生效（adaptive 体量自选）。
 	effort string
+	// reviewExecution 执行模式（V11 B3）：native（默认）/delegated。
+	reviewExecution string
+	// reviewHarness delegated 模式使用的已装配插件名（空 = 未指定，fail-closed）。
+	reviewHarness string
 }
 
 // loadTaskKnobs 加载并合并：无覆盖行 / 读失败 / 落库值损坏 一律降级全局默认。
