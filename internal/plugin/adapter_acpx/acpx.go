@@ -134,14 +134,7 @@ func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		p.log.Warn("argus.acpx.run.error", "plugin", p.manifest.Name, "agent", p.agent.Name(),
 			"duration_ms", time.Since(start).Milliseconds(), "kind", kind, "error", err.Error())
 		wrapped := fmt.Errorf("acpx agent %s 执行失败（%s）: %w", p.agent.Name(), kind, err)
-		switch kind {
-		case "timeout":
-			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusTimeout, wrapped)
-		case "canceled":
-			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusCancelled, wrapped)
-		default:
-			return plugin.Result{}, wrapped
-		}
+		return plugin.Result{}, acpxExecutionError(kind, wrapped)
 	}
 
 	findings, perr := parseFindings(res.Text)
@@ -250,4 +243,17 @@ func parseFindings(text string) ([]domain.Finding, error) {
 		})
 	}
 	return out, nil
+}
+
+// acpxExecutionError 把执行错误按 kind 映射为带状态的错误（V11 B1）。
+// kind 词表由调用点钉死（timeout/canceled/error），映射集中在这里便于判据覆盖。
+func acpxExecutionError(kind string, err error) error {
+	switch kind {
+	case "timeout":
+		return plugin.NewExecutionError(plugin.StatusTimeout, err)
+	case "canceled":
+		return plugin.NewExecutionError(plugin.StatusCancelled, err)
+	default:
+		return err
+	}
 }
