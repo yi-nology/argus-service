@@ -193,20 +193,7 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	if err := r.checkCancelled(ctx, task); err != nil {
 		return nil, nil, err
 	}
-	var out *plugin.WorkflowOutput
-	var err error
-	// V11 B3 fail-closed：delegated 已选中但执行路径尚未接线时**任务失败**，
-	// 不回退 native（静默回退等于偷换执行引擎）。B3-b 接上 RunDelegated 后
-	// 本分支改为委派调用。
-	if knobs.reviewExecution == "delegated" {
-		return nil, nil, fmt.Errorf("delegated 执行模式尚未接线（review_harness=%q）——fail-closed，不回退 native", knobs.reviewHarness)
-	}
-	switch task.Kind {
-	case domain.TaskKindRequirementCompliance:
-		out, err = wf.Run(ctx, ptask, budget)
-	default: // code_review / visual_check：R4+R5 only
-		out, err = wf.RunReviewOnly(ctx, ptask, budget)
-	}
+	out, err := runWorkflowByMode(ctx, task, wf, &ptask, budget, knobs)
 	if err != nil {
 		return nil, nil, err
 	}
