@@ -230,8 +230,9 @@ func renderStandard(r Report) string {
 	if r.Meta {
 		renderMeta(&b, r)
 	}
-	// 静默计数不受 ARGUS_REPORT_META 开关影响：过滤掉的意见需要可见交代，
-	// 否则用户看到的是「漏报」而不是「按设置静默」。
+	// 静默计数与历史意见处置交代不受 ARGUS_REPORT_META 开关影响：过滤掉的
+	// 意见需要可见交代，否则用户看到的是「漏报」而不是「按设置静默」。
+	renderFindingAccounting(&b, r)
 	b.WriteString(silencedLine(r))
 	return b.String()
 }
@@ -336,22 +337,6 @@ func renderMeta(b *strings.Builder, r Report) {
 	fmt.Fprintf(b, "\n> %s\n", meta)
 	if r.CrossReview != "" {
 		fmt.Fprintf(b, "> 🤝 交叉审查：%s\n", fence.EscapeUntrusted(r.CrossReview))
-	}
-	if r.Suppressed > 0 {
-		fmt.Fprintf(b, "> 另有 %d 条历史意见已被标记为误报，本轮自动抑制。\n", r.Suppressed)
-	}
-	if r.PriorAddressed > 0 || r.PriorIgnored > 0 || r.PriorPending > 0 {
-		parts := make([]string, 0, 3)
-		if r.PriorAddressed > 0 {
-			parts = append(parts, fmt.Sprintf("%d 条已修复", r.PriorAddressed))
-		}
-		if r.PriorIgnored > 0 {
-			parts = append(parts, fmt.Sprintf("%d 条被忽略", r.PriorIgnored))
-		}
-		if r.PriorPending > 0 {
-			parts = append(parts, fmt.Sprintf("%d 条所在代码已变动、尚未确认修复", r.PriorPending))
-		}
-		fmt.Fprintf(b, "> 📜 上次审查后：%s。\n", strings.Join(parts, "、"))
 	}
 }
 

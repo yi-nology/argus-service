@@ -155,7 +155,7 @@ modules:
     managed: true
   - id: impactview
     roots: [internal/impactview]
-    requires: [domain, execx, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, gitdeepen, semsearch, storage]
+    requires: [domain, execx, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oekit/pkg, gitdeepen, semsearch, storage]
     owner: argus
     managed: true
   - id: langfuseobs
@@ -326,12 +326,12 @@ modules:
     managed: true
   - id: semsearch
     roots: [internal/semsearch]
-    requires: [ext:github.com/oagentkit/textx]
+    requires: [ext:github.com/oagentkit/textx, ext:github.com/oekit/pkg]
     owner: argus
     managed: true
   - id: service
     roots: [internal/service]
-    requires: [acpxsandbox, argusctx, commentcmd, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/authx, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/time/rate, health, impactview, memorykernel, obs, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, semsearch, storage, tenant, writing, errcode, learning, osbsandbox]
+    requires: [acpxsandbox, argusctx, commentcmd, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/authx, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/time/rate, health, impactview, memorykernel, obs, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, semsearch, storage, tenant, writing, errcode, learning, osbsandbox]
     owner: argus
     managed: true
     notes: 控制面裁决参数直接使用 kernel sideeffect.Resolution（存储契约入参），不引入 kernel controlplane 类型
@@ -438,6 +438,7 @@ rules:
     desc: 组合根单向性——internal 包不得 import bootstrap（根 main 在 scope 外）
     severity: error
     scope: [internal]
+    include: ["*.go"]
     forbid_import_regex: '^github\.com/yi-nology/argus/internal/bootstrap$'
     examples:
       - { text: 'github.com/yi-nology/argus/internal/bootstrap', want: hit }
@@ -447,6 +448,7 @@ rules:
     desc: 宿主不得上溯 harness 内部包（kernel/oekit/oagentkit 的 internal）
     severity: error
     scope: [internal]
+    include: ["*.go"]
     forbid_import_regex: '^github\.com/oagentkit/goagent-kernel/internal(/|$)|^github\.com/oekit/[a-z0-9]+/internal(/|$)|^github\.com/oagentkit/[a-z0-9]+/internal(/|$)'
     examples:
       - { text: 'github.com/oagentkit/goagent-kernel/internal/subhub', want: hit }
@@ -461,6 +463,7 @@ rules:
     desc: 生产代码禁止裸 go，必须走 oekit/concurrency async
     severity: error
     scope: [internal]
+    include: ["*.go"]
     ignore_test: true
     forbid_regex: '^\s*go\s+(func\(|(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\()'
     examples:
@@ -471,6 +474,7 @@ rules:
     desc: 单一 errors 包——stdlib errors；禁止第三方 errors 包装层
     severity: error
     scope: [internal]
+    include: ["*.go"]
     forbid_import_regex: '^github\.com/pkg/errors$|^github\.com/go-errors/errors$'
     examples:
       - { text: 'github.com/pkg/errors', want: hit }
@@ -481,6 +485,7 @@ rules:
     desc: 只判 internal 生产代码里的直接 os/exec import（测试文件与 execx 自身除外）；procx.Run 等包装调用不在本规则判据内，另行跟踪
     severity: error
     scope: [internal]
+    include: ["*.go"]
     ignore_test: true
     scope_exclude: [internal/execx]
     forbid_import_regex: '^os/exec$'
@@ -494,6 +499,7 @@ rules:
     # 命令层已收编进 internal/cli（tool 子命令同样受本规则约束）；仓根 main.go
     # 由 kernel 组合根判据覆盖，且不直接 import procx。
     scope: [internal]
+    include: ["*.go"]
     scope_exclude: [internal/execx]
     forbid_import_regex: '^github\.com/oagentkit/runtime/procx$'
     examples:
@@ -504,6 +510,7 @@ rules:
     desc: 禁止 logger 回调形态，统一 logx.Logger（存量已清理，升 error 防回潮）
     severity: error
     scope: [internal]
+    include: ["*.go"]
     forbid_regex: '(?:logf|logFunc|logFn|logger)\s+func\('
     examples:
       - { text: 'logger func(name string, args ...any)', want: hit }

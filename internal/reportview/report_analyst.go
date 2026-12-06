@@ -68,6 +68,7 @@ func renderAnalyst(r Report) string {
 	if r.Meta {
 		renderMeta(&b, r)
 	}
+	renderFindingAccounting(&b, r)
 	b.WriteString(silencedLine(r))
 	return b.String()
 }
