@@ -166,7 +166,6 @@ func TestLatestReviewTaskForHead(t *testing.T) {
 	}
 }
 
-
 // TestMergeOpTransitionLoserNoOverwrite CAS 败方零覆写：输掉 from→to 的那次（行已被
 // 抢先迁走）不得回写 result_json/finished_at，否则覆盖胜方终态结果、状态与结果脱钩。
 // 用确定性顺序复现（败方带非空 resultJSON）即锁住该不变量，不依赖并发时序。

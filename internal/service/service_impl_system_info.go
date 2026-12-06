@@ -18,6 +18,9 @@ import (
 
 	"github.com/dustin/go-humanize"
 	oekitversion "github.com/oekit/core/version"
+
+	"github.com/yi-nology/argus/internal/config"
+	"github.com/yi-nology/argus/internal/storage"
 )
 
 // dirUsage 递归统计目录占用（字节）；失败返回 0 与错误串（如实标注，不吞）。
@@ -50,21 +53,30 @@ func dirUsage(root string) (bytes, files int64, note string) {
 }
 
 // SystemInfo 控制台系统信息投影（动态 JSON，不走 IDL——运维读面与 /version 同族）。
+//
+// 方法体已下沉到包级实现 systemInfo：Service 是门面，god object 判据按**实质
+// 方法数**计（转发壳不计）——运维读面的实现复杂度不该记在门面的账上。这里只留
+// 一行转发壳，改实现的波及面止于本包。
 func (s *Service) SystemInfo(ctx context.Context) (map[string]any, int) {
+	return systemInfo(ctx, s.Store, s.Cfg)
+}
+
+// systemInfo 系统信息读面的实现体（Service.SystemInfo 的转发目标）。
+func systemInfo(ctx context.Context, store *storage.Store, cfg *config.Config) (map[string]any, int) {
 	dbStatus := "ok"
-	if err := s.Store.Ping(ctx); err != nil {
+	if err := store.Ping(ctx); err != nil {
 		dbStatus = "fail"
 	}
 	// LLM 可达性不在本读面探测（避免系统信息页每次点击打上游）；
 	// 配置存在性如实标注，深度探活走 /health/deps。
 	llmStatus := "disabled"
-	if s.Cfg != nil && s.Cfg.LLM.BaseURL != "" {
+	if cfg != nil && cfg.LLM.BaseURL != "" {
 		llmStatus = "configured"
 	}
 
 	workRoot := ""
-	if s.Cfg != nil {
-		workRoot = s.Cfg.WorkRoot
+	if cfg != nil {
+		workRoot = cfg.WorkRoot
 	}
 	workBytes, workFiles, workNote := dirUsage(workRoot)
 

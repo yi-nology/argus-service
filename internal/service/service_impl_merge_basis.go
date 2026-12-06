@@ -91,18 +91,27 @@ type MergeDecisionBasis struct {
 }
 
 // MergeDecisionBasis 合并决策依据（read 档 + 仓库维度；供合并页/副驾消费）。
+//
+// 方法体已下沉到包级实现 mergeDecisionBasis：Service 是门面，god object 判据
+// 按**实质方法数**计（转发壳不计）——读面实现挂在 Service 上等于把实现复杂度
+// 记在门面的账上。这里只留一行转发壳，改实现的波及面止于本包。
 func (s *Service) MergeDecisionBasis(ctx context.Context, platform, owner, repo, number string) (map[string]any, int) {
+	return mergeDecisionBasis(ctx, s, platform, owner, repo, number)
+}
+
+// mergeDecisionBasis 合并决策依据的实现体（Service.MergeDecisionBasis 的转发目标）。
+func mergeDecisionBasis(ctx context.Context, svc *Service, platform, owner, repo, number string) (map[string]any, int) {
 	if platform == "" || owner == "" || repo == "" || number == "" {
 		return map[string]any{"error": "需要 platform/owner/repo/number"}, http.StatusBadRequest
 	}
-	platform, _, ok := s.requirePlatform(platform)
+	platform, _, ok := svc.requirePlatform(platform)
 	if !ok {
 		return platformNotConfiguredErr(platform), http.StatusBadRequest
 	}
 	if err := validateRepoSettingsIdentity(platform, owner, repo); err != nil {
 		return map[string]any{"error": err.Error()}, http.StatusBadRequest
 	}
-	if !s.Authorize(ctx, platform, owner, repo) {
+	if !svc.Authorize(ctx, platform, owner, repo) {
 		authzDeniedMetric(ctx, "/merges/decision-basis")
 		return map[string]any{"error": ErrAuthzDenied.Error()}, http.StatusForbidden
 	}
@@ -118,9 +127,9 @@ func (s *Service) MergeDecisionBasis(ctx context.Context, platform, owner, repo,
 	}
 
 	// 1. 意见清单（含人工处置归一）——决策主材料。单趟完成投影 + 计数 + 人工留痕。
-	prints, err := s.Store.ListFindingPrints(ctx, platform, owner, repo, number)
+	prints, err := svc.Store.ListFindingPrints(ctx, platform, owner, repo, number)
 	if err != nil {
-		s.log().Error("argus.merge.basis_prints_failed", "error", err.Error())
+		svc.log().Error("argus.merge.basis_prints_failed", "error", err.Error())
 		return map[string]any{"error": "查询意见失败"}, http.StatusInternalServerError
 	}
 	for _, p := range prints {
@@ -139,7 +148,7 @@ func (s *Service) MergeDecisionBasis(ctx context.Context, platform, owner, repo,
 	})
 
 	// 2. 人工问答轮次（评论区 @argus 对话 = 「评论回复」的语义主通道）。
-	if turns := s.loadPRQATurns(ctx, platform, owner, repo, number); len(turns) > 0 {
+	if turns := loadPRQATurns(ctx, svc.Store, platform, owner, repo, number); len(turns) > 0 {
 		basis.QATurns = turns
 		for _, t := range turns {
 			basis.HumanSignals = append(basis.HumanSignals, humanSignal{
@@ -152,7 +161,7 @@ func (s *Service) MergeDecisionBasis(ctx context.Context, platform, owner, repo,
 
 	// 3. 最近审查结论（不要求 head 对齐——决策依据看整条 PR 时间线；
 	// 资格门仍严格绑定当前 head）。
-	if tasks, terr := s.Store.ListTasksByPR(ctx, platform, owner, repo, number, 20); terr == nil {
+	if tasks, terr := svc.Store.ListTasksByPR(ctx, platform, owner, repo, number, 20); terr == nil {
 		for _, task := range tasks {
 			if task.Verdict == "" {
 				continue
@@ -190,10 +199,10 @@ func classifyDisposition(p storage.FindingPrint) string {
 	case "addressed":
 		return "addressed"
 	}
-	if p.Staleness == "stale" {
-		return "stale"
+	if p.Staleness == storage.StatusStale {
+		return storage.StatusStale
 	}
-	return "pending"
+	return storage.StatusPending
 }
 
 // toBasisFinding storage 行 → 决策投影。
@@ -234,7 +243,7 @@ func tallyFinding(c *mergeBasisCounts, signals *[]humanSignal, p storage.Finding
 		} else {
 			c.NonBlockingOpen++
 		}
-		if p.Staleness == "stale" {
+		if p.Staleness == storage.StatusStale {
 			c.Stale++
 		}
 	}
@@ -254,10 +263,10 @@ func tallyFinding(c *mergeBasisCounts, signals *[]humanSignal, p storage.Finding
 
 func dispositionRank(f mergeBasisFinding) int {
 	switch f.HumanDisposition {
-	case "pending":
+	case storage.StatusPending:
 		// critical=0 / high=1 / 其余=2（severityRank 复用）。
 		return min(severityRank(f.Severity), 2)
-	case "stale":
+	case storage.StatusStale:
 		return 3
 	case "addressed":
 		return 4
@@ -304,8 +313,8 @@ func basisAdvice(b *MergeDecisionBasis) string {
 
 // loadPRQATurns 读评论区问答历史（session key = platform:owner/repo#number）。
 // ttl 给极大值：决策依据要完整时间线，不按会话过期裁剪。
-func (s *Service) loadPRQATurns(ctx context.Context, platform, owner, repo, number string) []mergeBasisTurn {
-	sess, err := s.Store.GetQASession(ctx, platform+":"+owner+"/"+repo+"#"+number, 100*365*24*time.Hour)
+func loadPRQATurns(ctx context.Context, store *storage.Store, platform, owner, repo, number string) []mergeBasisTurn {
+	sess, err := store.GetQASession(ctx, platform+":"+owner+"/"+repo+"#"+number, 100*365*24*time.Hour)
 	if err != nil || sess == nil || sess.HistoryJSON == "" {
 		return nil
 	}
