@@ -286,18 +286,6 @@ func summaryOverviewLine(r Report) string {
 	return strings.Join(parts, " ｜ ")
 }
 
-// executionModeLine delegated 模式的执行引擎标签（V11 B3）；native 返回空。
-func executionModeLine(r Report) string {
-	if r.ExecutionMode != "delegated" {
-		return ""
-	}
-	name := strings.TrimSpace(r.Harness)
-	if name == "" {
-		name = "unknown"
-	}
-	return "> 执行引擎：" + fence.EscapeUntrusted(name) + "（delegated）"
-}
-
 // renderOpsNotes 降级说明与完备性检查合一折叠（报告瘦身 2.0）：避免「插件降级说明」
 // 与「完备性检查」把同一个失败插件连续说两遍。技能互斥注记（MutexNotes）同折叠
 // ——互斥让位是刻意收口，与降级并列展示但不进完备性失败。
