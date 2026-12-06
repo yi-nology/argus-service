@@ -47,8 +47,8 @@ require (
 	github.com/yi-nology/agent-memory v0.16.0
 	github.com/yi-nology/go-git-platform v1.2.0
 	github.com/yi-nology/go-gitcode v0.18.0
-	github.com/yi-nology/goagent-kernel v0.81.1
-	github.com/yi-nology/goagent-runtime v0.11.0
+	github.com/yi-nology/goagent-kernel v0.85.0
+	github.com/yi-nology/goagent-runtime v0.13.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
