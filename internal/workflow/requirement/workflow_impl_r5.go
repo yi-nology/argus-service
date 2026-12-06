@@ -26,8 +26,18 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 	skills := skillsForKind(task.Kind)
 
 	sel, outcomes, pruned, retryNotes, mutexNotes := w.dispatchR4(ctx, task, budget, rc, changedFiles, skills)
+	return finishWithOutcomes(w, ctx, task, budget, rc, start, spec, report, summary,
+		sel, outcomes, pruned, retryNotes, mutexNotes)
+}
 
-	merged, reflectInfo, err := w.mergeAndReflect(ctx, task, outcomes, pruned, summary, changedFiles)
+// finishWithOutcomes 用**已产出的 dispatch 结果**收口 R5（V11 B3-b：
+// delegated 模式只有一个 Harness outcome，不再走 dispatchR4）。
+func finishWithOutcomes(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budget,
+	rc *plugin.RepoConfig, start time.Time, spec *plugin.RequirementSpec, report *plugin.ComplianceReport,
+	summary string, sel []dispatch.Selection, outcomes []dispatch.Outcome,
+	pruned, retryNotes, mutexNotes []string) (*plugin.WorkflowOutput, error) {
+
+	merged, reflectInfo, err := w.mergeAndReflect(ctx, task, outcomes, pruned, summary, diffPaths(task.Diff))
 	if err != nil {
 		return nil, err
 	}

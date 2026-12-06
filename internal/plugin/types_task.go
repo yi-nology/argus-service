@@ -150,6 +150,10 @@ const (
 const (
 	ArtifactComplianceReport = "compliance_report"
 	ArtifactRule             = "rule"
+	// ArtifactRequirementSpec delegated envelope 的 R1 产出（V11 B3-b）。
+	ArtifactRequirementSpec = "requirement_spec"
+	// ArtifactHarnessSummary delegated envelope 的一句话结论（报告变更摘要位）。
+	ArtifactHarnessSummary = "harness_summary"
 )
 
 // ArtifactTrigger TaskAPI 建任务元数据键：触发来源标注（如 comment:review 重审）。

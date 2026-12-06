@@ -137,6 +137,12 @@ func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		return plugin.Result{}, acpxExecutionError(kind, wrapped)
 	}
 
+	// V11 B3-b：delegated 模式下 agent 返回 argus.harness.review/v1 envelope。
+	// 检测到 schema 即走严格解析（失败 fail-closed）；否则沿用 legacy findings。
+	if hres, ok, herr := harnessEnvelopeResult(res.Text, p.manifest.Name, p.agent.Name(), task.Budget, p.log); ok {
+		return hres, herr
+	}
+
 	findings, perr := parseFindings(res.Text)
 	if perr != nil {
 		// 输出完全不可解析 ≠ "零 findings"：按失败上抛——dispatcher 记 breaker
