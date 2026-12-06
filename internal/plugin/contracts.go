@@ -45,6 +45,11 @@ type WorkflowOutput struct {
 	// Coverage 覆盖范围注记（V11 B1）：插件自报 coverage 时逐条渲染
 	//「覆盖 X/Y 文件（跳过 N）」；nil = 无插件自报覆盖。
 	Coverage []string
+	// ExecutionMode 执行模式（V11 B3）：空/native = 现有 R1→R5；delegated = 单
+	// Harness 全量审查。
+	ExecutionMode string
+	// Harness delegated 模式使用的 Harness 名（空 = native）。
+	Harness string
 	// ABCompare A/B 对比报告（mutexMode=ab 且组内 ≥2 实跑时产出；nil = 非对比轮）。
 	ABCompare *ABCompareReport
 }
