@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/oagentkit/llm"
 	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/plugin"
@@ -21,7 +20,7 @@ import (
 // harnessEnvelopeResult 是 Invoke 的 envelope 分支（独立成函数便于判据覆盖）：
 // ok=false 表示不是 envelope（继续 legacy 解析）；envelope 解析失败按 failed
 // 上抛（fail-closed），usage 回报时记账（Reported=false 不补零）。
-func harnessEnvelopeResult(text, by, agent string, budget *llm.Budget, log logx.Logger) (plugin.Result, bool, error) {
+func harnessEnvelopeResult(text, by, agent string, addTokens func(int), log logx.Logger) (plugin.Result, bool, error) {
 	hres, usage, ok, err := parseHarnessEnvelope(text, by)
 	if !ok {
 		return plugin.Result{}, false, nil
@@ -32,8 +31,8 @@ func harnessEnvelopeResult(text, by, agent string, budget *llm.Budget, log logx.
 		return plugin.Result{}, true, plugin.NewExecutionError(plugin.StatusFailed,
 			fmt.Errorf("acpx agent %s envelope 解析失败: %w", agent, err))
 	}
-	if budget != nil && usage != nil && usage.Reported {
-		budget.Add(int(usage.InputTokens + usage.OutputTokens))
+	if addTokens != nil && usage != nil && usage.Reported {
+		addTokens(int(usage.InputTokens + usage.OutputTokens))
 	}
 	log.Info("argus.acpx.envelope", "plugin", by, "agent", agent,
 		"status", hres.Status, "findings", len(hres.Findings))

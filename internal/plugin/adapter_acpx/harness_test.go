@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oagentkit/llm"
 	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/plugin"
@@ -79,13 +78,13 @@ func TestHarnessEnvelopeResult(t *testing.T) {
 		Usage:         &plugin.HarnessUsage{Reported: true, InputTokens: 10, OutputTokens: 5},
 	}
 	raw, _ := json.Marshal(out)
-	budget := llm.NewBudget(100)
-	res, ok, err := harnessEnvelopeResult(string(raw), "codex", "codex", budget, logx.Nop())
+	added := 0
+	res, ok, err := harnessEnvelopeResult(string(raw), "codex", "codex", func(n int) { added += n }, logx.Nop())
 	if !ok || err != nil || res.Status != plugin.StatusCompleted {
 		t.Fatalf("envelope 分支失真：ok=%v err=%v res=%+v", ok, err, res)
 	}
-	if budget.Used() != 15 {
-		t.Fatalf("usage 应记账 15 tokens，得到 %d", budget.Used())
+	if added != 15 {
+		t.Fatalf("usage 应记账 15 tokens，得到 %d", added)
 	}
 
 	if _, ok, err := harnessEnvelopeResult("[]", "codex", "codex", nil, logx.Nop()); ok || err != nil {
@@ -98,11 +97,11 @@ func TestHarnessEnvelopeResult(t *testing.T) {
 
 	noUsage := plugin.HarnessOutput{SchemaVersion: plugin.HarnessSchemaV1, Status: plugin.StatusCompleted}
 	raw2, _ := json.Marshal(noUsage)
-	budget2 := llm.NewBudget(100)
-	if _, _, err := harnessEnvelopeResult(string(raw2), "codex", "codex", budget2, logx.Nop()); err != nil {
+	added2 := 0
+	if _, _, err := harnessEnvelopeResult(string(raw2), "codex", "codex", func(n int) { added2 += n }, logx.Nop()); err != nil {
 		t.Fatal(err)
 	}
-	if budget2.Used() != 0 {
-		t.Fatalf("未回报 usage 不得记账，得到 %d", budget2.Used())
+	if added2 != 0 {
+		t.Fatalf("未回报 usage 不得记账，得到 %d", added2)
 	}
 }
