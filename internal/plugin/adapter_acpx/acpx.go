@@ -133,7 +133,15 @@ func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		}
 		p.log.Warn("argus.acpx.run.error", "plugin", p.manifest.Name, "agent", p.agent.Name(),
 			"duration_ms", time.Since(start).Milliseconds(), "kind", kind, "error", err.Error())
-		return plugin.Result{}, fmt.Errorf("acpx agent %s 执行失败（%s）: %w", p.agent.Name(), kind, err)
+		wrapped := fmt.Errorf("acpx agent %s 执行失败（%s）: %w", p.agent.Name(), kind, err)
+		switch kind {
+		case "timeout":
+			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusTimeout, wrapped)
+		case "canceled":
+			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusCancelled, wrapped)
+		default:
+			return plugin.Result{}, wrapped
+		}
 	}
 
 	findings, perr := parseFindings(res.Text)
@@ -143,7 +151,8 @@ func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		// 永不熔断、每轮假装干净（深挖 P0）。
 		p.log.Warn("argus.acpx.parse_failed", "plugin", p.manifest.Name, "agent", p.agent.Name(),
 			"text_chars", utf8.RuneCountInString(res.Text), "error", perr.Error())
-		return plugin.Result{}, fmt.Errorf("acpx agent %s 输出不可解析: %w", p.agent.Name(), perr)
+		return plugin.Result{}, plugin.NewExecutionError(plugin.StatusFailed,
+			fmt.Errorf("acpx agent %s 输出不可解析: %w", p.agent.Name(), perr))
 	}
 	for i := range findings {
 		findings[i].By = p.manifest.Name
@@ -153,7 +162,7 @@ func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		"findings", len(findings), "text_chars", utf8.RuneCountInString(res.Text),
 		"prompt_tokens", res.Usage.InputTokens, "completion_tokens", res.Usage.OutputTokens,
 		"cost_usd", res.Usage.CostUSD, "session_id", res.SessionID)
-	return plugin.Result{Findings: findings, Notes: fmt.Sprintf("%s(%s) 完成", p.manifest.Name, p.agent.Name())}, nil
+	return plugin.Result{Findings: findings, Notes: fmt.Sprintf("%s(%s) 完成", p.manifest.Name, p.agent.Name()), Status: plugin.StatusCompleted}, nil
 }
 
 // ensureWorkDir 需要工作副本时 Ensure（失败降级为无目录纯 diff 审查，不失败）。

@@ -144,10 +144,13 @@ func (r *Remote) a2aPoll(ctx context.Context, client *http.Client, serviceURL, t
 		switch t.Status.State {
 		case a2aStateCompleted:
 			return &t, nil
-		case a2aStateFailed, a2aStateCanceled:
-			return nil, fmt.Errorf("A2A 任务 %s 终态 %s", taskID, t.Status.State)
+		case a2aStateFailed:
+			return nil, plugin.NewExecutionError(plugin.StatusFailed, fmt.Errorf("A2A 任务 %s 终态 %s", taskID, t.Status.State))
+		case a2aStateCanceled:
+			return nil, plugin.NewExecutionError(plugin.StatusCancelled, fmt.Errorf("A2A 任务 %s 终态 %s", taskID, t.Status.State))
 		case a2aStateInputReq:
-			return nil, fmt.Errorf("A2A 任务 %s 需要输入，无法自动继续", taskID)
+			return nil, plugin.NewExecutionError(plugin.StatusUnsupported,
+				fmt.Errorf("A2A 任务 %s 需要输入，无法自动继续", taskID))
 		}
 		if err := waitctx.Sleep(ctx, a2aPollInterval); err != nil {
 			return nil, fmt.Errorf("A2A 任务 %s 轮询超时: %w", taskID, err)
