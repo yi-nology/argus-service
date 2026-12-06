@@ -3,6 +3,45 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.0.1] — 2026-12-06
+
+### fix(ci): 修 main CI 全红——报告增量段脱离 Meta 门禁 + arch 门禁 include 归位 + egress 覆盖率回补
+
+- main 上连续 4 个提交 CI 全红（6 个 job），tag v10.0.0 落在红 CI 的提交上
+- ⇒ 已发布镜像里「上次审查后」增量段是缺的。
+- 根因与修法：
+- A. 测试红（Tests SQLite/PG/MySQL）：G1 增量段与 Suppressed 行原落在 renderMeta() 内，
+- 而 renderMeta 受 r.Meta 门禁控制 ⇒ Meta=false 时整段不渲染（TestRenderPriorRoundSection 失败）。
+- 修法：抽出 renderFindingAccounting，在 standard/analyst 模板的 Meta 门禁之后渲染，
+- 口径与 silencedLine 一致（静默计数与历史意见处置交代不受 ARGUS_REPORT_META 开关影响）。
+- B. lint 红：internal/storage/merge_op_test.go 未 gofmt ⇒ gofmt -w。
+- C. arch 红：scope: [internal] 的 7 条规则无 include ⇒ console_template.html 被当 Go 解析
+- ⇒ 门禁给不出结论（exit 2）。修法：各补 include: ["*.go"]（对齐 kernel 仓既有写法）。
+- C 修好后暴露的其余违规一并修：
+- modules[].requires 补 ext: 登记（impactview/semsearch 补 ext:github.com/oekit/pkg，
+- service 补 ext:github.com/oekit/core）
+- 手抄词表字面量 "stale"/"pending" 改用 storage.StatusStale / storage.StatusPending
+- report.go 410 行 > 400 阈值 ⇒ 处置交代渲染拆到 internal/reportview/accounting.go
+- internal/service.Service 28 实质方法 > 25 阈值 ⇒ SystemInfo / MergeDecisionBasis /
+- loadPRQATurns 三个读面实现下沉为包级函数，Service 只留转发壳
+- D. 覆盖率红（**独立根因**，不是报告面那条的下游）：internal/egress 包覆盖率
+- 0.755 → 0.745，低于基线 0.755 ⇒ 棘轮红。
+- 成因（反事实实验实测）：7d124cf 把 itoa 的手写进制循环换成 strconv.Itoa，
+- 删掉的全是**已覆盖**语句；包内仍有未覆盖语句时，删已覆盖语句会摊薄包百分比。
+- 实测：旧 itoa 无新测试 = 75.5%（= 基线），新 itoa 无新测试 = 74.5%（= 红线值）。
+- 修法：补 internal/egress 的同意门/出站审计用例——AuditLLM / CheckLLMConsent / hostOf
+- 此前**零覆盖**（出站治理是启动期安全闸，本就该有行为断言，而不只是行覆盖）。
+- egress 覆盖率 74.5% → 93.1%（基线 75.5%）。
+- 本地门禁全绿：make test（-race）/ lint / arch / cover / modcheck / docs-check /
+- check-version-consistency.sh；arch 回到 blocking=0 thresholds=0（与最后绿提交同基线）。
+- Refs #145
+
+### fix(test): PrintResolutionCounts_Pending 补 MarkPrintsStale——staleness 由轮次收口写入，UpsertPrints 不自动置 stale
+
+
+### chore(deploy): k8s20 清单钉版 v10.0.0——migration-job/前后端镜像 tag 与三仓同号对齐
+
+
 ## [v10.0.0] — 2026-12-06
 
 ### fix(merge-gate): request_changes 票一票否决合并门禁——0 阻断发现+CI 绿也不放行
