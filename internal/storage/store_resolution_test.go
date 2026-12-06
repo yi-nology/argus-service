@@ -232,10 +232,14 @@ func TestPrintResolutionCounts_Pending(t *testing.T) {
 		[]domain.PrintUpsert{{FP: fpA, Finding: fA}, {FP: fpB, Finding: fB}}); res[0].Err != nil {
 		t.Fatal(res[0].Err)
 	}
-	// 第二轮只出 fpA → fpB 未覆盖转 stale 且无 resolution，应计 Pending
+	// 第二轮只出 fpA → 轮次收尾 MarkPrintsStale 对齐新鲜度后 fpB 转 stale
+	// （UpsertPrints 只写复现行，staleness 由 MarkPrintsStale 统一收口——见 G1 纪律）
 	if res := s.UpsertPrints(ctx, "github", "acme", "app", "11", "t2", at,
 		[]domain.PrintUpsert{{FP: fpA, Finding: fA}}); res[0].Err != nil {
 		t.Fatal(res[0].Err)
+	}
+	if err := s.MarkPrintsStale(ctx, "github", "acme", "app", "11", "head-2", []string{fpA}); err != nil {
+		t.Fatal(err)
 	}
 	if ok, err := s.MarkPrintAddressedManual(ctx, "github", "acme", "app", "11", fpA[:8]); err != nil || !ok {
 		t.Fatalf("人工 addressed 失败: ok=%v err=%v", ok, err)
