@@ -96,6 +96,9 @@ type Report struct {
 	// Completeness 完备性失败项（G4 v3.11.0；nil = 全部通过或未启用）。
 	// 独立段而非 Degraded：完备性是覆盖事实（审得全不全），与插件降级说明分开展示。
 	Completeness []string
+	// Coverage 覆盖范围注记（V11 B1）：插件自报 coverage 时逐条渲染
+	//「覆盖 X/Y 文件（跳过 N）」；nil = 无插件自报覆盖。
+	Coverage []string
 
 	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位/ab 成团——与运行
 	// 注记同折叠展示（刻意收口不是覆盖缺口，不进完备性失败）。
@@ -280,7 +283,7 @@ func summaryOverviewLine(r Report) string {
 // 与「完备性检查」把同一个失败插件连续说两遍。技能互斥注记（MutexNotes）同折叠
 // ——互斥让位是刻意收口，与降级并列展示但不进完备性失败。
 func renderOpsNotes(b *strings.Builder, r Report) {
-	if len(r.Degraded) == 0 && len(r.Completeness) == 0 && len(r.MutexNotes) == 0 {
+	if len(r.Degraded) == 0 && len(r.Completeness) == 0 && len(r.MutexNotes) == 0 && len(r.Coverage) == 0 {
 		return
 	}
 	var notes []string
@@ -294,6 +297,9 @@ func renderOpsNotes(b *strings.Builder, r Report) {
 		}
 		notes = append(notes, "覆盖不完整："+fence.EscapeUntrusted(c))
 	}
+	for _, c := range r.Coverage {
+		notes = append(notes, "覆盖范围："+fence.EscapeUntrusted(c))
+	}
 	for _, m := range r.MutexNotes {
 		notes = append(notes, fence.EscapeUntrusted(m))
 	}
@@ -303,6 +309,8 @@ func renderOpsNotes(b *strings.Builder, r Report) {
 	title := fmt.Sprintf("插件降级说明（%d 项）", len(notes))
 	if len(r.Completeness) > 0 {
 		title = fmt.Sprintf("⚠️ 完备性检查与运行注记（%d 项）", len(notes))
+	} else if len(r.Coverage) > 0 {
+		title = fmt.Sprintf("覆盖范围与运行注记（%d 项）", len(notes))
 	}
 	fmt.Fprintf(b, "\n<details><summary>%s</summary>\n\n", title)
 	for _, n := range notes {

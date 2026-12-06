@@ -12,6 +12,8 @@ const (
 	CheckACUncovered       = "ac_uncovered"        // R1 验收条目未被 R3 判定覆盖
 	CheckUnverifiableRatio = "unverifiable_ratio"  // R3 unverifiable 占比过半
 	CheckReviewerDegraded  = "reviewer_degraded"   // reviewer 自报审查降级（ReAct 落单轮等）
+	CheckExecutionPartial  = "execution_partial"   // 插件执行状态 partial/uncertain（V11 B1）
+	CheckCoverageGap       = "coverage_gap"        // 插件自报覆盖缺口（reviewed < total / truncated，V11 B1）
 )
 
 // CompletenessPolicy 词表（ARGUS_COMPLETENESS_POLICY）。

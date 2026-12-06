@@ -314,6 +314,13 @@ func renderDegradedAndCompleteness(b *strings.Builder, r Report) {
 		}
 		b.WriteString("\n</details>\n")
 	}
+	if len(r.Coverage) > 0 {
+		b.WriteString("\n<details><summary>覆盖范围</summary>\n\n")
+		for _, c := range r.Coverage {
+			fmt.Fprintf(b, "- %s\n", fence.EscapeUntrusted(c))
+		}
+		b.WriteString("\n</details>\n")
+	}
 	if len(r.Completeness) > 0 {
 		b.WriteString("\n### ⚠️ 完备性检查（覆盖可能不完整）\n")
 		for _, c := range r.Completeness {

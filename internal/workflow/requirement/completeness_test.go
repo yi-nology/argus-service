@@ -128,3 +128,81 @@ type boomErr struct{}
 func (boomErr) Error() string { return "boom" }
 
 func errBoom() error { return boomErr{} }
+
+func TestJudgeCompleteness_ExecutionPartial(t *testing.T) {
+	outcomes := []dispatch.Outcome{
+		{Name: "correctness", Result: &plugin.Result{Status: plugin.StatusPartial}},
+		{Name: "security", Result: &plugin.Result{Status: plugin.StatusUncertain}},
+	}
+	rep := JudgeCompleteness(nil, outcomes, nil, plugin.Task{}, nil, nil)
+	item := findItem(t, rep, plugin.CheckExecutionPartial)
+	if item.OK {
+		t.Fatal("partial/uncertain 应判 execution_partial 失败")
+	}
+	if !strings.Contains(item.Detail, "correctness(partial)") || !strings.Contains(item.Detail, "security(uncertain)") {
+		t.Fatalf("detail 未点名插件与状态：%q", item.Detail)
+	}
+}
+
+func TestJudgeCompleteness_CoverageGap(t *testing.T) {
+	outcomes := []dispatch.Outcome{
+		{Name: "correctness", Result: &plugin.Result{Coverage: &plugin.Coverage{FilesTotal: 12, FilesReviewed: 8}}},
+		{Name: "security", Result: &plugin.Result{Coverage: &plugin.Coverage{FilesTotal: 1, FilesReviewed: 1, Truncated: true}}},
+	}
+	rep := JudgeCompleteness(nil, outcomes, nil, plugin.Task{}, nil, nil)
+	item := findItem(t, rep, plugin.CheckCoverageGap)
+	if item.OK {
+		t.Fatal("覆盖缺口应判 coverage_gap 失败")
+	}
+	if !strings.Contains(item.Detail, "8/12 文件") || !strings.Contains(item.Detail, "截断") {
+		t.Fatalf("detail 未体现覆盖缺口：%q", item.Detail)
+	}
+}
+
+func TestJudgeCompleteness_CompletedFullCoveragePasses(t *testing.T) {
+	outcomes := []dispatch.Outcome{
+		{Name: "correctness", Result: &plugin.Result{
+			Status:   plugin.StatusCompleted,
+			Coverage: &plugin.Coverage{FilesTotal: 3, FilesReviewed: 3},
+		}},
+	}
+	rep := JudgeCompleteness(nil, outcomes, nil, plugin.Task{}, nil, nil)
+	for _, check := range []string{plugin.CheckExecutionPartial, plugin.CheckCoverageGap} {
+		if item := findItem(t, rep, check); !item.OK {
+			t.Fatalf("%s 应通过：%+v", check, item)
+		}
+	}
+}
+
+func findItem(t *testing.T, rep *plugin.CompletenessReport, check string) plugin.CompletenessItem {
+	t.Helper()
+	for _, it := range rep.Items {
+		if it.Check == check {
+			return it
+		}
+	}
+	t.Fatalf("缺 %s 检查项：%+v", check, rep.Items)
+	return plugin.CompletenessItem{}
+}
+
+func TestCoverageNotes(t *testing.T) {
+	outcomes := []dispatch.Outcome{
+		{Name: "b", Result: &plugin.Result{Coverage: &plugin.Coverage{
+			FilesTotal: 12, FilesReviewed: 10, FilesSkipped: []string{"x", "y"},
+		}}},
+		{Name: "a", Result: &plugin.Result{Coverage: &plugin.Coverage{
+			FilesTotal: 1, FilesReviewed: 1, Truncated: true,
+		}}},
+		{Name: "c", Result: &plugin.Result{}},
+	}
+	got := coverageNotes(outcomes)
+	want := []string{"a：覆盖 1/1 文件（截断）", "b：覆盖 10/12 文件（跳过 2）"}
+	if len(got) != len(want) {
+		t.Fatalf("coverageNotes=%v，期望 %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("coverageNotes[%d]=%q，期望 %q", i, got[i], want[i])
+		}
+	}
+}

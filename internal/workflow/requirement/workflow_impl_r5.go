@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
@@ -63,6 +64,7 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 		PluginsRun:     dispatch.OutcomeNames(outcomes),
 		Summary:        summary,
 		Elapsed:        time.Since(start),
+		Coverage:       coverageNotes(outcomes),
 		Reflect:        reflectInfo,
 		Completeness:   completeness,
 		Analyst:        analyst,
@@ -290,4 +292,25 @@ func r5SastNotes(w *Workflow, merged *plugin.MergedFindings) {
 				fmt.Sprintf("SAST %s 扫描失败：%s（审查继续）", o.Name, logredact.Redact(o.Err.Error())))
 		}
 	}
+}
+
+// coverageNotes 逐插件渲染覆盖范围注记（V11 B1；nil = 无插件自报 coverage）。
+func coverageNotes(outcomes []dispatch.Outcome) []string {
+	var lines []string
+	for _, o := range outcomes {
+		if o.Result == nil || o.Result.Coverage == nil {
+			continue
+		}
+		c := o.Result.Coverage
+		line := fmt.Sprintf("%s：覆盖 %d/%d 文件", o.Name, c.FilesReviewed, c.FilesTotal)
+		if len(c.FilesSkipped) > 0 {
+			line += fmt.Sprintf("（跳过 %d）", len(c.FilesSkipped))
+		}
+		if c.Truncated {
+			line += "（截断）"
+		}
+		lines = append(lines, line)
+	}
+	slices.Sort(lines)
+	return lines
 }

@@ -259,6 +259,7 @@ func (d *Dispatcher) runSampled(ctx context.Context, p plugin.AgentPlugin, task 
 	wg.Wait()
 
 	var ok []plugin.Result
+	var failedStatus []plugin.ExecutionStatus
 	canceled := false
 	var lastErr error
 	for _, r := range results {
@@ -267,8 +268,10 @@ func (d *Dispatcher) runSampled(ctx context.Context, p plugin.AgentPlugin, task 
 			ok = append(ok, r.res)
 		case teardown(r.err, ctx):
 			canceled = true
+			failedStatus = append(failedStatus, plugin.StatusFromError(r.err))
 		default:
 			lastErr = r.err
+			failedStatus = append(failedStatus, plugin.StatusFromError(r.err))
 		}
 	}
 	if len(ok) == 0 {
@@ -277,7 +280,7 @@ func (d *Dispatcher) runSampled(ctx context.Context, p plugin.AgentPlugin, task 
 		}
 		return plugin.Result{}, 0, canceled, lastErr
 	}
-	agg := aggregateSamples(n, len(ok), ok)
+	agg := aggregateSamples(n, len(ok), ok, failedStatus)
 	return agg, len(ok), canceled, nil
 }
 
