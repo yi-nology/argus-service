@@ -8,11 +8,12 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
-// 场景21：best-of-N 同质采样（v3.10.0）——同一插件 reviewN=3，两次采样报同一
-// medium 意见、第三次无发现：复现 2/3 把 medium 升级为 high 驱动 R5.2（无采样
-// 时 medium 只落 R5.4 COMMENT），报告与行内评论带「采样复现 2/3」标注。
-// 复现计数是确定性信号（指纹匹配），不经任何模型——与裁决不走 LLM 铁律一致。
-func TestScenario21_BestOfNReplicationBump(t *testing.T) {
+// 场景21：best-of-N 同质采样（V11 B1-b 共识修正）——同一插件 reviewN=3，
+// 两次采样报同一 medium 意见、第三次无发现：复现 2/3 **只写 Samples**，
+// 不再上调严重度（严重度只由模型原始输出 + 证据等级决定）⇒ medium 落
+// R5.4 COMMENT，而不是靠采样次数驱动 R5.2 request_changes。
+// 报告与行内评论仍带「采样复现 2/3」标注。
+func TestScenario21_BestOfNReplicationNoBump(t *testing.T) {
 	finding := `{"findings":[{"file":"main.go","line":3,"severity":"medium","comment":"并发写共享 map 未加锁"}],"notes":""}`
 	empty := `{"findings":[],"notes":""}`
 	s := newStack(t, stackOpts{
@@ -30,8 +31,8 @@ func TestScenario21_BestOfNReplicationBump(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := s.waitForStatus(t, taskID, "done")
-	if task.Verdict != "request_changes" {
-		t.Fatalf("复现升级应驱动 R5.2 request_changes，got %s", task.Verdict)
+	if task.Verdict != "comment" {
+		t.Fatalf("复现不再上调严重度，medium 应落 R5.4 comment，got %s", task.Verdict)
 	}
 	if !strings.Contains(task.Report, "采样复现 2/3") {
 		t.Fatalf("报告缺复现标注:\n%s", task.Report)
