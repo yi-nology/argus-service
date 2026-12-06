@@ -65,6 +65,14 @@ type Settings struct {
 	//   adaptive = 按 PR 体量/风险自选（改动行数 + 路径命中高危即升 strict）
 	// 未设置=standard。词表 EffortVocab 单源，形状校验在 Parse。
 	Effort *string `json:"effort,omitempty"`
+
+	// ReviewExecution 执行模式（V11 B3）：native=现有 R1→R5；delegated=单
+	// Harness 全量审查（envelope 产出 findings/coverage/R1/R3）。未设置=native。
+	// 词表 ReviewExecutionVocab 单源，Parse 校验——写错档位等于静默无效。
+	ReviewExecution *string `json:"review_execution,omitempty"`
+	// ReviewHarness delegated 模式使用的已装配插件名（空 = 未指定；delegated
+	// 时 runner fail-closed，不回退 native——静默回退等于偷换执行引擎）。
+	ReviewHarness *string `json:"review_harness,omitempty"`
 }
 
 // EffortVocab 分档词表单源。消费端用 EffortOf 取生效值。
@@ -102,6 +110,30 @@ func EffortBudgetScale(effort string) float64 {
 	default: // standard / adaptive（adaptive 的倍率由调用方按风险定，这里给基准）
 		return 1.0
 	}
+}
+
+// 执行模式词表（V11 B3）：native=现有 R1→R5；delegated=单 Harness 全量审查。
+var ReviewExecutionVocab = []string{"native", "delegated"}
+
+// ReviewExecutionDefault 未设置时的默认执行模式。
+const ReviewExecutionDefault = "native"
+
+// IsValidReviewExecution 词表校验。
+func IsValidReviewExecution(v string) bool {
+	for _, k := range ReviewExecutionVocab {
+		if k == v {
+			return true
+		}
+	}
+	return false
+}
+
+// ReviewExecutionOf 取生效执行模式（未设置/非法回落 native）。
+func (s *Settings) ReviewExecutionOf() string {
+	if s == nil || s.ReviewExecution == nil || !IsValidReviewExecution(*s.ReviewExecution) {
+		return ReviewExecutionDefault
+	}
+	return *s.ReviewExecution
 }
 
 // EffortReviewN 分档 → best-of-N 同质采样次数（G7 与 v3.10.0 的 reviewN 对齐）。
@@ -165,6 +197,18 @@ func Parse(data []byte) (*Settings, error) {
 	if s.Effort != nil && !IsValidEffort(*s.Effort) {
 		return nil, fmt.Errorf("effort 非法（词表 %v）: %q", EffortVocab, *s.Effort)
 	}
+	// review_execution 词表校验（V11 B3）：写错档位等于静默无效。
+	if s.ReviewExecution != nil && !IsValidReviewExecution(*s.ReviewExecution) {
+		return nil, fmt.Errorf("review_execution 非法（词表 %v）: %q", ReviewExecutionVocab, *s.ReviewExecution)
+	}
+	// review_harness 形状校验：非空、≤64、无空白/控制字符；是否存在/启用由
+	// runner 装配面判定（delegated 时 fail-closed，不回退 native）。
+	if s.ReviewHarness != nil {
+		v := *s.ReviewHarness
+		if v != strings.TrimSpace(v) || v == "" || len(v) > 64 || strings.ContainsAny(v, "\t\n\r \x00") {
+			return nil, fmt.Errorf("review_harness 形状非法（须为非空白 ≤64 字符单 token）: %q", v)
+		}
+	}
 	// report_template 形状校验（词表归消费端 reporttmpl.IsValid）：非空、
 	// ≤32 字符、不含空白/控制字符——配置写错比不生效更危险，形状层先挡。
 	if s.ReportTemplate != nil {
@@ -195,7 +239,7 @@ func (s *Settings) IsZero() bool {
 		s.MaxDiffChars == nil && s.ReportTemplate == nil && s.ReportMode == nil &&
 		s.CommentThrottleMinutes == nil && s.FindingsCap == nil &&
 		s.SeverityFloor == nil && s.OCRDelegateEnabled == nil &&
-		s.Effort == nil)
+		s.Effort == nil && s.ReviewExecution == nil && s.ReviewHarness == nil)
 }
 
 // MonthlyTokenBudgetOr 生效值：未设置落 def（调用方传全局缺省）。nil receiver
