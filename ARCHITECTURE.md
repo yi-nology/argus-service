@@ -69,6 +69,7 @@
 | internal/gakloop | ext:github.com/oagentkit/goagent-kernel | agentloop 吸收（worker.Loop/coord 任务板/steer 接管/checkpoint 单调闸） |
 | internal/gitdeepen | ext:github.com/oagentkit/tools | - |
 | internal/goedges | ext:github.com/oagentkit/textx/gotyped, semsearch | - |
+| internal/harness | domain, plugin, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg | V11 B2 审查执行体生命周期契约（Describe/Health/Start/Get/Watch/Cancel/Result）+ Registry + FromPlugin 兼容包装；状态词表复用 plugin.ExecutionStatus，不另造判据 |
 | internal/health | ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, learning | - |
 | internal/impactview | domain, execx, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oekit/pkg, gitdeepen, semsearch, storage | - |
 | internal/knowledgefilter | ext:github.com/cloudwego/eino, ext:github.com/oagentkit/rag, tenant | rag.KnowledgeService 租户过滤装饰器（#84/#92）——装配单点在 bootstrap.buildKnowledge 出口 |
