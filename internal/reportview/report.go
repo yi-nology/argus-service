@@ -99,6 +99,10 @@ type Report struct {
 	// Coverage 覆盖范围注记（V11 B1）：插件自报 coverage 时逐条渲染
 	//「覆盖 X/Y 文件（跳过 N）」；nil = 无插件自报覆盖。
 	Coverage []string
+	// ExecutionMode / Harness 执行模式标签（V11 B3）：delegated 时渲染
+	//「执行引擎：name（delegated）」；空 = native 不渲染。
+	ExecutionMode string
+	Harness       string
 
 	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位/ab 成团——与运行
 	// 注记同折叠展示（刻意收口不是覆盖缺口，不进完备性失败）。
@@ -192,6 +196,9 @@ func renderStandard(r Report) string {
 	var b strings.Builder
 	b.WriteString(ReportHeaderHTML(r.TaskID, r.HeadSHA, r.Version))
 	b.WriteString("\n" + reportTitle(r.Kind))
+	if line := executionModeLine(r); line != "" {
+		b.WriteString("\n" + line + "\n")
+	}
 
 	if r.ShowCompliance {
 		renderComplianceSource(&b, r)
@@ -277,6 +284,18 @@ func summaryOverviewLine(r Report) string {
 		parts = append(parts, "意见 "+strings.Join(sevParts, " · "))
 	}
 	return strings.Join(parts, " ｜ ")
+}
+
+// executionModeLine delegated 模式的执行引擎标签（V11 B3）；native 返回空。
+func executionModeLine(r Report) string {
+	if r.ExecutionMode != "delegated" {
+		return ""
+	}
+	name := strings.TrimSpace(r.Harness)
+	if name == "" {
+		name = "unknown"
+	}
+	return "> 执行引擎：" + fence.EscapeUntrusted(name) + "（delegated）"
 }
 
 // renderOpsNotes 降级说明与完备性检查合一折叠（报告瘦身 2.0）：避免「插件降级说明」
