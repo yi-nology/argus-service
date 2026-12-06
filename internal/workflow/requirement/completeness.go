@@ -49,6 +49,10 @@ func JudgeCompleteness(sel []dispatch.Selection, outcomes []dispatch.Outcome, pr
 	checkACCoverage(spec, report, fail, pass)
 	// 4. reviewer 自报降级（ReAct 落单轮等——审查强度低于名义配置）
 	checkReviewerDegraded(outcomes, fail, pass)
+	// 5. 执行状态不完整（V11 B1：partial/uncertain 有产出但覆盖不完整）
+	checkExecutionPartial(outcomes, fail, pass)
+	// 6. 自报覆盖缺口（V11 B1：reviewed < total / truncated）
+	checkCoverageGap(outcomes, fail, pass)
 
 	return rep
 }
@@ -182,4 +186,49 @@ func prunedNotes(pruned []string) []string {
 		out = append(out, fmt.Sprintf("%s（token 预算裁剪）", name))
 	}
 	return out
+}
+
+// checkExecutionPartial 检查 5：执行状态 partial/uncertain（有产出但覆盖不完整）。
+// 未执行（SkippedReason）与 failed/timeout/cancelled/unsupported 不进本项——
+// 它们已由 plugins_missing 记「无产出」，重复失败只会掩盖真正的部分完成信号。
+func checkExecutionPartial(outcomes []dispatch.Outcome, fail, pass func(check, detail string)) {
+	var partial []string
+	for _, o := range outcomes {
+		switch st := o.Status(); st {
+		case plugin.StatusPartial, plugin.StatusUncertain:
+			partial = append(partial, fmt.Sprintf("%s(%s)", o.Name, st))
+		}
+	}
+	if len(partial) > 0 {
+		slices.Sort(partial)
+		fail(plugin.CheckExecutionPartial, "以下插件只完成部分审查："+strings.Join(partial, "、"))
+	} else {
+		pass(plugin.CheckExecutionPartial, "")
+	}
+}
+
+// checkCoverageGap 检查 6：插件自报覆盖缺口（reviewed < total 或 truncated）。
+func checkCoverageGap(outcomes []dispatch.Outcome, fail, pass func(check, detail string)) {
+	var gaps []string
+	for _, o := range outcomes {
+		if o.Result == nil || o.Result.Coverage == nil {
+			continue
+		}
+		c := o.Result.Coverage
+		gap, _ := c.Gap()
+		if !gap {
+			continue
+		}
+		detail := fmt.Sprintf("%s(%d/%d 文件", o.Name, c.FilesReviewed, c.FilesTotal)
+		if c.Truncated {
+			detail += "，截断"
+		}
+		gaps = append(gaps, detail+")")
+	}
+	if len(gaps) > 0 {
+		slices.Sort(gaps)
+		fail(plugin.CheckCoverageGap, "以下插件覆盖不完整："+strings.Join(gaps, "、"))
+	} else {
+		pass(plugin.CheckCoverageGap, "")
+	}
 }

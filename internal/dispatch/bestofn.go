@@ -2,8 +2,8 @@
 //
 // 语义：同一插件同 prompt 跑 N 次（高危路径 opt-in，manifest.ReviewN>1），Dispatcher
 // 聚合 N 份 findings：
-//   - 同一问题（指纹/规范化评语匹配）被 ≥2 份采样报告 → 「采样复现 k/n」标注 +
-//     严重度上调一级（low→medium→high）——复现是确定性的可信度信号，不经任何模型；
+//   - 同一问题（指纹/规范化评语匹配）被 ≥2 份采样报告 → 「采样复现 k/n」标注
+//     （置信度信号；**不上调严重度**——严重度只由模型原始输出 + 证据等级决定）；
 //   - 仅 1 份采样报告且 severity=low → 「单次采样」标注（人审降权提示）；
 //   - N 份互不相同的发现全部保留（漏报防线：单次出现的真问题不丢）。
 //
@@ -36,25 +36,14 @@ func ClampReviewN(n int) int {
 	return mathx.Clamp(n, 1, MaxReviewN)
 }
 
-// BumpSeverity 严重度上调一级（low→medium→high；high 封顶）。
-// 词表钉死 {high, medium, low}，与 plugin.NormalizeSeverity 同源。
-func BumpSeverity(s string) string {
-	switch s {
-	case plugin.SeverityLow:
-		return plugin.SeverityMedium
-	case plugin.SeverityMedium:
-		return plugin.SeverityHigh
-	default:
-		return s
-	}
-}
-
 // aggregateSamples 聚合 N 份**成功**采样结果（results 由调用方按采样序过滤，
-// k=成功数由调用方统计——失败/取消采样不产生 plugin.Result）。v3.13.0：聚簇核心下沉
-// agentkit reportutil.Aggregate（双通道签名=精确指纹 + file|规范化评语，eq=行号
-// 相容——同文件两处不同位置是两个问题）；严重度合并与复现升级语义留在本包
-// （审查域词表，不属于通用原语）。部分失败（k<n）时追加降级注记行。
-func aggregateSamples(n, k int, results []plugin.Result) plugin.Result {
+// k=成功数；failed 为失败采样的执行状态，用于聚合状态）。
+//
+// 状态规则（V11 B1）：全部 completed → completed；有成功结果且存在任何
+// partial/timeout/cancelled/failed → partial；全部失败 → 取 WorstStatus。
+// 复现 ≥2 只写 Samples（k/n），**不再上调严重度**——严重度只由模型原始输出
+// 与证据等级决定（采样次数是置信度信号，不是严重度信号）。
+func aggregateSamples(n, k int, results []plugin.Result, failed []plugin.ExecutionStatus) plugin.Result {
 	var findings []domain.Finding
 	var verdict string
 	artifacts := map[string]string{}
@@ -91,15 +80,14 @@ func aggregateSamples(n, k int, results []plugin.Result) plugin.Result {
 		func(a, b domain.Finding) bool { return linesCompatible(a.Line, b.Line) },
 	)
 
-	out := plugin.Result{Verdict: verdict, Artifact: artifacts}
+	out := plugin.Result{Verdict: verdict, Artifact: artifacts, Status: aggregateSampleStatus(results, failed)}
 	for _, g := range groups {
 		f := g.Representative
 		for _, it := range g.Items[1:] { // severity 合并（与首见者取高）
 			f.Severity = plugin.HigherSeverity(f.Severity, it.Severity)
 		}
 		if g.Count >= 2 {
-			// 复现 ≥2：确定性可信度信号 → 严重度上调一级 + 复现标注（k/n）
-			f.Severity = BumpSeverity(f.Severity)
+			// 复现 ≥2：确定性可信度信号 → 复现标注（k/n），严重度不上调。
 			f.Samples = strconv.Itoa(g.Count) + "/" + strconv.Itoa(n)
 		} else if f.Severity == plugin.SeverityLow {
 			// 仅单份采样且 low：保留（漏报防线）但标注降权提示
@@ -113,6 +101,31 @@ func aggregateSamples(n, k int, results []plugin.Result) plugin.Result {
 	}
 	out.Notes = strings.Join(noteOrder, "\n")
 	return out
+}
+
+// aggregateSampleStatus 采样聚合状态（V11 B1）。
+func aggregateSampleStatus(results []plugin.Result, failed []plugin.ExecutionStatus) plugin.ExecutionStatus {
+	if len(results) == 0 {
+		worst := plugin.ExecutionStatus("")
+		for _, st := range failed {
+			worst = plugin.WorstStatus(worst, st)
+		}
+		if worst == "" {
+			return plugin.StatusFailed
+		}
+		return worst
+	}
+	worst := plugin.StatusCompleted
+	for _, r := range results {
+		worst = plugin.WorstStatus(worst, r.Status)
+	}
+	for _, st := range failed {
+		worst = plugin.WorstStatus(worst, st)
+	}
+	if worst == plugin.StatusCompleted {
+		return plugin.StatusCompleted
+	}
+	return plugin.StatusPartial
 }
 
 // SamplesAnnotation 渲染层复现计数标注（数据来自 domain.Finding.Samples="k/n"）。

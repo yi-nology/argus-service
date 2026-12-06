@@ -42,6 +42,9 @@ type WorkflowOutput struct {
 	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位 / A-B 组成团的确定性
 	// 留痕（报告独立段渲染，不进完备性失败——互斥是刻意收口不是覆盖缺口）。
 	MutexNotes []string
+	// Coverage 覆盖范围注记（V11 B1）：插件自报 coverage 时逐条渲染
+	//「覆盖 X/Y 文件（跳过 N）」；nil = 无插件自报覆盖。
+	Coverage []string
 	// ABCompare A/B 对比报告（mutexMode=ab 且组内 ≥2 实跑时产出；nil = 非对比轮）。
 	ABCompare *ABCompareReport
 }
