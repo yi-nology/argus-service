@@ -24,6 +24,35 @@
 - 残余：#109/#110（issue 评论口径在案）；插件无 ctx 路径默认模型视图、
   acpx/QA 默认 workcopy 池（残余面注释在案）
 
+## Harness-native 路线（V11–V15，2026-12-06 起）
+
+> **本节基准**：`main@c54056b`（2026-12-07），最新发布 `v10.0.1`。
+> **路线总纲**：[yi-nology/argus-service#148](https://github.com/yi-nology/argus-service/issues/148)（三平面架构 / V11–V15 验收标准）
+> **下游验收锚点**：[yi-nology/argus-service#149](https://github.com/yi-nology/argus-service/issues/149)（V11 委派审查 + V12 Bot Studio）
+> **批次级落地状态**：[V11 设计稿 §11.1](../superpowers/specs/2026-12-06-harness-native-v11-design.md)
+
+本节只回答**路线级**问题：总纲列的五个缺口现在各自什么状态。
+批次表说「V11 的哪几批落了」，本节说「五个缺口闭合到哪一步」——两者分开，避免重复建设。
+
+### 现状校准（2026-12-07 源码核对）
+
+| 总纲缺口 | 状态 | 证据 |
+|---|---|---|
+| 1. `AgentPlugin.Invoke` 是一次同步调用，表达不了长任务生命周期 / 事件流 / 取消恢复 | 🟡 部分闭合 | **契约层已具备**：`internal/harness`（PR #154）给出 `ExecutionID`/`AttemptID`/`SessionID` 透传、事件词表 `EventStarted/Output/Tool/Finished/Failed`、取消语义、不支持续跑时显式 `ErrUnsupported`（`internal/harness/harness.go`）；**但插件接缝本身仍是同步调用**（`internal/plugin/types_agent.go`：`Invoke(ctx, task) (Result, error)`），ACPX 的 `SessionID`/`OnEvent` 透传面卡在上游 guardx（B2-b ⛔） |
+| 2. `plugin.Result` 没有显式执行状态 | ✅ 已闭合 | PR #152：`internal/plugin/execution.go` 的 `ExecutionStatus` 七值（`completed`/`partial`/`failed`/`timeout`/`cancelled`/`unsupported`/`uncertain`）+ `Coverage`/`ExecutionError`；四适配器显式落状态 |
+| 3. 没有 ReviewBot 实体 | ✅ 已闭合 | PR #161（V12a）：`internal/bot` 注册面 + `biz/handler/argus/review_bot_service.go`（创建/更新/绑定/advisory/试跑）+ e2e `test/e2e/reviewbot_http_test.go` |
+| 4. 没有 Runner / 分布式执行平面 | ⛔ 未闭合 | 仓内**无** lease / fencing / 分布式执行面实现（`internal/` 全量检索无命中）；`internal/runner` 是**审查任务**执行体（取消 / 预算），不是 V14 的分布式执行平面 ⇒ 属 V14 范围，不在 V11–V12 |
+| 5. best-of-N 把「复现」翻译成升严重度 | ✅ 已闭合 | PR #153：best-of-N 改为聚合执行状态（`internal/dispatch/bestofn.go` 的 `aggregateSampleStatus`），不再 `BumpSeverity` |
+
+### 本路线当前未闭合项
+
+| 项 | 归属 | 状态 |
+|---|---|---|
+| B2-b：ACPX `SessionID`/`OnEvent` 能力映射 | 上游 guardx 扩展（或改走非 Provider 路径） | ⛔ 阻塞，需上游先动 |
+| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 需二进制与凭证 | ⛔ 未做（本地跑不了） |
+| V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 | 🟡 进行中（V12a 注册面已落地） |
+| V13 Review Workflow / V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（路线级后续阶段） |
+
 ## 0. 结论先行
 
 Argus 下一阶段的主线不是继续横向增加功能，而是让现有能力在**多副本、并发修改、失败重试、权限受限**的环境下仍然表现正确。

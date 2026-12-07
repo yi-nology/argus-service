@@ -491,5 +491,7 @@ prepareContext（PR/diff/工作副本不变）
 | B3-b | ✅ | PR #156：`RunDelegated` + envelope 接线 + ACPX envelope 解析 + usage 记账 |
 | 报告标签 | ✅ | PR #158：执行引擎：`name`（delegated） |
 | delegated e2e | ✅ | PR #158：`TestScenarioDelegatedReview`（仓级旋钮→RunDelegated→R5→报告标签；单 Harness，无 R1/R2/R3） |
+| V12a Bot Studio 后端 | ✅ | PR #161（`feat/reviewbot-registry-v12a`）：`internal/bot` 注册面 + `biz/handler/argus/review_bot_service.go`（创建/更新/绑定/advisory/试跑）+ e2e `test/e2e/reviewbot_http_test.go` |
+| 质量治理（证据等级） | ✅ | 提交 `30693d4`：证据等级 E0–E3 在报告 / API / 指标贯通 |
 
-遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证）、B2-b 上游依赖、V12 Bot Studio（§3 非目标，另行立项）。
+遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证）、B2-b 上游依赖、V12 Bot Studio 余下部分（§3 非目标，另行立项）、V13–V15（路线级，见总纲 #148 与 `docs/design/roadmap.md` 的 Harness-native 路线节）。
