@@ -151,3 +151,50 @@ func TestMarkPrintsStale_ZeroFindings(t *testing.T) {
 		t.Fatalf("零意见轮后: staleness=%s anchor=%s，期望 stale/h1", st, an)
 	}
 }
+
+// TestMarkPrintsStale_ReproductionClearsAutoAddressed 复现=「已修复」归因被推翻：
+// resolution=addressed 的行在下一轮复现时必须清掉归因（决策依据不能继续显示
+// 「已修复」而意见实际又出现了）；人工 ignored 保守保留。
+func TestMarkPrintsStale_ReproductionClearsAutoAddressed(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	f := domain.Finding{File: "a.go", Line: 1, Severity: "high", Comment: "空指针", By: "correctness"}
+	fp := stFp(f)
+	if _, err := s.UpsertPrint(ctx, "github", "acme", "app", "9", fp, f, "t1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// 人工处置两条：一条 ignored、一条 addressed（人工 addressed 同样会被复现推翻——
+	// 复现证明「已修复」不成立，无论归因是自动还是人工）。
+	if _, err := s.MarkPrintIgnored(ctx, "github", "acme", "app", "9", fp[:8]); err != nil {
+		t.Fatal(err)
+	}
+	f2 := domain.Finding{File: "b.go", Line: 2, Severity: "high", Comment: "越界", By: "correctness"}
+	fp2 := stFp(f2)
+	if _, err := s.UpsertPrint(ctx, "github", "acme", "app", "9", fp2, f2, "t1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkPrintAddressedManual(ctx, "github", "acme", "app", "9", fp2[:8]); err != nil {
+		t.Fatal(err)
+	}
+
+	// 两条都复现（seen）——addressed 应被清空，ignored 保留。
+	if err := s.MarkPrintsStale(ctx, "github", "acme", "app", "9", "head-2", []string{fp, fp2}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.ListFindingPrints(ctx, "github", "acme", "app", "9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		switch r.Print {
+		case fp:
+			if r.Resolution != "ignored" {
+				t.Fatalf("人工 ignored 应保守保留: resolution=%q", r.Resolution)
+			}
+		case fp2:
+			if r.Resolution != "" {
+				t.Fatalf("复现应推翻 addressed 归因: resolution=%q", r.Resolution)
+			}
+		}
+	}
+}

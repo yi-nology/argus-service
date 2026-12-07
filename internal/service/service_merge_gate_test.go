@@ -11,7 +11,8 @@ func TestRequiredScopeMergesAdmin(t *testing.T) {
 	cases := []struct {
 		method, path, want string
 	}{
-		{"GET", "/merges/eligibility", "admin"},
+		{"GET", "/merges/eligibility", "read"},
+		{"GET", "/merges/decision-basis", "read"},
 		{"POST", "/merges/preview", "admin"},
 		{"POST", "/merges/confirm", "admin"},
 		{"GET", "/merges/m-1", "admin"},

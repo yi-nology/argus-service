@@ -180,3 +180,31 @@ func TestSubViewNeverLeaksSecret(t *testing.T) {
 		t.Fatalf("投影不得含 Secret：%s", b)
 	}
 }
+
+// TestRoutesAnonymousProbe 出站订阅面匿名 401（与 service.HandRouteList 对应的
+// 探针另一半——这 7 条由 webhookout.RegisterRoutes 挂载，service 包内探不到）。
+func TestRoutesAnonymousProbe(t *testing.T) {
+	store := openBusStore(t)
+	svc := &service.Service{
+		Cfg:   &config.Config{APIToken: "test-admin-token"},
+		Log:   testBusLogger(),
+		Store: store,
+	}
+	h := server.New(server.WithHostPorts("127.0.0.1:0"))
+	RegisterRoutes(h, svc)
+	for _, key := range []string{
+		"GET /controlplane/webhook/subscriptions",
+		"POST /controlplane/webhook/subscriptions",
+		"DELETE /controlplane/webhook/subscriptions/1",
+		"POST /controlplane/webhook/subscriptions/1/enable",
+		"POST /controlplane/webhook/subscriptions/1/disable",
+		"GET /controlplane/webhook/deliveries",
+		"POST /controlplane/webhook/deliveries/1/replay",
+	} {
+		method, path, _ := strings.Cut(key, " ")
+		r := ut.PerformRequest(h.Engine, method, path, nil)
+		if r.Code != http.StatusUnauthorized {
+			t.Errorf("🔒 出站管理面匿名可访问: %s → %d（期望 401）", key, r.Code)
+		}
+	}
+}

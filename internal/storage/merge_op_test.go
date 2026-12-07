@@ -124,6 +124,55 @@ func TestCountBlockingFindingsScopedByTask(t *testing.T) {
 	}
 }
 
+func TestCountBlockingFindingsExcludesHumanDisposed(t *testing.T) {
+	st := openMergeStore(t)
+	ctx := context.Background()
+	// ignored/addressed 人工处置过的高危不再阻断（与 basisAdvice「明确忽略可解锁」同源）
+	for _, row := range []FindingPrint{
+		{Platform: "gitea", Owner: "o", Repo: "r", Number: "11", Print: "fpignored1", Severity: "critical", Status: PrintOpen, Resolution: "ignored", LastTaskID: "t-1"},
+		{Platform: "gitea", Owner: "o", Repo: "r", Number: "11", Print: "fpaddress1", Severity: "high", Status: PrintOpen, Resolution: "addressed", LastTaskID: "t-1"},
+		{Platform: "gitea", Owner: "o", Repo: "r", Number: "11", Print: "fpblocking1", Severity: "high", Status: PrintOpen, Resolution: "", LastTaskID: "t-1"},
+	} {
+		if err := st.db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := st.CountBlockingFindings(ctx, "gitea", "o", "r", "11", []string{"t-1"})
+	if err != nil || n != 1 {
+		t.Fatalf("human-disposed 应不阻断：n=%d err=%v", n, err)
+	}
+}
+
+func TestDoneReviewVerdictsForHeadAllTasks(t *testing.T) {
+	st := openMergeStore(t)
+	ctx := context.Background()
+	// 同 head 多审查任务：较早 request_changes 不得被较晚 approve 遮蔽
+	for _, row := range []Task{
+		{ID: "t-old-rc", Platform: "gitea", Owner: "o", Repo: "r", Number: "12", Kind: "code_review", Status: StatusDone, Verdict: "request_changes", HeadSHA: "h1"},
+		{ID: "t-new-ap", Platform: "gitea", Owner: "o", Repo: "r", Number: "12", Kind: "requirement_compliance", Status: StatusDone, Verdict: "approve", HeadSHA: "h1"},
+	} {
+		if err := st.db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	verdicts, err := st.DoneReviewVerdictsForHead(ctx, "gitea", "o", "r", "12", "h1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(verdicts) != 2 {
+		t.Fatalf("应取全部已完成审查 verdict，got %v", verdicts)
+	}
+	foundRC := false
+	for _, v := range verdicts {
+		if v == "request_changes" {
+			foundRC = true
+		}
+	}
+	if !foundRC {
+		t.Fatalf("request_changes 被遮蔽：%v", verdicts)
+	}
+}
+
 func TestLatestReviewTaskForHead(t *testing.T) {
 	st := openMergeStore(t)
 	ctx := context.Background()

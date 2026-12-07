@@ -62,3 +62,22 @@ func TestParseAPITokens_Tenant(t *testing.T) {
 		t.Errorf("无 ! 段 Tenant 应空: %+v", plain)
 	}
 }
+
+// TestNormalizeCompletenessPolicyDefaultDemote v6.3.0 契约：缺省与未知值
+// 一律 demote（合并门禁 fail-closed）；显式 annotate 才回退旧行为。
+// 回归锚：缺省翻转当时只改了 normalize，envStr 默认值漏改过一次。
+func TestNormalizeCompletenessPolicyDefaultDemote(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"", "demote"},
+		{"demote", "demote"},
+		{"annotate", "annotate"},
+		{"DEMOTE", "demote"},
+		{" annotate ", "annotate"},
+		{"garbage", "demote"},
+	}
+	for _, tc := range cases {
+		if got := normalizeCompletenessPolicy(tc.in); got != tc.want {
+			t.Errorf("normalizeCompletenessPolicy(%q)=%q want %q", tc.in, got, tc.want)
+		}
+	}
+}
