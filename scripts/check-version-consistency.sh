@@ -36,6 +36,14 @@ if [ -n "${GITHUB_REF:-}" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; 
   [ "${GITHUB_REF#refs/tags/}" = "$app" ] || bad "git tag" "${GITHUB_REF#refs/tags/}" "$app"
 fi
 
+# k8s20 清单内部一致性：迁移 Job 与主负载同 tag；前端 tag 与 README 关键口径一致
+k8s_tag=$(grep -m1 -oE 'image: *argus:v[0-9]+\.[0-9]+\.[0-9]+' deploy/k8s20/30-deployment.yaml | grep -oE 'v[0-9.]+')
+job_tag=$(grep -m1 -oE 'image: *argus:v[0-9]+\.[0-9]+\.[0-9]+' deploy/k8s20/50-migration-job.yaml | grep -oE 'v[0-9.]+')
+fe_tag=$(grep -m1 -oE 'image: *argus-frontend:v[0-9]+\.[0-9]+\.[0-9]+' deploy/k8s20/40-frontend.yaml | grep -oE 'v[0-9.]+')
+readme_fe=$(grep -m1 -oE 'argus-frontend:v[0-9]+\.[0-9]+\.[0-9]+' deploy/k8s20/README.md | grep -oE 'v[0-9.]+')
+[ "$k8s_tag" = "$job_tag" ] || bad "k8s20 迁移 Job 镜像 tag" "$job_tag" "$k8s_tag"
+[ "$fe_tag" = "$readme_fe" ] || bad "k8s20 前端 tag（清单 vs README）" "$readme_fe" "$fe_tag"
+
 # 迁移 Job/主负载镜像 tag 同源纪律：模板里不得出现硬编码版本 tag
 if grep -rnE 'tag: *"?v[0-9]+\.[0-9]+' deploy/helm/argus/templates/ >/dev/null 2>&1; then
   note "✗ Helm 模板存在硬编码镜像 tag（必须走 .Chart.AppVersion 同源）"

@@ -1,6 +1,7 @@
 # 平台账户实例化 + 租户平台准入 设计稿
 
-> 状态：已实现（v9.7.0 / argus-frontend v9.7.0）
+> 状态：已实现（落地版本 v9.7.0 / argus-frontend v9.7.0；**适用于 v9.7.0+**，
+> 当前主干 v10.0.1 已含后续审计与合并门修复——本文版本号是落地点标记，非现状声明）
 > 日期：2026-12-02
 > 背景：`/settings/platforms` 页面与运行时存在多套平台配置（env 装配 / DB
 > `platform_accounts` / `ARGUS_TENANT_PROFILES`），且 DB 表按 `tenant_id`

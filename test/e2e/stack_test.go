@@ -41,6 +41,7 @@ import (
 	"github.com/yi-nology/argus/internal/runner"
 	"github.com/yi-nology/argus/internal/service"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/webhookout"
 
 	"github.com/cloudwego/hertz/pkg/app"
 
@@ -776,6 +777,19 @@ func newStack(t TestingT, opt stackOpts) *stack {
 	hostPort := freeTCPPort()
 	h := server.New(server.WithHostPorts("127.0.0.1:" + hostPort))
 	routerapi.Register(h)
+	// 手挂面与 main.go registerCustom 同源挂载——authz 探针此前只罩 IDL 路由，
+	// Register*Routes 手挂面是盲区（audit 发现）。此处补齐使探针/矩阵全量可及。
+	service.RegisterLearningsRoutes(h, svc)
+	service.RegisterWebhookInboundRoutes(h, svc)
+	service.RegisterFindingsAttributionRoutes(h, svc)
+	service.RegisterTelemetryRoutes(h, svc)
+	service.RegisterPlatformsRoutes(h, svc)
+	service.RegisterAuthManageRoutes(h, svc)
+	service.RegisterAuditRoutes(h, svc)
+	service.RegisterSSORoutes(h, svc)
+	service.RegisterConsoleScaleRoutes(h, svc)
+	service.RegisterSystemRoutes(h, svc)
+	webhookout.RegisterRoutes(h, svc)
 	// MCP Server 挂载（与 main 一致：Bearer 鉴权 + streamable http 桥接）
 	mcpBridge := mcpserver.HertzBridge(mcpserver.New(svc, "v3.0.1-e2e"))
 	auth := svc.BearerMiddleware()

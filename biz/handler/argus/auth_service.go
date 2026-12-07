@@ -11,7 +11,6 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
-	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/service"
@@ -51,7 +50,9 @@ func AuthLogout(ctx context.Context, c *app.RequestContext) {
 	raw := strings.TrimPrefix(auth, "Bearer ")
 	ctx = service.ContextWithTokenRaw(ctx, raw)
 	var req argus.AuthLogoutRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	if !bind(ctx, c, &req) {
+		return
+	}
 	resp, status := Svc.AuthLogout(ctx)
 	reply(c, status, resp, "登出失败")
 }

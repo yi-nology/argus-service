@@ -179,14 +179,18 @@ func TestAuthzMatrixCoversIDL(t *testing.T) {
 	if len(missing) > 0 {
 		t.Fatalf("IDL 路由缺授权门矩阵行（读面漏接仓库约束的形态）: %v", missing)
 	}
-	// 矩阵行不得为死行（IDL 删路由忘删矩阵行同样漂移）
+	// 矩阵行不得为死行（IDL 删路由忘删矩阵行同样漂移）。
+	// 手挂面（Register*Routes）也是活路由——授权门网必须罩住 IDL ∪ HandRouteList。
 	idlIdx := map[string]bool{}
 	for _, r := range routes {
 		idlIdx[r.method+" "+r.path] = true
 	}
+	for _, r := range service.HandRouteList() {
+		idlIdx[r.Method+" "+r.Path] = true
+	}
 	for k, gate := range idx {
 		if gate != service.AuthzGateExempt && !idlIdx[k] {
-			t.Fatalf("矩阵行 %s（gate=%s）不在 IDL 路由清单中（死行）", k, gate)
+			t.Fatalf("矩阵行 %s（gate=%s）不在 IDL∪手挂 路由清单中（死行）", k, gate)
 		}
 	}
 }

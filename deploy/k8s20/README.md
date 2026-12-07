@@ -16,11 +16,11 @@
 2. `kubectl apply -f 10-pvc.yaml 20-pg.yaml`
 3. PG ready 后 `kubectl apply -f 50-migration-job.yaml` → wait complete
 4. `kubectl apply -f 30-deployment.yaml 60-service.yaml`
-5. `kubectl apply -f 40-README-frontend.yaml 40-frontend.yaml`
+5. `kubectl apply -f 40-frontend.yaml`
 
 ## 关键口径
 
-- **镜像**：ghcr.io/yi-nology/argus:v10.0.0 / argus-frontend:v10.0.0（公开仓脱敏镜像，节点可直拉；argus-service 仓 sha tag 为私有包 403）
+- **镜像**：argus:v10.0.0 / argus-frontend:v10.0.3（公开仓脱敏镜像，节点可直拉；argus-service 仓 sha tag 为私有包 403；本地换芯经 imgloader 导入）
 - **LLM**：OPENAI_BASE_URL=https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1（sk-sp- 前缀套餐密钥须配套 Token Plan 专属 Base URL，通用 dashscope 域名会 401）
 - **模型**：kimi-k2.7-code（团队版多模型池，实测可用；ARGUS_MODEL_CONTEXT_TOKENS=262144）
 - **NodePort 30897** 避让 30898（fuxi DNAT 占用）/30899（43 后端）

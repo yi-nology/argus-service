@@ -285,11 +285,18 @@ func markPrintsStale(s *Store, ctx context.Context, platform, owner, repo, numbe
 						platform, owner, repo, number, "open")
 			}
 			if len(resolved) > 0 {
+				// 复现 = 「已修复」归因被推翻：清掉自动归因的 resolution=addressed，
+				// 否则决策依据仍显示「已修复」而意见实际又出现了。人工 ignored 保守
+				// 保留（人工结论优先于复现推断）。
 				if err := openRows().Where("print IN ?", resolved).
 					Updates(map[string]any{
 						"staleness":  domain.PrintStaleOpen,
 						"anchor_sha": headSHA,
 					}).Error; err != nil {
+					return err
+				}
+				if err := openRows().Where("print IN ? AND resolution = ?", resolved, "addressed").
+					Update("resolution", "").Error; err != nil {
 					return err
 				}
 				return openRows().Where("print NOT IN ?", resolved).

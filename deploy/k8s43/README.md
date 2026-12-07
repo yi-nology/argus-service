@@ -1,11 +1,16 @@
 # argus @ k3s43（10.0.0.43 三节点 ARM64 集群）
 
+> **当前镜像 tag 口径（2026-12-06 归一）**：清单内 `argus:v10.0.0` 是「最近一次
+> 部署痕迹」——真正驱动版本的是 `deploy-v810.sh` 的 `VERSION=`（脚本会 sed 对齐
+> 50-deployment / 90-migration-job 两处）。历史 tag（v5.4.x / sha-*）见下文沿革，
+> 勿按历史 tag 回滚（回滚锚是 PVC 里的旧 sqlite + 旧镜像 digest，见「回滚」节）。
+
 v5.4.6 自 215（x86_64 docker）迁移至此的 k8s 部署（2026-11-05 切换，停机 ~10 分钟）。
 
 ## 形态
 - 单副本 + **PostgreSQL**（v5.4.8=cdb28cf 起，ARGUS_DB_DSN=postgres://argus:<pw>@argus-pg:5432/argus，pg=argus-pg Deployment+PVC 5Gi+Secret argus-pg+ClusterIP，镜像 postgres:16-alpine 节点已有；SQLite→pg 迁移用 `argus dbcopy` 一次性工具（镜像内直接子命令，stage pod 跑）3216 行全拷；**旧 sqlite /data/argus.db 留 PVC 作回滚锚**——env 换回文件 DSN+image 换回 v5.4.7 即回滚（pg 期间新增任务不回流，有损））+ PVC（local-path 20Gi，work/memory/knowledge/ocr-home 仍在此；仅 db 挪走）+ Recreate 策略 —— 多副本须先切 MySQL（见 deploy/README-scaling）
 - 节点 pin：master01（镜像与 PV 均在 master01 本地）
-- 镜像：argus:v5.4.9-arm64-ocr（v5.4.9=ab8758e+d9e0ef0：多副本加固——迁移哨兵租约单飞 + webhook ensure 租约门控 + TryAcquire INSERT 冲突降噪）（v5.4.7=d0db25c：funcdiff 浅克隆 deepen 补全 + 总结评论 head 轮换浮顶；换芯层叠法：本地交叉编译 arm64 → FROM 旧镜像 COPY /app/argus）（=v5.4.6-arm64 + OCR v1.13.6 层；底座 Mac 原生 arm64 构建；集群无公网，`docker save --platform linux/arm64` → 43 `k3s ctr -n k8s.io images import`）
+- 镜像沿革（历史 tag 仅作考古）：argus:v5.4.9-arm64-ocr（v5.4.9=ab8758e+d9e0ef0：多副本加固——迁移哨兵租约单飞 + webhook ensure 租约门控 + TryAcquire INSERT 冲突降噪）（v5.4.7=d0db25c：funcdiff 浅克隆 deepen 补全 + 总结评论 head 轮换浮顶；换芯层叠法：本地交叉编译 arm64 → FROM 旧镜像 COPY /app/argus）（=v5.4.6-arm64 + OCR v1.13.6 层；底座 Mac 原生 arm64 构建；集群无公网，`docker save --platform linux/arm64` → 43 `k3s ctr -n k8s.io images import`）
 - 入站链路：om-gitlab → **215 前门**（systemd `argus-frontdoor`，python3 L4 转发 215:8899 → 43:30899）→ NodePort → pod:8899
   - 依据：om-gitlab → 10.60 网段全端口被封（实测 80/443/8080/30899 均 Failed to open TCP connection）
   - 回滚：`systemctl disable --now argus-frontdoor`（215）→ `docker start argus`（215 原容器 restart=no 保留）

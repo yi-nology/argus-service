@@ -102,7 +102,10 @@ func applyModelOpsConfig(cfg *Config) {
 	// fail-closed——未知值回落 admin）。
 	cfg.DeltaFanout = envBool("ARGUS_DELTA_FANOUT", true)
 	cfg.DeltaReasoning = normalizeDeltaReasoning(envStr("ARGUS_DELTA_REASONING", "admin"))
-	cfg.CompletenessPolicy = normalizeCompletenessPolicy(envStr("ARGUS_COMPLETENESS_POLICY", "annotate"))
+	// 缺省 demote（v6.3.0 契约：合并门禁 fail-closed——缺省翻转 annotate→demote 当时
+	// 只改了 normalize 未知值回退与注释，envStr 默认值漏改，unset 实际仍是 annotate
+	// （注释/commit 都说「缺省 demote」，代码走样）。显式 annotate 可回退旧行为。
+	cfg.CompletenessPolicy = normalizeCompletenessPolicy(envStr("ARGUS_COMPLETENESS_POLICY", "demote"))
 	cfg.CompletenessRetry = envBool("ARGUS_COMPLETENESS_RETRY", false)
 	cfg.ReflectEvidence = normalizeEvidenceMode(envStr("ARGUS_REFLECTION_EVIDENCE", "off"))
 	cfg.RegretLearning = envBool("ARGUS_REGRET_LEARNING", false)

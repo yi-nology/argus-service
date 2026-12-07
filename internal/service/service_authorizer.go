@@ -156,4 +156,11 @@ var routeAuthzMatrix = []RouteAuthzRow{
 }
 
 // AuthzMatrix 路由授权矩阵（只读导出：e2e 门禁测试与 IDL 路由清单对账用）。
-func AuthzMatrix() []RouteAuthzRow { return routeAuthzMatrix }
+// 合并 IDL 生成路由（routeAuthzMatrix）与 Register*Routes 手挂面（HandRouteList）
+// ——授权门防漂移网必须罩住全部对外路由，手挂面此前是盲区。
+func AuthzMatrix() []RouteAuthzRow {
+	out := make([]RouteAuthzRow, 0, len(routeAuthzMatrix)+len(HandRouteList()))
+	out = append(out, routeAuthzMatrix...)
+	out = append(out, HandRouteList()...)
+	return out
+}

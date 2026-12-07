@@ -25,7 +25,11 @@ spec:
           effect: NoExecute
       containers:
         - name: frontend
-          image: argus-frontend:v10.0.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          image: argus-frontend:v10.0.3
           imagePullPolicy: IfNotPresent
           env:
             - name: ARGUS_UPSTREAM

@@ -36,9 +36,18 @@ func dirUsage(root string) (bytes, files int64, note string) {
 	if !info.IsDir() {
 		return info.Size(), 1, ""
 	}
+	// 条目上限：read 档可反复打本读面，无界 WalkDir 是 CPU/IO DoS 面
+	//（workRoot=/data/work 时父目录是整个 /data PVC）。
+	const maxEntries = 50_000
+	deadline := time.Now().Add(2 * time.Second)
+	truncated := false
 	walkErr := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
+		}
+		if files >= maxEntries || time.Now().After(deadline) {
+			truncated = true
+			return fs.SkipAll
 		}
 		if fi, ierr := d.Info(); ierr == nil {
 			bytes += fi.Size()
@@ -48,6 +57,8 @@ func dirUsage(root string) (bytes, files int64, note string) {
 	})
 	if walkErr != nil {
 		note = walkErr.Error()
+	} else if truncated {
+		note = "truncated"
 	}
 	return bytes, files, note
 }

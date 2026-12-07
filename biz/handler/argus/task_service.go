@@ -9,7 +9,6 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
-	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/errcode"
@@ -88,7 +87,9 @@ func ListTasks(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.ListTasksRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	if !bind(ctx, c, &req) {
+		return
+	}
 	deref := func(v *string) string {
 		if v == nil {
 			return ""

@@ -238,7 +238,9 @@ func tallyFinding(c *mergeBasisCounts, signals *[]humanSignal, p storage.Finding
 		})
 	case storage.PrintOpen:
 		c.Open++
-		if severityRank(p.Severity) <= 1 { // critical | high
+		// 人工处置（ignored/addressed）不计 blocking：与 CountBlockingFindings
+		// 同口径，否则同一响应里 disposition=已处置、advice 却喊「先处置再合并」。
+		if severityRank(p.Severity) <= 1 && p.Resolution != "ignored" && p.Resolution != "addressed" {
 			c.BlockingOpen++
 		} else {
 			c.NonBlockingOpen++

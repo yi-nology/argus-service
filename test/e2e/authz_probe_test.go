@@ -15,6 +15,8 @@ package e2e
 
 import (
 	"net/http"
+
+	"github.com/yi-nology/argus/internal/service"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -98,4 +100,37 @@ func TestAuthzProbe(t *testing.T) {
 		}
 	}
 	t.Logf("auth 探针覆盖 %d 条 IDL 路由，全部 401", len(routes))
+}
+
+// TestAuthzProbeHandRoutes 无 token 打全部受保护手挂路由，断言 401。
+// 探针此前只解析 IDL 注解——Register*Routes 手挂面（system/learnings/findings
+// 归因/platforms/审计/账号生命周期/webhook 读侧）是鉴权盲区。
+func TestAuthzProbeHandRoutes(t *testing.T) {
+	s := newStack(t, stackOpts{})
+	public := service.HandPublicPaths()
+	for _, key := range service.HandProtectedPaths() {
+		if public[key] {
+			continue
+		}
+		method, path, _ := strings.Cut(key, " ")
+		path = strings.ReplaceAll(path, ":fp", "abcdef0123456789")
+		path = strings.ReplaceAll(path, ":key", "k1")
+		path = strings.ReplaceAll(path, ":id", "1")
+		path = strings.ReplaceAll(path, ":tenant", "default")
+		path = strings.ReplaceAll(path, ":platform", "gitea")
+		path = strings.ReplaceAll(path, ":username", "alice")
+		req, err := http.NewRequest(method, s.baseURL+path, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatalf("构造请求 %s: %v", key, err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("打 %s: %v", key, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("🔒 手挂路由匿名可访问: %s → %d（期望 401，鉴权中间件疑似漏挂）", key, resp.StatusCode)
+		}
+	}
+	t.Logf("auth 探针覆盖 %d 条手挂路由，全部 401", len(service.HandProtectedPaths()))
 }
