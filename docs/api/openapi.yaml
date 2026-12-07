@@ -1508,6 +1508,515 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /bots:
+    post:
+      summary: "ReviewBotService.CreateReviewBot"
+      operationId: "ReviewBotService_CreateReviewBot"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CreateReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "ReviewBotService.ListReviewBots"
+      operationId: "ReviewBotService_ListReviewBots"
+      parameters:
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewBotsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}:
+    put:
+      summary: "ReviewBotService.UpdateReviewBot"
+      operationId: "ReviewBotService_UpdateReviewBot"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UpdateReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "ReviewBotService.GetReviewBot"
+      operationId: "ReviewBotService_GetReviewBot"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GetReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "ReviewBotService.DeleteReviewBot"
+      operationId: "ReviewBotService_DeleteReviewBot"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/publish:
+    post:
+      summary: "ReviewBotService.PublishReviewBot"
+      operationId: "ReviewBotService_PublishReviewBot"
+      parameters:
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PublishReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/rollback:
+    post:
+      summary: "ReviewBotService.RollbackReviewBot"
+      operationId: "ReviewBotService_RollbackReviewBot"
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/RollbackReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/clone:
+    post:
+      summary: "ReviewBotService.CloneReviewBot"
+      operationId: "ReviewBotService_CloneReviewBot"
+      parameters:
+        - name: slug
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CloneReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/export:
+    get:
+      summary: "ReviewBotService.ExportReviewBot"
+      operationId: "ReviewBotService_ExportReviewBot"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ExportReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/import:
+    post:
+      summary: "ReviewBotService.ImportReviewBot"
+      operationId: "ReviewBotService_ImportReviewBot"
+      parameters:
+        - name: slug
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ImportReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bot-templates:
+    get:
+      summary: "ReviewBotService.ListBotTemplates"
+      operationId: "ReviewBotService_ListBotTemplates"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListBotTemplatesResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/versions:
+    get:
+      summary: "ReviewBotService.ListReviewBotVersions"
+      operationId: "ReviewBotService_ListReviewBotVersions"
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewBotVersionsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/bind:
+    post:
+      summary: "ReviewBotService.BindReviewBot"
+      operationId: "ReviewBotService_BindReviewBot"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: priority
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BindReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "ReviewBotService.UnbindReviewBot"
+      operationId: "ReviewBotService_UnbindReviewBot"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteReviewBotBindingResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/bindings:
+    get:
+      summary: "ReviewBotService.ListReviewBotBindings"
+      operationId: "ReviewBotService_ListReviewBotBindings"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewBotBindingsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /bots/{botId}/dry-run:
+    post:
+      summary: "ReviewBotService.DryRunReviewBot"
+      operationId: "ReviewBotService_DryRunReviewBot"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: number
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DryRunReviewBotResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -2631,6 +3140,92 @@ components:
           items:
             $ref: "#/components/schemas/RepoCR"
     RepoSettingsResponse:
+      type: object
+    BotTriggers:
+      type: object
+    BotExecution:
+      type: object
+    ReviewBot:
+      type: object
+    ReviewBotVersion:
+      type: object
+    BotTemplate:
+      type: object
+    CreateReviewBotResponse:
+      type: object
+      required: [bot]
+      properties:
+        bot:
+          $ref: "#/components/schemas/ReviewBot"
+    UpdateReviewBotResponse:
+      type: object
+      required: [bot]
+      properties:
+        bot:
+          $ref: "#/components/schemas/ReviewBot"
+    GetReviewBotResponse:
+      type: object
+      required: [bot]
+      properties:
+        bot:
+          $ref: "#/components/schemas/ReviewBot"
+    ListReviewBotsRequest:
+      type: object
+    ListReviewBotsResponse:
+      type: object
+    DeleteReviewBotResponse:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+    PublishReviewBotResponse:
+      type: object
+    RollbackReviewBotResponse:
+      type: object
+    ListReviewBotVersionsResponse:
+      type: object
+    CloneReviewBotResponse:
+      type: object
+      required: [bot]
+      properties:
+        bot:
+          $ref: "#/components/schemas/ReviewBot"
+    ExportReviewBotResponse:
+      type: object
+    ImportReviewBotResponse:
+      type: object
+      required: [bot]
+      properties:
+        bot:
+          $ref: "#/components/schemas/ReviewBot"
+    ListBotTemplatesResponse:
+      type: object
+      properties:
+        templates:
+          type: array
+          items:
+            $ref: "#/components/schemas/BotTemplate"
+    ReviewBotBinding:
+      type: object
+    BindReviewBotResponse:
+      type: object
+      required: [binding]
+      properties:
+        binding:
+          $ref: "#/components/schemas/ReviewBotBinding"
+    DeleteReviewBotBindingResponse:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+    ListReviewBotBindingsResponse:
+      type: object
+      properties:
+        bindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewBotBinding"
+    DryRunReviewBotResponse:
       type: object
     CreateTaskRequest:
       type: object

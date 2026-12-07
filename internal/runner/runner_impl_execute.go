@@ -173,38 +173,6 @@ func runPrepare(r *Runner, ctx context.Context, task *storage.Task, knobs taskKn
 	return r.prepareContext(ctx, task, knobs)
 }
 
-// runWorkflow 阶段③：插件任务装配 + 证据核验读取面注入 + 检查点③（进入
-// LLM 工作流之前——R 系列是耗时最长、token 消耗最大的段）+ 工作流执行 +
-// regret 记录 + 检查点④（修复验证环/回帖之前——两者都会产生平台写）。
-func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Workflow,
-	pr *plugin.PRContext, rc *plugin.RepoConfig, diff *plugin.DiffContext,
-	budget *llm.Budget, knobs taskKnobs) (*plugin.Task, *plugin.WorkflowOutput, error) {
-	ptask := r.buildPluginTask(ctx, task, pr, rc, diff, wf, knobs)
-	r.applyTaskReportTemplate(&ptask, task, rc, knobs)
-
-	// Phase 2 Evidence v2：证据核验读取面注入（任务期②字段；wf 跨任务复用，
-	// Run 返回必清防 stale 泄漏）。pr 非 nil（CI/diff 分支已早退）且有池才注入；
-	// 构造失败（无凭证等）保持 nil=集合级降级，不阻断审查。
-	if pr != nil && r.WC != nil {
-		wf.SourceReader = newWorkcopySourceReader(ctx, r.wcFor(ctx), worktreeKey(pr))
-		defer func() { wf.SourceReader = nil }()
-	}
-
-	if err := r.checkCancelled(ctx, task); err != nil {
-		return nil, nil, err
-	}
-	out, err := runWorkflowByMode(ctx, task, wf, &ptask, budget, knobs)
-	if err != nil {
-		return nil, nil, err
-	}
-	r.recordRegret(ctx, out, pr)
-
-	if err := r.checkCancelled(ctx, task); err != nil {
-		return nil, nil, err
-	}
-	return &ptask, out, nil
-}
-
 // runReportAndVerify 阶段④：组装报告（规模统计/CI 状态/影响面段/行内上限）
 // + 仓级回复过滤（级别地板+数量上限只作用渲染/行内出口，静默必须有可见计数）
 // + 修复验证环（沙箱应用+编译验证，失败静默降级不阻断主链路）+ 检查点⑤

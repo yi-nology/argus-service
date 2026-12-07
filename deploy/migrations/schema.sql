@@ -607,3 +607,72 @@ CREATE TABLE IF NOT EXISTS `login_guards` (
     `updated_at`   DATETIME     DEFAULT NULL,
     PRIMARY KEY (`key`)
 );
+
+-- ============================================================
+-- review_bots —— ReviewBot 工作副本（V12-a；可编辑，发布时快照）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `review_bots` (
+    `tenant_id`       VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`              VARCHAR(40)  NOT NULL,
+    `slug`            VARCHAR(64)  NOT NULL,
+    `name`            VARCHAR(128) NOT NULL,
+    `description`     VARCHAR(512) DEFAULT NULL,
+    `status`          VARCHAR(16)  NOT NULL DEFAULT 'draft',
+    `role`            VARCHAR(32)  NOT NULL,
+    `harness`         VARCHAR(128) NOT NULL,
+    `execution_mode`  VARCHAR(16)  NOT NULL DEFAULT 'native',
+    `gate_mode`       VARCHAR(16)  NOT NULL DEFAULT 'advisory',
+    `instructions`    TEXT,
+    `skill_refs_json` TEXT,
+    `triggers_json`   TEXT,
+    `execution_json`  TEXT,
+    `model`           VARCHAR(128) DEFAULT NULL,
+    `schema_version`  VARCHAR(32)  NOT NULL,
+    `current_version` INT          NOT NULL DEFAULT 0,
+    `dirty`           TINYINT(1)   NOT NULL DEFAULT 0,
+    `created_by`      VARCHAR(128) DEFAULT NULL,
+    `updated_by`      VARCHAR(128) DEFAULT NULL,
+    `created_at`      DATETIME     DEFAULT NULL,
+    `updated_at`      DATETIME     DEFAULT NULL,
+    `deleted_at`      DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_reviewbot_slug` (`tenant_id`, `slug`),
+    KEY `idx_reviewbot_status` (`tenant_id`, `status`),
+    KEY `idx_review_bots_deleted_at` (`deleted_at`)
+);
+
+-- ============================================================
+-- review_bot_versions —— 不可变发布快照（version 从 1 递增）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `review_bot_versions` (
+    `tenant_id`   VARCHAR(64) NOT NULL DEFAULT 'default',
+    `id`          VARCHAR(40) NOT NULL,
+    `bot_id`      VARCHAR(40) NOT NULL,
+    `version`     INT         NOT NULL,
+    `config_json` LONGTEXT    NOT NULL,
+    `note`        VARCHAR(255) DEFAULT NULL,
+    `created_by`  VARCHAR(128) DEFAULT NULL,
+    `created_at`  DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_reviewbot_version` (`bot_id`, `version`),
+    KEY `idx_review_bot_versions_tenant_id` (`tenant_id`)
+);
+
+-- ============================================================
+-- review_bot_bindings —— Bot 与仓库绑定（V12-b 消费；V12-a 建表）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `review_bot_bindings` (
+    `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`         VARCHAR(40)  NOT NULL,
+    `bot_id`     VARCHAR(40)  NOT NULL,
+    `platform`   VARCHAR(16)  NOT NULL,
+    `owner`      VARCHAR(128) NOT NULL,
+    `repo`       VARCHAR(128) NOT NULL,
+    `enabled`    TINYINT(1)   NOT NULL DEFAULT 1,
+    `priority`   INT          NOT NULL DEFAULT 0,
+    `created_by` VARCHAR(128) DEFAULT NULL,
+    `created_at` DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_reviewbot_binding` (`tenant_id`, `platform`, `owner`, `repo`, `bot_id`),
+    KEY `idx_reviewbot_binding_bot` (`bot_id`)
+);

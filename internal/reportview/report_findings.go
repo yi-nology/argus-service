@@ -70,6 +70,9 @@ func renderFindingItem(b *strings.Builder, r Report, f domain.Finding) {
 	if f.Verified {
 		comment += "（✅ 沙箱验证通过）"
 	}
+	if f.Advisory {
+		comment += "（建议，不阻断合入）"
+	}
 	fmt.Fprintf(b, "- `%s:%d` **[%s]** %s — by %s%s\n",
 		fence.EscapeUntrusted(f.File), f.Line, strings.ToUpper(f.Severity), comment,
 		fence.EscapeUntrusted(by), fpnote)

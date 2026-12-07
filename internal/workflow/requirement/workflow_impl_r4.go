@@ -24,10 +24,16 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 
 	// R4：确定性路由 → 技能互斥收口（#OCR 适配）→ 同任务重试回流（v3.154.0）
 	// → 预算裁剪 → fan-out
-	sel = w.Dispatcher.SelectCtx(ctx, &task.PR, changedFiles, skills, rc)
-	// 互斥先行于 checkpoint 回流：被压制插件的旧产物也不该复活（配置未变时
-	// 裁决确定性同果；配置变了以新裁决为准）。
-	sel, mutexNotes = w.Dispatcher.ApplyMutex(sel)
+	if len(w.BotSelections) > 0 {
+		// V12-b：仓库显式绑定 Bot——选择集由 runner 按 binding 解析，跳过
+		// SelectCtx 与互斥（Bot 是显式配置，不应被技能互斥静默压制）。
+		sel = append([]dispatch.Selection(nil), w.BotSelections...)
+	} else {
+		sel = w.Dispatcher.SelectCtx(ctx, &task.PR, changedFiles, skills, rc)
+		// 互斥先行于 checkpoint 回流：被压制插件的旧产物也不该复活（配置未变时
+		// 裁决确定性同果；配置变了以新裁决为准）。
+		sel, mutexNotes = w.Dispatcher.ApplyMutex(sel)
+	}
 	// 逐插件 checkpoint 回流：命中 ckpt_r4/<plugin> 的插件直接复用产物——
 	// 进程崩溃/发布打断后的同任务重试不再整批重跑（R4 是 LLM 主体成本）。
 	// 复用产物并入 outcomes（视为已执行），执行集只含未命中插件。

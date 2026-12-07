@@ -1,0 +1,97 @@
+// service_impl_reviewbot_binding.go —— Bot ↔ 仓库绑定（V12-b）。
+package service
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	argus "github.com/yi-nology/argus/biz/model/argus"
+	"github.com/yi-nology/argus/internal/bot"
+	"github.com/yi-nology/argus/internal/storage"
+)
+
+func bindReviewBot(s *Service, ctx context.Context, botID, platform, owner, repo string, priority int) (any, int) {
+	if !canManage(ctx) {
+		reviewBotAdminDeny(s, ctx, "bind", botID)
+		return apiErr("需要平台管理权（admin）"), http.StatusForbidden
+	}
+	platform, owner, repo = strings.TrimSpace(platform), strings.TrimSpace(owner), strings.TrimSpace(repo)
+	if platform == "" || owner == "" || repo == "" {
+		return apiErr("platform/owner/repo 不能为空"), http.StatusBadRequest
+	}
+	if strings.ContainsAny(platform+owner+repo, " \t\r\n") || strings.Contains(owner, "/") || strings.Contains(repo, "/") {
+		return apiErr("platform/owner/repo 含非法字符"), http.StatusBadRequest
+	}
+	rb, err := s.Store.GetReviewBot(ctx, botID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return apiErr("ReviewBot 不存在"), http.StatusNotFound
+		}
+		return apiErr("查询 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
+	}
+	if rb.Status != bot.StatusPublished || rb.CurrentVersion == 0 {
+		return apiErr("Bot 尚未发布，请先发布版本再绑定"), http.StatusConflict
+	}
+	binding := &storage.ReviewBotBinding{
+		BotID:     rb.ID,
+		Platform:  platform,
+		Owner:     owner,
+		Repo:      repo,
+		Enabled:   true,
+		Priority:  priority,
+		CreatedBy: TokenFPFromContext(ctx),
+	}
+	if err := s.Store.UpsertReviewBotBinding(ctx, binding); err != nil {
+		s.log().Error("argus.reviewbot.bind_failed", "bot_id", botID, "error", err.Error())
+		return apiErr("绑定 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
+	}
+	if s.Audit != nil {
+		s.audit(ctx, "reviewbot.bind", "bot_id", botID, "repo", platform+":"+owner+"/"+repo, "priority", priority)
+	}
+	return &argus.BindReviewBotResponse{Binding: toIDLReviewBotBinding(binding)}, http.StatusOK
+}
+
+func unbindReviewBot(s *Service, ctx context.Context, botID, platform, owner, repo string) (any, int) {
+	if !canManage(ctx) {
+		reviewBotAdminDeny(s, ctx, "unbind", botID)
+		return apiErr("需要平台管理权（admin）"), http.StatusForbidden
+	}
+	platform, owner, repo = strings.TrimSpace(platform), strings.TrimSpace(owner), strings.TrimSpace(repo)
+	if platform == "" || owner == "" || repo == "" {
+		return apiErr("platform/owner/repo 不能为空"), http.StatusBadRequest
+	}
+	if err := s.Store.DeleteReviewBotBinding(ctx, botID, platform, owner, repo); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return apiErr("绑定不存在"), http.StatusNotFound
+		}
+		s.log().Error("argus.reviewbot.unbind_failed", "bot_id", botID, "error", err.Error())
+		return apiErr("解除绑定失败（内部错误）"), http.StatusInternalServerError
+	}
+	if s.Audit != nil {
+		s.audit(ctx, "reviewbot.unbind", "bot_id", botID, "repo", platform+":"+owner+"/"+repo)
+	}
+	return &argus.DeleteReviewBotBindingResponse{Deleted: true}, http.StatusOK
+}
+
+func listReviewBotBindings(s *Service, ctx context.Context, botID string) (any, int) {
+	if strings.TrimSpace(botID) == "" {
+		return apiErr("botId 不能为空"), http.StatusBadRequest
+	}
+	if _, err := s.Store.GetReviewBot(ctx, botID); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return apiErr("ReviewBot 不存在"), http.StatusNotFound
+		}
+		return apiErr("查询 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
+	}
+	rows, err := s.Store.ListReviewBotBindings(ctx, botID)
+	if err != nil {
+		return apiErr("查询绑定失败（内部错误）"), http.StatusInternalServerError
+	}
+	out := &argus.ListReviewBotBindingsResponse{Bindings: make([]*argus.ReviewBotBinding, 0, len(rows))}
+	for i := range rows {
+		out.Bindings = append(out.Bindings, toIDLReviewBotBinding(&rows[i]))
+	}
+	return out, http.StatusOK
+}

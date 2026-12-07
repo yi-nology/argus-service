@@ -7,7 +7,10 @@ package argus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
@@ -112,4 +115,25 @@ func normalizeFpAlias(c *app.RequestContext) {
 			c.Request.SetBody(nb)
 		}
 	}
+}
+
+// queryInt 可选整型 query：缺省 = 0；非法返回错误（调用方给 400）。
+func queryInt(c *app.RequestContext, key string) (int, error) {
+	raw := strings.TrimSpace(c.Query(key))
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s 必须是整数", key)
+	}
+	return n, nil
+}
+
+// queryRequiredInt 必填整型 query：缺省/非法均返回错误。
+func queryRequiredInt(c *app.RequestContext, key string) (int, error) {
+	if strings.TrimSpace(c.Query(key)) == "" {
+		return 0, fmt.Errorf("缺少 %s 参数", key)
+	}
+	return queryInt(c, key)
 }

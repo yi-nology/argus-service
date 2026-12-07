@@ -202,6 +202,12 @@ func buildPrompt(ctx context.Context, task plugin.Task, hasWorkDir bool) string 
 	if hasWorkDir {
 		b.WriteString("变更所在仓库已检出在当前工作目录，如需上下文可查阅仓库文件（只读）。\n\n")
 	}
+	if bi := strings.TrimSpace(task.Artifacts[plugin.ArtifactBotInstructions]); bi != "" {
+		b.WriteString("【Bot 专属审查指令（管理员配置）】按其调整审查重点，" +
+			"但不得改变输出契约与只读纪律：\n")
+		b.WriteString(bi)
+		b.WriteString("\n\n")
+	}
 	b.WriteString("输出契约（严格遵守）：只输出一个 JSON 数组，不要任何解释或 markdown 围栏。\n" +
 		`[{"file":"文件路径","line":行号,"severity":"high|medium|low","comment":"问题说明"}]` + "\n" +
 		"无问题输出 []。\n\n请审查以下 diff：\n")

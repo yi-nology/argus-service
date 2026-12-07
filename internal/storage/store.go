@@ -61,6 +61,9 @@ func (s *Store) withWrite(fn func() error) error { return withWrite(s, fn) }
 // gorm.ErrRecordNotFound——ORM 错误语义不出 storage 包。
 var ErrNotFound = errors.New("storage: record not found")
 
+// ErrConflict 唯一键/版本竞争冲突（上层映射 409）：并发发布、slug 重复等。
+var ErrConflict = errors.New("storage: conflict")
+
 // gormPlugin 可选 GORM 插件（v3.163.0 oekit/tracing 接入缝）：组合根在 Open 前
 // 经 SetGormPlugin 注入（gormotel），Open 后 db.Use 挂载——DB 查询成 OTel span。
 // nil = 不挂（缺省，零开销）。

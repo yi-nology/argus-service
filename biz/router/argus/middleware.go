@@ -406,3 +406,79 @@ func _sessionMw() []app.HandlerFunc {
 func _consoleasksessionclearMw() []app.HandlerFunc {
 	return authMw() // 🔒 v9.5.0 控制台问答（read 档；仓库维度在 service 方法内判定）
 }
+
+func _listbottemplatesMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a Bot 模板（read 档）
+}
+
+func _botsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a /bots 组（写 admin 档由 requiredScope 收口）
+}
+
+func _listreviewbotsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a Bot 列表（read 档）
+}
+
+func _botidMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a /bots/:botId 组
+}
+
+func _deletereviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 软删除（admin 档）
+}
+
+func _clonereviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 克隆（admin 档）
+}
+
+func _exportreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 导出（admin 档）
+}
+
+func _publishreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 发布（admin 档）
+}
+
+func _rollbackreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 回滚（admin 档）
+}
+
+func _listreviewbotversionsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 版本历史（read 档）
+}
+
+func _importreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 导入（admin 档）
+}
+
+func _bots0Mw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a /bots 读写组（admin 档由 requiredScope 收口）
+}
+
+func _createreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 创建（admin 档）
+}
+
+func _getreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 详情（read 档）
+}
+
+func _updatereviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-a 更新（admin 档）
+}
+
+func _unbindreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-b 解除绑定（admin 档）
+}
+
+func _bindreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-b 绑定（admin 档）
+}
+
+func _listreviewbotbindingsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-b 绑定列表（read 档）
+}
+
+func _dryrunreviewbotMw() []app.HandlerFunc {
+	return authMw() // 🔒 V12-c Bot 试跑（admin 档；建 dry-run 任务）
+}

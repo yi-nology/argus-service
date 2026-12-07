@@ -159,7 +159,9 @@ func autoMigrateModels() []any {
 		// v9.4.0 /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）。
 		&PluginOverride{},
 		// #143 登录防爆破共享计数态（跨副本/重启一致）。
-		&LoginGuard{}}
+		&LoginGuard{},
+		// v12.0.0 ReviewBot 注册/版本/绑定（V12-a；bot 配置校验在 internal/bot）。
+		&ReviewBot{}, &ReviewBotVersion{}, &ReviewBotBinding{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。
