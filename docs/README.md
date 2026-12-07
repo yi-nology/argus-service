@@ -46,8 +46,8 @@
 | [`design/roadmap.md`](design/roadmap.md) | 现行 | v7.4–v8.0 演进路线 |
 | [`design/tech-debt.md`](design/tech-debt.md) | 现行 | 工程债账本 |
 | [`design/engineering-gap-analysis.md`](design/engineering-gap-analysis.md) | 现行 | 业界对标差距分析与演进路线（2026-11） |
-| [`design/console-ask-workbench-design.md`](design/console-ask-workbench-design.md) | 现行 | 控制台审查问答工作台（/assistant 重构）设计 spec |
-| [`design/platform-accounts-multitenant-design.md`](design/platform-accounts-multitenant-design.md) | 现行 | 平台账户实例级 + 租户平台准入（v9.7.0）设计 spec |
+| [`design/console-ask-workbench-design.md`](design/console-ask-workbench-design.md) | 落地 v9.5.0 | 控制台审查问答工作台（/assistant 重构）设计 spec（版本号=落地点，现状以主干为准） |
+| [`design/platform-accounts-multitenant-design.md`](design/platform-accounts-multitenant-design.md) | 落地 v9.7.0 | 平台账户实例级 + 租户平台准入设计 spec（版本号=落地点，现状以主干为准） |
 
 ## Archive（过程与历史）
 

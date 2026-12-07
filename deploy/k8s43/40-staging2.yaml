@@ -11,7 +11,7 @@ spec:
   restartPolicy: Never
   containers:
   - name: stage
-    image: argus:v5.4.6-arm64
+    image: argus:v10.0.0
     imagePullPolicy: IfNotPresent
     command: ["/bin/tar", "-xzf", "/in/argus-data.tgz", "-C", "/data"]
     volumeMounts:

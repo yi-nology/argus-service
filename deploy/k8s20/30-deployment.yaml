@@ -9,6 +9,9 @@ spec:
   replicas: 2
   strategy:
     type: Recreate
+      # Recreate 是刻意的：argus-data 是 RWO PVC（local-path 钉 rpi5-021），
+      # 两副本共享同一卷无法 RollingUpdate。2 副本是重启窗口外的并行吞吐，
+      # 不是滚动零停机——部署时接受秒级全停。
   selector:
     matchLabels:
       app: argus
@@ -27,6 +30,10 @@ spec:
       containers:
       - name: argus
         image: argus:v10.0.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
         imagePullPolicy: IfNotPresent
         command: ["/app/argus"]
         envFrom:
@@ -35,7 +42,7 @@ spec:
         - secretRef:
             name: argus-secret
         env:
-        # Phase1④：迁移 Job（90-migration-job.yaml）先行后业务 Pod 只校验不执行 DDL
+        # Phase1④：迁移 Job（50-migration-job.yaml）先行后业务 Pod 只校验不执行 DDL
         - name: ARGUS_MIGRATE_MODE
           value: "verify"
         ports:

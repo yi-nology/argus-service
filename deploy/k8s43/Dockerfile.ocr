@@ -1,7 +1,7 @@
 # OCR 离线叠层模板（alibaba/open-code-review v1.14.8 linux-arm64）：
 # 说明：自 v9.9.0 起主 Dockerfile 已默认内置 /opt/argus/bin/ocr（双架构 sha256 校验），
 # 本文件仅用于内网换芯或离线升级 OCR 二进制时叠层使用。
-FROM argus:v9.9.0
+FROM argus:v10.0.0
 USER root
 COPY --chmod=0755 ocr /opt/argus/bin/ocr
 RUN mkdir -p /home/argus/.opencodereview && chown -R argus:argus /opt/argus /home/argus

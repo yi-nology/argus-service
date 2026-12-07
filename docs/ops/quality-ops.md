@@ -34,7 +34,7 @@ make eval-candidates  # 误报候选清单 → test/quality/results/candidates-f
 ```
 
 - 三入口纯数据面不联网（quality-report/gate 读 eval/results JSON；candidates
-  缺省合成库测扫描逻辑，真库扫描走 `ARGUS_CANDIDATES_DSN` 环境接入——
+  缺省合成库测扫描逻辑，真库扫描走 `ARGUS_CANDIDATES_DSN` 环境接入（**仅测试夹具读取**，`test/quality` 专用——生产部署设它无效，真库扫描是测试面能力）——
   部署后 43 实弹项）；
 - **红绿判定**：任一核心指标同口径环比恶化超阈值（ΔP < -0.05 量级）→
   该批次标黄，execution 清单须写归因——变差也要能解释。
