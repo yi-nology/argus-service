@@ -36,10 +36,10 @@ type reviewBotPlan struct {
 func (r *Runner) loadReviewBotItem(ctx context.Context, botID string, version int) (reviewBotItem, error) {
 	rb, err := r.Store.GetReviewBot(ctx, botID)
 	if err != nil {
-		return reviewBotItem{}, fmt.Errorf("Bot %s 不可用: %w", botID, err)
+		return reviewBotItem{}, fmt.Errorf("bot %s 不可用: %w", botID, err)
 	}
 	if rb.Status != bot.StatusPublished || rb.CurrentVersion == 0 {
-		return reviewBotItem{}, fmt.Errorf("Bot %q 未发布（status=%s）", rb.Slug, rb.Status)
+		return reviewBotItem{}, fmt.Errorf("bot %q 未发布（status=%s）", rb.Slug, rb.Status)
 	}
 	if version <= 0 {
 		version = rb.CurrentVersion
@@ -50,7 +50,7 @@ func (r *Runner) loadReviewBotItem(ctx context.Context, botID string, version in
 	}
 	cfg, err := bot.ParseConfig([]byte(snap.ConfigJSON))
 	if err != nil {
-		return reviewBotItem{}, fmt.Errorf("Bot %q 配置非法: %w", rb.Slug, err)
+		return reviewBotItem{}, fmt.Errorf("bot %q 配置非法: %w", rb.Slug, err)
 	}
 	cfg.Normalize()
 	return reviewBotItem{rb: rb, cfg: cfg}, nil
@@ -74,7 +74,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 				Version int    `json:"version"`
 			}
 			if err := json.Unmarshal([]byte(raw), &ov); err != nil {
-				return knobs, nil, fmt.Errorf("Bot dry-run override 非法: %w", err)
+				return knobs, nil, fmt.Errorf("bot dry-run override 非法: %w", err)
 			}
 			it, err := r.loadReviewBotItem(ctx, ov.BotID, ov.Version)
 			if err != nil {
@@ -150,7 +150,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 		}
 		sel, err := r.Dispatcher.BotSelection(it.cfg.Harness, spec)
 		if err != nil {
-			return knobs, nil, fmt.Errorf("Bot %q: %w", it.cfg.Slug, err)
+			return knobs, nil, fmt.Errorf("bot %q: %w", it.cfg.Slug, err)
 		}
 		plan.Selections = append(plan.Selections, sel)
 		parts = append(parts, fmt.Sprintf("%s@v%d（%s，%s）",

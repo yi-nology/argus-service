@@ -137,7 +137,7 @@ func validateTriggerPath(p string) error {
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if seg == ".." {
-			return fmt.Errorf("路径不得包含 ..")
+			return fmt.Errorf("路径不得包含上级目录段")
 		}
 	}
 	return nil

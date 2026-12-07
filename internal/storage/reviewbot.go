@@ -52,7 +52,7 @@ type ReviewBotVersion struct {
 	ID         string    `gorm:"column:id;primaryKey;size:40"`
 	BotID      string    `gorm:"column:bot_id;size:40;not null;uniqueIndex:idx_reviewbot_version,priority:1"`
 	Version    int       `gorm:"column:version;not null;uniqueIndex:idx_reviewbot_version,priority:2"`
-	ConfigJSON string    `gorm:"column:config_json;type:longtext;not null"`
+	ConfigJSON string    `gorm:"column:config_json;type:text;not null"`
 	Note       string    `gorm:"column:note;size:255"`
 	CreatedBy  string    `gorm:"column:created_by;size:128"`
 	CreatedAt  time.Time `gorm:"column:created_at"`

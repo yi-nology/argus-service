@@ -203,8 +203,9 @@ func migrationFailOpen() bool {
 // TEXT（64KB 上限）：大报告/调试产物写入失败 → 任务卡 running → 重启重置重跑 →
 // 再失败，每次重启白烧一遍 LLM。AutoMigrate 之后幂等升级。
 var longtextColumns = map[string][]string{
-	"tasks":          {"report", "result_json", "fail_reason", "artifacts_json", "debug_json"},
-	"finding_prints": {"comment"},
+	"tasks":               {"report", "result_json", "fail_reason", "artifacts_json", "debug_json"},
+	"finding_prints":      {"comment"},
+	"review_bot_versions": {"config_json"},
 }
 
 func (s *Store) upgradeMySQLLongText() error { return upgradeMySQLLongText(s) }
