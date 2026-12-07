@@ -211,6 +211,22 @@ func TestResolveReviewBotsTriggers(t *testing.T) {
 		plan.Selections[0].Reg.Manifest.Name != "bot:label-bot" {
 		t.Fatalf("label trigger should fire: err=%v plan=%+v", err, plan)
 	}
+
+	// events 命中；eventType 为空（手动任务）按命中处理。
+	rbEvent := createRunnerBotTriggers(t, st, ctx, "event-bot", bot.ExecutionNative, bot.GateAdvisory,
+		`{"events":["cr.opened"]}`, bot.Triggers{Events: []string{"cr.opened"}})
+	bindRunnerBot(t, st, ctx, rbEvent.ID, "trigger-event")
+	prEvent := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "trigger-event",
+		EventType: "cr.opened"}
+	_, plan, err = r.resolveReviewBots(ctx, nil, prEvent, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || len(plan.Selections) != 1 ||
+		plan.Selections[0].Reg.Manifest.Name != "bot:event-bot" {
+		t.Fatalf("event trigger should fire: err=%v plan=%+v", err, plan)
+	}
+	prEvent.EventType = "cr.synchronize"
+	if _, plan, err := r.resolveReviewBots(ctx, nil, prEvent, botTestDiff(), taskKnobs{}); err != nil || plan == nil || !plan.Explicit {
+		t.Fatalf("unmatched event should be explicit empty: err=%v plan=%+v", err, plan)
+	}
 }
 
 func TestResolveReviewBotsFailClosed(t *testing.T) {
