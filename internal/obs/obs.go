@@ -286,8 +286,7 @@ var (
 	}, []string{"name", "reason", "tenant"})
 )
 
-// Init 把指标注册进 oekit/metrics Registry 并接通 plugin 观测钩子。幂等。
-// metrics.Init 补齐 go/process/buildinfo 通用收集器（此前 /metrics 只有 argus_* 指标）。
+// Init 注册指标并接通 plugin 钩子（幂等）；metrics.Init 补齐 go/process/buildinfo 通用收集器。
 //
 // 钩子签名（#110）：首参 tenant 由 plugin 包 Report* 从 ctx（tenant.FromContext）
 // 提取后传入——obs 不 import tenant，提取单源在 plugin。
@@ -296,7 +295,7 @@ func Init() {
 	metrics.Registry.MustRegister(
 		tasksTotal, stageDuration, pluginDuration, pluginFailures, llmTokens, llmCostUSD, findingsTotal,
 		llmCachedTokens, llmPromptTokens,
-		findingsByRepo, taskDurationByRepo,
+		findingsByRepo, taskDurationByRepo, findingsEvidence,
 		tasksPending, tasksRunning, notifyFailures, reflectDropped, reflectDegraded, layerExec,
 		ctxFit, llmContinued, toolAnomaly, ctxBreakdown, r2SoftFailure,
 		verdicts, fenceNeutralized, pluginSkipped, commentRoutes, taskDeduped, sseConnections,
@@ -342,6 +341,7 @@ func Init() {
 	plugin.HookFindingsByRepo = func(tenant, platform, repo, severity string, n int) {
 		findingsByRepo.WithLabelValues(platform, repo, severity, tenant).Add(float64(n))
 	}
+	registerFindingsEvidence()
 	plugin.HookTaskDurationByRepo = func(tenant, platform, repo, kind string, seconds float64) {
 		taskDurationByRepo.WithLabelValues(platform, repo, kind, tenant).Observe(seconds)
 	}

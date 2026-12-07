@@ -28,8 +28,15 @@ func (w *Workflow) finish(ctx context.Context, task plugin.Task, budget *llm.Bud
 // 提取的 file:line 引用），与 Claim 级 synthesisAnalyst 内的校验同源不同面。
 // 纯委托 plugin.VerifyFindingsEvidence——独立命名是为可测接线（finish 组合由
 // golden e2e 覆盖，本缝单测钉住参数装配：changed/touched 两集的取数正确性）。
-func verifyFindingsEvidence(w *Workflow, merged *plugin.MergedFindings, task plugin.Task) {
+func verifyFindingsEvidence(ctx context.Context, w *Workflow, merged *plugin.MergedFindings, task plugin.Task) {
 	plugin.VerifyFindingsEvidence(merged, changedPaths(task), touchedPaths(task), w.SourceReader)
+	// V12 质量治理：证据等级分布指标（E0-E3 × 四态 × 租户）。
+	if merged != nil {
+		for i := range merged.Findings {
+			f := merged.Findings[i]
+			plugin.ObsFindingsEvidence(ctx, plugin.EvidenceLevel(f), string(f.EvidenceStatus), 1)
+		}
+	}
 }
 
 // mergeAndReflect 合并与修订：Merger 归一化/指纹去重/抑制过滤 → R2 缺失与预算

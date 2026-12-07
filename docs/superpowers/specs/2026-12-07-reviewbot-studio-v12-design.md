@@ -480,6 +480,7 @@ findings/coverage/status/用量。**零平台副作用**（dry-run 跳过回帖�
 | V12-b2 | ✅ | `domain.Finding.Advisory` + `VerdictScoped` 过滤 + Merger「blocking 优先」+ 报告标注「建议，不阻断合入」；单测覆盖 |
 | V12-b3 | ✅ | `Runner.resolveReviewBots`：native 显式选择集（跳过 SelectCtx/互斥）、delegated 覆盖旋钮、混绑/多 delegated/未发布 fail-closed；`bot:<slug>` 归属 + instructions 注入 + BotSummary 报告行 |
 | V12-c | ✅ | `POST /bots/:botId/dry-run` → `CreateTaskDirect(dryRun=true)`；`bot_override` 让 runner 只跑指定 Bot/版本；e2e 断言 task_id/dry_run，service 单测断言任务 `DryRun=true` + artifacts override |
+| 质量治理 | ✅ | 证据等级 E0-E3：`plugin.EvidenceLevel` + 报告「📎 证据 …（E3 内容对账通过）」+ MCP/GetTask `evidence_level` + `argus_findings_evidence_total{level,status,tenant}` 指标 |
 | 门禁 | ✅ | `go build ./...`、`go vet`、`make arch`、`make docs-check`、`make openapi-gen` 稳定、IDL 重生成 diff 为空；dispatch/runner/workflow/reportview/domain/plugin/service/storage/e2e 全绿 |
 | 待办 | ⏳ | 前端 Bot Studio（V12-d，argus-frontend） |
 

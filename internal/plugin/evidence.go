@@ -256,6 +256,45 @@ func HighRiskFindingSeverity(sev string) bool {
 	return sev == domain.SeverityCritical || sev == domain.SeverityHigh
 }
 
+// EvidenceLevel 证据可信度等级（V12 质量治理展示口径，与四态同源）：
+//   - E0：无引用 / 引用不可用（invalid）；
+//   - E1：有引用但未证实（unverified，含未核验但有 evidence 文本）；
+//   - E2：结构一致（文件+行号有效，内容未对账 → structurally_valid）；
+//   - E3：内容对账通过（verified）。
+//
+// E4 保留给测试/静态工具复现（V13+，当前无写入方，不冒充）。
+func EvidenceLevel(f domain.Finding) string {
+	switch f.EvidenceStatus {
+	case domain.EvidenceVerified:
+		return "E3"
+	case domain.EvidenceStructuralValid:
+		return "E2"
+	case domain.EvidenceUnverified:
+		return "E1"
+	case domain.EvidenceInvalid:
+		return "E0"
+	}
+	if strings.TrimSpace(f.Evidence) != "" {
+		return "E1"
+	}
+	return "E0"
+}
+
+// EvidenceLevelLabel E0-E3 的中文口径（报告/控制台共用；未知回退空）。
+func EvidenceLevelLabel(level string) string {
+	switch level {
+	case "E0":
+		return "无有效引用"
+	case "E1":
+		return "引用未证实"
+	case "E2":
+		return "结构一致"
+	case "E3":
+		return "内容对账通过"
+	}
+	return ""
+}
+
 // VerifyFindingsEvidence 批量校验 mf.Findings 证据并就地更新（v6.18.0，
 // VerifyClaimsEvidence 的 domain.Finding 级同族）：
 //   - Evidence 追加 ⚠️ 软标注（幂等：已含标注锚不再叠加，重复调用零变化）；

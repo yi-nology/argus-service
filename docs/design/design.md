@@ -401,6 +401,7 @@ Prometheus 指标（对接现有 kube-prometheus-stack）：
 | `argus_plugin_duration_seconds` / `argus_plugin_failures_total` | plugin | 插件健康（熔断依据的可视化） |
 | `argus_llm_tokens_total` | stage,model | 成本核算（预算机制的输入） |
 | `argus_findings_total` | severity,plugin | 审查产出分布 |
+| `argus_findings_evidence_total` | level,status | 证据等级分布（E0-E3 × 四态） |
 
 健康：`/healthz`（存活，v3.0 自写一行，hertz 无默认）+ `/readyz`（DB 连通 + LLM 端点可达）。
 审计可追溯：每条报告评论带 HTML 注释头 `<!-- argus:report task_id=... head=... -->`（人不可见），

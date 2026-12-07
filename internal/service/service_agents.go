@@ -98,6 +98,9 @@ func findingDTO(f domain.Finding) map[string]any {
 		"evidence_sha256":  f.EvidenceSHA256,
 		// Phase 2 Evidence v2：服务端核验四态（模型不经 wire 产出；空=未核验）。
 		"evidence_status": string(f.EvidenceStatus),
+		// V12 质量治理：产品口径证据等级 E0-E3（由四态派生）。
+		"evidence_level":       plugin.EvidenceLevel(f),
+		"evidence_level_label": plugin.EvidenceLevelLabel(plugin.EvidenceLevel(f)),
 	}
 }
 

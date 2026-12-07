@@ -2953,6 +2953,8 @@ components:
           type: string
         evidence_status:
           type: string
+        evidence_level:
+          type: string
     SuppressFindingRequest:
       type: object
       required: [platform, owner, repo, number]

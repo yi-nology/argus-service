@@ -328,19 +328,6 @@ func renderOpsNotes(b *strings.Builder, r Report) {
 	b.WriteString("\n</details>\n")
 }
 
-// evidenceLine Finding.Evidence 证据行（v6.18.0）：非空返回 indent 前缀的
-// 「📎 证据：」续行（⚠️ 校验标注随之透出），空返回 ""——标准意见列表/风险链/
-// 坏味组三面共用。转义与 comment 同纪律（敌对输入），换行折叠保列表结构。
-// 渲染属性不入指纹，本行只读 Finding.Evidence。
-func evidenceLine(f domain.Finding, indent string) string {
-	ev := strings.TrimSpace(fence.EscapeUntrusted(f.Evidence))
-	if ev == "" {
-		return ""
-	}
-	ev = strings.ReplaceAll(ev, "\n", " ")
-	return indent + "📎 证据：" + ev + "\n"
-}
-
 // renderMeta 元信息尾注节（耗时/成本/交叉审查/抑制计数/CI 状态）。
 func renderMeta(b *strings.Builder, r Report) {
 	meta := fmt.Sprintf("task `%s` · 插件: %s · 耗时 %ds · tokens %d",
