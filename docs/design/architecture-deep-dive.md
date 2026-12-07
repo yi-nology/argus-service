@@ -930,6 +930,7 @@ task_id, event_id, platform, owner/repo#number, stage(R1..R5|plugin:<name>), dur
 | `argus_plugin_failures_total` | plugin | 插件失败计数 |
 | `argus_llm_tokens_total` | stage, model | 成本核算 |
 | `argus_findings_total` | severity, plugin | 审查产出分布 |
+| `argus_findings_evidence_total` | level, status | 证据等级分布（E0-E3 × 四态） |
 | `argus_tasks_pending` | - | 队列深度 |
 | `argus_tasks_running` | - | 执行中任务数 |
 

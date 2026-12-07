@@ -36,6 +36,8 @@ var (
 	// HookFindingsByRepo 按仓 findings 趋势（v3.73.0，repo=owner/name，severity）。
 	// 试点/企业内部环境 repo 基数可控；公共多租户部署应评估基数。
 	HookFindingsByRepo func(tenant, platform, repo, severity string, n int)
+	// HookFindingsEvidence 证据等级分布（V12 质量治理：tenant, level E0-E3, status）。
+	HookFindingsEvidence func(tenant, level, status string, n int)
 	// HookTaskDurationByRepo 按仓任务耗时趋势秒数（tenant, platform, repo, kind）。
 	HookTaskDurationByRepo func(tenant, platform, repo, kind string, seconds float64)
 	// HookReflectDrop R3.5 证据门 strict 丢弃。
@@ -92,6 +94,13 @@ func obsLLMTokens(t, stage, model string, prompt, completion int) {
 func ObsFindings(ctx context.Context, severity, name string, n int) {
 	if HookFindings != nil && n > 0 {
 		HookFindings(ctxTenant(ctx), severity, name, n)
+	}
+}
+
+// ObsFindingsEvidence 证据等级分布记账（V12 质量治理；level=E0-E3）。
+func ObsFindingsEvidence(ctx context.Context, level, status string, n int) {
+	if HookFindingsEvidence != nil && n > 0 {
+		HookFindingsEvidence(ctxTenant(ctx), level, status, n)
 	}
 }
 

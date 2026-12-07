@@ -46,7 +46,7 @@ func finishWithOutcomes(w *Workflow, ctx context.Context, task plugin.Task, budg
 	// v6.18.0 Finding 级证据可信度校验（v6.17.0 Claim 级同族、不同面）：在主权
 	// 过滤后、综合段与 R5 裁决前——综合段输入与裁决都读到校验后的证据状态；
 	// 高危证据不可验证降级 medium 退出一票否决面（与 Claim 高风险降级同纪律）。
-	verifyFindingsEvidence(w, merged, task)
+	verifyFindingsEvidence(ctx, w, merged, task)
 
 	// 批 F 需求追溯链（finish 步骤，与证据校验同层）：issue→AC→代码→测试
 	// 四环载荷挂 Artifacts——纯报告增强零裁决影响（不进 R5）。

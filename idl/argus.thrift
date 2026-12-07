@@ -35,6 +35,7 @@ include "ask.thrift"
 include "console_options.thrift"
 include "repo_info.thrift"
 include "members.thrift"
+include "reviewbot.thrift"
 service TaskService {
     task.CreateTaskResponse CreateTask(1: task.CreateTaskRequest request) (api.post="/tasks")
     task.GetTaskResponse GetTask(1: string taskId (api.path="taskId")) (api.get="/tasks/:taskId")
@@ -300,4 +301,62 @@ service RepoCRService {
 service InviteHistoryService {
     // 邀请历史（状态派生 pending|used|expired；admin 角色在方法内判定）。
     auth.InvitesResponse InviteHistory() (api.get="/auth/invites/history")
+}
+
+// —— ReviewBot 注册面（V12-a）：写 admin / 读 read ——
+// 配置体（create/update/import）是原始 JSON + 服务层 bot.ParseConfig 严格校验
+// （与 /repo-settings 同范式），不在 IDL 重复定义配置结构。
+// 独立 service 块：hz update 对既有 service 新方法不补路由（实锤）。
+service ReviewBotService {
+    reviewbot.CreateReviewBotResponse CreateReviewBot() (api.post="/bots")
+    reviewbot.UpdateReviewBotResponse UpdateReviewBot(
+        1: string botId (api.path="botId")) (api.put="/bots/:botId")
+    reviewbot.GetReviewBotResponse GetReviewBot(
+        1: string botId (api.path="botId")) (api.get="/bots/:botId")
+    reviewbot.ListReviewBotsResponse ListReviewBots(
+        1: reviewbot.ListReviewBotsRequest request) (api.get="/bots")
+    reviewbot.DeleteReviewBotResponse DeleteReviewBot(
+        1: string botId (api.path="botId")) (api.delete="/bots/:botId")
+    reviewbot.PublishReviewBotResponse PublishReviewBot(
+        1: string botId (api.path="botId"),
+        2: optional string note (api.query="note")) (api.post="/bots/:botId/publish")
+    reviewbot.RollbackReviewBotResponse RollbackReviewBot(
+        1: string botId (api.path="botId"),
+        2: i32 version (api.query="version"),
+        3: optional string note (api.query="note")) (api.post="/bots/:botId/rollback")
+    reviewbot.CloneReviewBotResponse CloneReviewBot(
+        1: string botId (api.path="botId"),
+        2: string slug (api.query="slug"),
+        3: optional string name (api.query="name")) (api.post="/bots/:botId/clone")
+    reviewbot.ExportReviewBotResponse ExportReviewBot(
+        1: string botId (api.path="botId")) (api.get="/bots/:botId/export")
+    reviewbot.ImportReviewBotResponse ImportReviewBot(
+        1: optional string slug (api.query="slug"),
+        2: optional string name (api.query="name")) (api.post="/bots/import")
+    reviewbot.ListBotTemplatesResponse ListBotTemplates() (api.get="/bot-templates")
+    reviewbot.ListReviewBotVersionsResponse ListReviewBotVersions(
+        1: string botId (api.path="botId"),
+        2: optional i32 limit (api.query="limit"),
+        3: optional i32 offset (api.query="offset")) (api.get="/bots/:botId/versions")
+    // —— V12-b 仓库绑定 ——
+    reviewbot.BindReviewBotResponse BindReviewBot(
+        1: string botId (api.path="botId"),
+        2: string platform (api.query="platform"),
+        3: string owner (api.query="owner"),
+        4: string repo (api.query="repo"),
+        5: optional i32 priority (api.query="priority")) (api.post="/bots/:botId/bind")
+    reviewbot.DeleteReviewBotBindingResponse UnbindReviewBot(
+        1: string botId (api.path="botId"),
+        2: string platform (api.query="platform"),
+        3: string owner (api.query="owner"),
+        4: string repo (api.query="repo")) (api.delete="/bots/:botId/bind")
+    reviewbot.ListReviewBotBindingsResponse ListReviewBotBindings(
+        1: string botId (api.path="botId")) (api.get="/bots/:botId/bindings")
+    // —— V12-c Bot Dry Run（异步 dry-run 任务，零平台副作用）——
+    reviewbot.DryRunReviewBotResponse DryRunReviewBot(
+        1: string botId (api.path="botId"),
+        2: string platform (api.query="platform"),
+        3: string owner (api.query="owner"),
+        4: string repo (api.query="repo"),
+        5: string number (api.query="number")) (api.post="/bots/:botId/dry-run")
 }

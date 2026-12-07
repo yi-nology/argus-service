@@ -103,6 +103,8 @@ type Report struct {
 	//「执行引擎：name（delegated）」；空 = native 不渲染。
 	ExecutionMode string
 	Harness       string
+	// BotSummary 本次审查使用的 Bot 摘要（V12-b）；空 = 未绑定 Bot。
+	BotSummary string
 
 	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位/ab 成团——与运行
 	// 注记同折叠展示（刻意收口不是覆盖缺口，不进完备性失败）。
@@ -324,19 +326,6 @@ func renderOpsNotes(b *strings.Builder, r Report) {
 		fmt.Fprintf(b, "- %s\n", n)
 	}
 	b.WriteString("\n</details>\n")
-}
-
-// evidenceLine Finding.Evidence 证据行（v6.18.0）：非空返回 indent 前缀的
-// 「📎 证据：」续行（⚠️ 校验标注随之透出），空返回 ""——标准意见列表/风险链/
-// 坏味组三面共用。转义与 comment 同纪律（敌对输入），换行折叠保列表结构。
-// 渲染属性不入指纹，本行只读 Finding.Evidence。
-func evidenceLine(f domain.Finding, indent string) string {
-	ev := strings.TrimSpace(fence.EscapeUntrusted(f.Evidence))
-	if ev == "" {
-		return ""
-	}
-	ev = strings.ReplaceAll(ev, "\n", " ")
-	return indent + "📎 证据：" + ev + "\n"
 }
 
 // renderMeta 元信息尾注节（耗时/成本/交叉审查/抑制计数/CI 状态）。

@@ -1,0 +1,67 @@
+// runner_run_workflow.go —— 阶段③ runWorkflow（从 runner_impl_execute.go 拆出，
+// 过 400 行结构阈值）：插件任务装配 + V12-b Bot 计划注入 + 证据读取面注入 +
+// 工作流执行 + regret/检查点收口。
+
+package runner
+
+import (
+	"context"
+
+	"github.com/oagentkit/llm"
+
+	"github.com/yi-nology/argus/internal/plugin"
+	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/workflow/requirement"
+)
+
+// runWorkflow 阶段③：插件任务装配 + 证据核验读取面注入 + 检查点③（进入
+// LLM 工作流之前——R 系列是耗时最长、token 消耗最大的段）+ 工作流执行 +
+// regret 记录 + 检查点④（修复验证环/回帖之前——两者都会产生平台写）。
+func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Workflow,
+	pr *plugin.PRContext, rc *plugin.RepoConfig, diff *plugin.DiffContext,
+	budget *llm.Budget, knobs taskKnobs) (*plugin.Task, *plugin.WorkflowOutput, error) {
+	// V12-b：仓库绑定 Bot 优先（无绑定返回 nil plan，完全回退既有选择面）。
+	knobs, botPlan, err := r.resolveReviewBots(ctx, task, pr, knobs)
+	if err != nil {
+		return nil, nil, err
+	}
+	ptask := r.buildPluginTask(ctx, task, pr, rc, diff, wf, knobs)
+	if botPlan != nil {
+		if ptask.Artifacts == nil {
+			ptask.Artifacts = map[string]string{}
+		}
+		for k, v := range botPlan.Artifacts {
+			ptask.Artifacts[k] = v
+		}
+		if len(botPlan.Selections) > 0 {
+			wf.BotSelections = botPlan.Selections
+			defer func() { wf.BotSelections = nil }()
+		}
+	}
+	r.applyTaskReportTemplate(&ptask, task, rc, knobs)
+
+	// Phase 2 Evidence v2：证据核验读取面注入（任务期②字段；wf 跨任务复用，
+	// Run 返回必清防 stale 泄漏）。pr 非 nil（CI/diff 分支已早退）且有池才注入；
+	// 构造失败（无凭证等）保持 nil=集合级降级，不阻断审查。
+	if pr != nil && r.WC != nil {
+		wf.SourceReader = newWorkcopySourceReader(ctx, r.wcFor(ctx), worktreeKey(pr))
+		defer func() { wf.SourceReader = nil }()
+	}
+
+	if err := r.checkCancelled(ctx, task); err != nil {
+		return nil, nil, err
+	}
+	out, err := runWorkflowByMode(ctx, task, wf, &ptask, budget, knobs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if botPlan != nil && out != nil {
+		out.BotSummary = botPlan.Summary
+	}
+	r.recordRegret(ctx, out, pr)
+
+	if err := r.checkCancelled(ctx, task); err != nil {
+		return nil, nil, err
+	}
+	return &ptask, out, nil
+}

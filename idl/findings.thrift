@@ -16,6 +16,8 @@ struct Finding {
     // evidence_status：服务端核验四态（invalid|unverified|structurally_valid|
     // verified；空 = 未核验）。
     7: optional string evidence_status,
+    // evidence_level：产品口径证据等级 E0-E3（由四态派生；E4 留给测试/工具复现）。
+    8: optional string evidence_level,
 }
 
 struct SuppressFindingRequest {

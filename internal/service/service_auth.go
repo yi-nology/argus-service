@@ -78,6 +78,15 @@ func requiredScope(method, path string) string {
 		// v9.4.0 插件能力开关：Hub 管控面写入（POST 语义不落 ci 兜底——
 		// fail-closed 纪律：新增写路由显式收口 admin）。
 		return "admin"
+	case method == http.MethodGet && strings.HasPrefix(path, "/bots/") && strings.HasSuffix(path, "/export"):
+		// V12-a Bot 导出：含 instructions 正文，按写面处理（admin 档）。
+		return "admin"
+	case strings.HasPrefix(path, "/bots") || strings.HasPrefix(path, "/bot-templates"):
+		// V12-a ReviewBot 注册面：读 read，写 admin（不落 ci 兜底）。
+		if method == http.MethodGet {
+			return "read"
+		}
+		return "admin"
 	case method == http.MethodPost || method == http.MethodDelete:
 		return "ci"
 	case method == http.MethodPut:

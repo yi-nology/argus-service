@@ -46,6 +46,8 @@ func (a *mergeAcc) mergeInto(f domain.Finding) {
 	higher := plugin.HigherSeverity(a.finding.Severity, f.Severity)
 	incomingMoreSevere := higher != a.finding.Severity
 	a.finding.Severity = higher
+	// V12-b：同一问题被 advisory 与 blocking 同时报告时取更严格归属（blocking 优先）。
+	a.finding.Advisory = a.finding.Advisory && f.Advisory
 	if abs(a.finding.Line-f.Line) <= 2 && f.Line > 0 {
 		a.finding.Line = f.Line
 	}

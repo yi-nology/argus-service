@@ -53,6 +53,19 @@ type Result struct {
 // （runner 从默认分支 .argus/review-guidelines.md 读出，缺失时无此键）。
 const ArtifactReviewGuidelines = "review_guidelines"
 
+// V12-b ReviewBot 任务级注入键：Bot 专属审查指令与归属元数据（runner 写入；
+// 适配器读 instructions 拼提示词，slug/version/gate 供报告追溯）。
+const (
+	ArtifactBotInstructions = "bot_instructions"
+	ArtifactBotSlug         = "bot_slug"
+	ArtifactBotVersion      = "bot_version"
+	ArtifactBotGateMode     = "bot_gate_mode"
+	ArtifactBotSummary      = "bot_summary"
+	// ArtifactBotOverride V12-c Bot Dry Run 覆盖：runner 只跑指定 Bot（JSON
+	// {"bot_id":"...","version":N}），不读仓库绑定。仅 dry-run 任务使用。
+	ArtifactBotOverride = "bot_override"
+)
+
 // ArtifactReviewHints Task.Artifacts 键：仓库级历史高误报模式提示
 // （runner 从 pattern_signals 拉低置信度模式渲染，学习环关闭或无样本时无此键）。
 const ArtifactReviewHints = "review_hints"

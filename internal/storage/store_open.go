@@ -159,7 +159,9 @@ func autoMigrateModels() []any {
 		// v9.4.0 /agents 能力开关覆盖层（装配 ∧ 覆盖叠加生效）。
 		&PluginOverride{},
 		// #143 登录防爆破共享计数态（跨副本/重启一致）。
-		&LoginGuard{}}
+		&LoginGuard{},
+		// v12.0.0 ReviewBot 注册/版本/绑定（V12-a；bot 配置校验在 internal/bot）。
+		&ReviewBot{}, &ReviewBotVersion{}, &ReviewBotBinding{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。
@@ -201,8 +203,9 @@ func migrationFailOpen() bool {
 // TEXT（64KB 上限）：大报告/调试产物写入失败 → 任务卡 running → 重启重置重跑 →
 // 再失败，每次重启白烧一遍 LLM。AutoMigrate 之后幂等升级。
 var longtextColumns = map[string][]string{
-	"tasks":          {"report", "result_json", "fail_reason", "artifacts_json", "debug_json"},
-	"finding_prints": {"comment"},
+	"tasks":               {"report", "result_json", "fail_reason", "artifacts_json", "debug_json"},
+	"finding_prints":      {"comment"},
+	"review_bot_versions": {"config_json"},
 }
 
 func (s *Store) upgradeMySQLLongText() error { return upgradeMySQLLongText(s) }

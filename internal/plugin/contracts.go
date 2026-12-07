@@ -50,6 +50,9 @@ type WorkflowOutput struct {
 	ExecutionMode string
 	// Harness delegated 模式使用的 Harness 名（空 = native）。
 	Harness string
+	// BotSummary 本次审查使用的 Bot 摘要（V12-b：slug@version(gate) 逗号分隔；
+	// 空 = 未绑定 Bot）。报告单独一行渲染。
+	BotSummary string
 	// ABCompare A/B 对比报告（mutexMode=ab 且组内 ≥2 实跑时产出；nil = 非对比轮）。
 	ABCompare *ABCompareReport
 }

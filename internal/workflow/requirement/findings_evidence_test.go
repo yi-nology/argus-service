@@ -1,6 +1,7 @@
 package requirement
 
 import (
+	"context"
 	"io/fs"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestVerifyFindingsEvidenceWiring(t *testing.T) {
 	}}
 
 	w := &Workflow{} // SourceReader nil = 集合级降级路径
-	verifyFindingsEvidence(w, merged, task)
+	verifyFindingsEvidence(context.Background(), w, merged, task)
 
 	fs := merged.Findings
 	if fs[0].Severity != "high" || strings.Contains(fs[0].Evidence, "⚠️") {
@@ -73,7 +74,7 @@ func TestVerifyFindingsEvidenceReaderPassthrough(t *testing.T) {
 			Evidence: "x.go:4 无关行", EvidenceSnippet: "os.RemoveAll(userInput)"},
 	}}
 	w := &Workflow{SourceReader: wiringReader{}}
-	verifyFindingsEvidence(w, merged, task)
+	verifyFindingsEvidence(context.Background(), w, merged, task)
 	if got := merged.Findings[0].EvidenceStatus; got != domain.EvidenceVerified {
 		t.Fatalf("注入 reader + 片段对账后集内引用应 verified, got %q", got)
 	}

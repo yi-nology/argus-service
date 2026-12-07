@@ -21,6 +21,8 @@ type Finding struct {
 	// evidence_status：服务端核验四态（invalid|unverified|structurally_valid|
 	// verified；空 = 未核验）。
 	EvidenceStatus *string `thrift:"evidence_status,7,optional" form:"evidence_status" json:"evidence_status,omitempty" query:"evidence_status"`
+	// evidence_level：产品口径证据等级 E0-E3（由四态派生；E4 留给测试/工具复现）。
+	EvidenceLevel *string `thrift:"evidence_level,8,optional" form:"evidence_level" json:"evidence_level,omitempty" query:"evidence_level"`
 }
 
 func NewFinding() *Finding {
@@ -73,6 +75,15 @@ func (p *Finding) GetEvidenceStatus() (v string) {
 	return *p.EvidenceStatus
 }
 
+var Finding_EvidenceLevel_DEFAULT string
+
+func (p *Finding) GetEvidenceLevel() (v string) {
+	if !p.IsSetEvidenceLevel() {
+		return Finding_EvidenceLevel_DEFAULT
+	}
+	return *p.EvidenceLevel
+}
+
 var fieldIDToName_Finding = map[int16]string{
 	1: "file",
 	2: "line",
@@ -81,6 +92,7 @@ var fieldIDToName_Finding = map[int16]string{
 	5: "by",
 	6: "evidence",
 	7: "evidence_status",
+	8: "evidence_level",
 }
 
 func (p *Finding) IsSetBy() bool {
@@ -93,6 +105,10 @@ func (p *Finding) IsSetEvidence() bool {
 
 func (p *Finding) IsSetEvidenceStatus() bool {
 	return p.EvidenceStatus != nil
+}
+
+func (p *Finding) IsSetEvidenceLevel() bool {
+	return p.EvidenceLevel != nil
 }
 
 func (p *Finding) Read(iprot thrift.TProtocol) (err error) {
@@ -173,6 +189,14 @@ func (p *Finding) Read(iprot thrift.TProtocol) (err error) {
 		case 7:
 			if fieldTypeId == thrift.STRING {
 				if err = p.ReadField7(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 8:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField8(iprot); err != nil {
 					goto ReadFieldError
 				}
 			} else if err = iprot.Skip(fieldTypeId); err != nil {
@@ -305,6 +329,17 @@ func (p *Finding) ReadField7(iprot thrift.TProtocol) error {
 	p.EvidenceStatus = _field
 	return nil
 }
+func (p *Finding) ReadField8(iprot thrift.TProtocol) error {
+
+	var _field *string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = &v
+	}
+	p.EvidenceLevel = _field
+	return nil
+}
 
 func (p *Finding) Write(oprot thrift.TProtocol) (err error) {
 	var fieldId int16
@@ -338,6 +373,10 @@ func (p *Finding) Write(oprot thrift.TProtocol) (err error) {
 		}
 		if err = p.writeField7(oprot); err != nil {
 			fieldId = 7
+			goto WriteFieldError
+		}
+		if err = p.writeField8(oprot); err != nil {
+			fieldId = 8
 			goto WriteFieldError
 		}
 	}
@@ -481,6 +520,25 @@ WriteFieldBeginError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 7 begin error: ", p), err)
 WriteFieldEndError:
 	return thrift.PrependError(fmt.Sprintf("%T write field 7 end error: ", p), err)
+}
+
+func (p *Finding) writeField8(oprot thrift.TProtocol) (err error) {
+	if p.IsSetEvidenceLevel() {
+		if err = oprot.WriteFieldBegin("evidence_level", thrift.STRING, 8); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := oprot.WriteString(*p.EvidenceLevel); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 8 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 8 end error: ", p), err)
 }
 
 func (p *Finding) String() string {

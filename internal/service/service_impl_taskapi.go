@@ -291,6 +291,7 @@ func getTask(s *Service, ctx context.Context, taskID string) (*argus.GetTaskResp
 				// Evidence 自由文本、EvidenceStatus 四态（空=未核验）。
 				Evidence:       strPtr(f.Evidence),
 				EvidenceStatus: strPtr(string(f.EvidenceStatus)),
+				EvidenceLevel:  strPtr(plugin.EvidenceLevel(f)),
 			}
 			resp.Findings = append(resp.Findings, fw)
 		}

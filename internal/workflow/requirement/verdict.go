@@ -31,8 +31,13 @@ import (
 // 空清单与模糊需求仍必须落入人工确认路径，不能漏进 R5.5（二轮评审修掉的注入洞）。
 func VerdictScoped(spec *plugin.RequirementSpec, report *plugin.ComplianceReport, findings []domain.Finding,
 	inScope map[string]bool) (verdict, rule string, outOfScope int) {
-	var high, midLow, unverifiable int
+	var high, midLow, unverifiable, nonAdvisory int
 	for _, f := range findings {
+		// V12-b：advisory 条目只进报告（"建议，不阻断"），不进入 R5 否决面。
+		if f.Advisory {
+			continue
+		}
+		nonAdvisory++
 		switch f.Severity {
 		case reportutil.High, reportutil.Critical: // v5.5.0 textx#20 四档：critical 并入一票否决（掉出计数=最严重问题被 R5.5 APPROVE，四档升级实弹踩坑）
 			// scope 闸门：越界 high 不进 R5.2 计数，但保留为 COMMENT 级意见
@@ -72,7 +77,7 @@ func VerdictScoped(spec *plugin.RequirementSpec, report *plugin.ComplianceReport
 		// 不信任任何模型自判；带代码变更的 PR 进不了豁免，「空清单绕过 R5.1/R5.3」
 		// 的注入洞保持封死。eval-real 实测：生产模型对 docs/tests 变更系统性产出
 		// 零 AC，clean-docs/clean-tests 两案被 R5.3 压成 comment（期望 approve）。
-		if emptyAC && len(spec.Ambiguous) == 0 && len(findings) == 0 &&
+		if emptyAC && len(spec.Ambiguous) == 0 && nonAdvisory == 0 &&
 			inScope != nil && len(inScope) > 0 && allBenignPaths(inScope) {
 			emptyAC = false
 		}
