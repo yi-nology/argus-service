@@ -77,6 +77,18 @@ type Outcome struct {
 	Duration      time.Duration
 }
 
+// Status 派生执行状态（V11 B1）：未执行返回空；有结果按 Result.Status；
+// 否则从错误映射（typed → context 哨兵 → failed）。
+func (o Outcome) Status() plugin.ExecutionStatus {
+	if o.SkippedReason != "" {
+		return ""
+	}
+	if o.Result != nil {
+		return o.Result.Status.OrCompleted()
+	}
+	return plugin.StatusFromError(o.Err)
+}
+
 // Notes 汇总降级注明文案。错误串统一脱敏：插件错误链可能携带带凭证的
 // clone URL（git 传输失败回显），此文本直通报告并作为 PR 评论发布。
 func (o Outcome) Notes() string {

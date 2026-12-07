@@ -193,14 +193,7 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	if err := r.checkCancelled(ctx, task); err != nil {
 		return nil, nil, err
 	}
-	var out *plugin.WorkflowOutput
-	var err error
-	switch task.Kind {
-	case domain.TaskKindRequirementCompliance:
-		out, err = wf.Run(ctx, ptask, budget)
-	default: // code_review / visual_check：R4+R5 only
-		out, err = wf.RunReviewOnly(ctx, ptask, budget)
-	}
+	out, err := runWorkflowByMode(ctx, task, wf, &ptask, budget, knobs)
 	if err != nil {
 		return nil, nil, err
 	}

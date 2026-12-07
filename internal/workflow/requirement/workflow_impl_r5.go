@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
@@ -25,8 +26,18 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 	skills := skillsForKind(task.Kind)
 
 	sel, outcomes, pruned, retryNotes, mutexNotes := w.dispatchR4(ctx, task, budget, rc, changedFiles, skills)
+	return finishWithOutcomes(w, ctx, task, budget, rc, start, spec, report, summary,
+		sel, outcomes, pruned, retryNotes, mutexNotes)
+}
 
-	merged, reflectInfo, err := w.mergeAndReflect(ctx, task, outcomes, pruned, summary, changedFiles)
+// finishWithOutcomes 用**已产出的 dispatch 结果**收口 R5（V11 B3-b：
+// delegated 模式只有一个 Harness outcome，不再走 dispatchR4）。
+func finishWithOutcomes(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budget,
+	rc *plugin.RepoConfig, start time.Time, spec *plugin.RequirementSpec, report *plugin.ComplianceReport,
+	summary string, sel []dispatch.Selection, outcomes []dispatch.Outcome,
+	pruned, retryNotes, mutexNotes []string) (*plugin.WorkflowOutput, error) {
+
+	merged, reflectInfo, err := w.mergeAndReflect(ctx, task, outcomes, pruned, summary, diffPaths(task.Diff))
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +74,7 @@ func finish(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budg
 		PluginsRun:     dispatch.OutcomeNames(outcomes),
 		Summary:        summary,
 		Elapsed:        time.Since(start),
+		Coverage:       coverageNotes(outcomes),
 		Reflect:        reflectInfo,
 		Completeness:   completeness,
 		Analyst:        analyst,
@@ -290,4 +302,25 @@ func r5SastNotes(w *Workflow, merged *plugin.MergedFindings) {
 				fmt.Sprintf("SAST %s 扫描失败：%s（审查继续）", o.Name, logredact.Redact(o.Err.Error())))
 		}
 	}
+}
+
+// coverageNotes 逐插件渲染覆盖范围注记（V11 B1；nil = 无插件自报 coverage）。
+func coverageNotes(outcomes []dispatch.Outcome) []string {
+	var lines []string
+	for _, o := range outcomes {
+		if o.Result == nil || o.Result.Coverage == nil {
+			continue
+		}
+		c := o.Result.Coverage
+		line := fmt.Sprintf("%s：覆盖 %d/%d 文件", o.Name, c.FilesReviewed, c.FilesTotal)
+		if len(c.FilesSkipped) > 0 {
+			line += fmt.Sprintf("（跳过 %d）", len(c.FilesSkipped))
+		}
+		if c.Truncated {
+			line += "（截断）"
+		}
+		lines = append(lines, line)
+	}
+	slices.Sort(lines)
+	return lines
 }

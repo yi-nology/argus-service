@@ -25,6 +25,12 @@ modules:
     owner: argus
     managed: true
     notes: agentrun 原生流式事件 → kernel delta.Pacer 节流增量（纯适配层，无 internal 依赖）
+  - id: harness
+    roots: [internal/harness]
+    requires: [domain, plugin, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg]
+    owner: argus
+    managed: true
+    notes: V11 B2 审查执行体生命周期契约（Describe/Health/Start/Get/Watch/Cancel/Result）+ Registry + FromPlugin 兼容包装；状态词表复用 plugin.ExecutionStatus，不另造判据
   - id: argusctx
     roots: [internal/argusctx]
     requires: [config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress]
@@ -575,6 +581,7 @@ thresholds:
     - internal/gakloop
     - internal/gitdeepen
     - internal/goedges
+    - internal/harness
     - internal/health
     - internal/impactview
     - internal/knowledgefilter

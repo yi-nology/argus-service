@@ -3,6 +3,7 @@ package dispatch
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/yi-nology/argus/internal/plugin"
@@ -117,4 +118,29 @@ func ResolveRepoConfig(rc *plugin.RepoConfig, reg *Registry) (warnings []string)
 	}
 	rc.Disable = disable
 	return warnings
+}
+
+// HarnessSelection delegated 模式按名字选插件（V11 B3-b）。
+//
+// 信任边界：只允许引用已装配且启用的插件；不存在/停用/不可用一律报错
+// （fail-closed，由调用方把任务判失败——静默回退 native 等于偷换执行引擎）。
+func (d *Dispatcher) HarnessSelection(name string) (Selection, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Selection{}, fmt.Errorf("dispatch: review_harness 为空")
+	}
+	if d == nil || d.reg == nil {
+		return Selection{}, fmt.Errorf("dispatch: 插件登记簿未装配")
+	}
+	reg, ok := d.reg.Get(name)
+	if !ok {
+		return Selection{}, fmt.Errorf("dispatch: harness %q 未装配", name)
+	}
+	if !reg.Enabled {
+		return Selection{}, fmt.Errorf("dispatch: harness %q 已禁用", name)
+	}
+	if reg.Unavailable {
+		return Selection{}, fmt.Errorf("dispatch: harness %q 不可用：%s", name, reg.UnavailableReason)
+	}
+	return Selection{Reg: reg, Reason: "delegated"}, nil
 }

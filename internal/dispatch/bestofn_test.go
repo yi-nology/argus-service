@@ -16,7 +16,7 @@ import (
 
 // ---- aggregateSamples ----
 
-func TestAggregateSamples_ReplicationAndBump(t *testing.T) {
+func TestAggregateSamples_ReplicationNoBump(t *testing.T) {
 	// 3 采样：2 份报同一 medium 问题（同 file:line 同评语），1 份报另一 low 问题
 	same := domain.Finding{File: "a.go", Line: 3, Severity: plugin.SeverityMedium, Comment: "错误处理缺失"}
 	results := []plugin.Result{
@@ -24,7 +24,7 @@ func TestAggregateSamples_ReplicationAndBump(t *testing.T) {
 		{Findings: []domain.Finding{same}},
 		{Findings: []domain.Finding{same}},
 	}
-	agg := aggregateSamples(3, 3, results)
+	agg := aggregateSamples(3, 3, results, nil)
 	if len(agg.Findings) != 2 {
 		t.Fatalf("应聚合为 2 条，got %d", len(agg.Findings))
 	}
@@ -32,8 +32,8 @@ func TestAggregateSamples_ReplicationAndBump(t *testing.T) {
 	if first.File != "a.go" {
 		t.Fatalf("首条应保持采样序 a.go，got %s", first.File)
 	}
-	if first.Severity != plugin.SeverityHigh {
-		t.Fatalf("复现 3/3 应升一级 medium→high，got %s", first.Severity)
+	if first.Severity != plugin.SeverityMedium {
+		t.Fatalf("复现只写 Samples、不上调严重度，got %s", first.Severity)
 	}
 	if first.Samples != "3/3" {
 		t.Fatalf("Samples=3/3，got %q", first.Samples)
@@ -54,7 +54,7 @@ func TestAggregateSamples_WordDriftMerges(t *testing.T) {
 		{Findings: []domain.Finding{{File: "a.go", Line: 4, Severity: plugin.SeverityMedium, Comment: "error handling missing"}}},
 		{Findings: []domain.Finding{{File: "a.go", Line: 30, Severity: plugin.SeverityLow, Comment: "error handling missing"}}},
 	}
-	agg := aggregateSamples(3, 3, results)
+	agg := aggregateSamples(3, 3, results, nil)
 	if len(agg.Findings) != 2 {
 		t.Fatalf("漂移措辞应并为一组 + 独立行号一条，got %d", len(agg.Findings))
 	}
@@ -71,7 +71,7 @@ func TestAggregateSamples_PartialFailureNote(t *testing.T) {
 		{Findings: []domain.Finding{{File: "a.go", Line: 3, Severity: plugin.SeverityMedium, Comment: "x"}}},
 		{Findings: []domain.Finding{{File: "a.go", Line: 3, Severity: plugin.SeverityMedium, Comment: "x"}}},
 	}
-	agg := aggregateSamples(3, 2, results)
+	agg := aggregateSamples(3, 2, results, nil)
 	if !strings.Contains(agg.Notes, plugin.DegradationMarker) || !strings.Contains(agg.Notes, "2/3") {
 		t.Fatalf("部分成功应有降级注记，notes=%q", agg.Notes)
 	}
@@ -86,13 +86,6 @@ func TestClampReviewN(t *testing.T) {
 		if got := ClampReviewN(in); got != want {
 			t.Fatalf("ClampReviewN(%d)=%d，want %d", in, got, want)
 		}
-	}
-}
-
-func TestBumpSeverity(t *testing.T) {
-	if BumpSeverity(plugin.SeverityLow) != plugin.SeverityMedium || BumpSeverity(plugin.SeverityMedium) != plugin.SeverityHigh ||
-		BumpSeverity(plugin.SeverityHigh) != plugin.SeverityHigh {
-		t.Fatal("升级链 low→medium→high→high 不符")
 	}
 }
 
@@ -280,5 +273,27 @@ func TestDispatcher_RunReviewNTaskOverride(t *testing.T) {
 	}
 	if fs := outcomes2[0].Result.Findings; len(fs) != 1 || fs[0].Samples != "" {
 		t.Fatalf("任务级 1 应覆盖 manifest 3 关采样（无 Samples 标）: %+v", fs)
+	}
+}
+
+func TestAggregateSampleStatus(t *testing.T) {
+	cases := []struct {
+		name    string
+		results []plugin.Result
+		failed  []plugin.ExecutionStatus
+		want    plugin.ExecutionStatus
+	}{
+		{"全部 completed", []plugin.Result{{Status: plugin.StatusCompleted}}, nil, plugin.StatusCompleted},
+		{"一份 partial", []plugin.Result{{Status: plugin.StatusCompleted}, {Status: plugin.StatusPartial}}, nil, plugin.StatusPartial},
+		{"成功+失败采样", []plugin.Result{{Status: plugin.StatusCompleted}}, []plugin.ExecutionStatus{plugin.StatusFailed}, plugin.StatusPartial},
+		{"全部失败取最差", nil, []plugin.ExecutionStatus{plugin.StatusTimeout, plugin.StatusFailed}, plugin.StatusFailed},
+		{"无结果无失败兜底 failed", nil, nil, plugin.StatusFailed},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := aggregateSampleStatus(c.results, c.failed); got != c.want {
+				t.Fatalf("aggregateSampleStatus=%q，期望 %q", got, c.want)
+			}
+		})
 	}
 }

@@ -372,6 +372,15 @@ func loadTaskKnobs(r *Runner, ctx context.Context, task *storage.Task) taskKnobs
 			k.taskTokenBudget = int(float64(k.taskTokenBudget) * scale)
 		}
 	}
+	// V11 B3 执行模式：Parse 已校验词表；这里取生效值（未设置 = native）。
+	k.reviewExecution = rs.ReviewExecutionOf()
+	if rs.ReviewHarness != nil {
+		k.reviewHarness = *rs.ReviewHarness
+	}
+	if k.reviewExecution == "delegated" {
+		r.Log.Info("argus.runner.delegated_selected", "task", task.ID,
+			"repo", task.Owner+"/"+task.Repo, "harness", k.reviewHarness)
+	}
 	if k.reportTemplate != "" && !reporttmpl.IsValid(k.reportTemplate) {
 		r.Log.Warn("argus.runner.knobs_template_invalid", "task", task.ID,
 			"repo", task.Owner+"/"+task.Repo, "value", k.reportTemplate)

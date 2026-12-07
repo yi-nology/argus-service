@@ -43,6 +43,10 @@ type Result struct {
 	Verdict  string            // approve|comment|request_changes（可空；R5 不读模型自评 verdict）
 	Artifact map[string]string // 插件特有结构化产物（如 ComplianceReport JSON）
 	Notes    string
+	// Status 执行完整性（V11 B1；空 = completed，兼容存量适配器/第三方插件）。
+	Status ExecutionStatus
+	// Coverage 审查覆盖范围（nil = 未知；不因 nil 单独失败）。
+	Coverage *Coverage
 }
 
 // ArtifactReviewGuidelines Task.Artifacts 键：仓库级自定义审查指引正文
@@ -146,6 +150,10 @@ const (
 const (
 	ArtifactComplianceReport = "compliance_report"
 	ArtifactRule             = "rule"
+	// ArtifactRequirementSpec delegated envelope 的 R1 产出（V11 B3-b）。
+	ArtifactRequirementSpec = "requirement_spec"
+	// ArtifactHarnessSummary delegated envelope 的一句话结论（报告变更摘要位）。
+	ArtifactHarnessSummary = "harness_summary"
 )
 
 // ArtifactTrigger TaskAPI 建任务元数据键：触发来源标注（如 comment:review 重审）。

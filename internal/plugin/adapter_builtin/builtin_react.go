@@ -69,6 +69,7 @@ func (r *Reviewer) Invoke(ctx context.Context, task plugin.Task) (plugin.Result,
 		// 两种审查强度；Merger 把含标记的 Notes 行透出为报告 Degraded。
 		res, serr := r.invokeSingle(ctx, task)
 		if serr == nil {
+			res.Status = plugin.StatusPartial
 			res.Notes = strings.TrimSpace(res.Notes + "\n" + plugin.DegradationMarker +
 				" ReAct 执行失败，已降级为单轮审查（无工具核实，覆盖深度受限）")
 		}
@@ -180,7 +181,7 @@ func (r *Reviewer) invokeReAct(ctx context.Context, task plugin.Task) (plugin.Re
 	for i := range out.Findings {
 		out.Findings[i].By = r.manifest.Name
 	}
-	return plugin.Result{Findings: out.Findings, Notes: out.Notes}, nil
+	return plugin.Result{Findings: out.Findings, Notes: out.Notes, Status: plugin.StatusCompleted}, nil
 }
 
 // invokeSingle 单轮调用（原路径；ReAct 的降级兜底）。
@@ -210,5 +211,5 @@ func (r *Reviewer) invokeSingle(ctx context.Context, task plugin.Task) (plugin.R
 	for i := range out.Findings {
 		out.Findings[i].By = r.manifest.Name
 	}
-	return plugin.Result{Findings: out.Findings, Notes: out.Notes}, nil
+	return plugin.Result{Findings: out.Findings, Notes: out.Notes, Status: plugin.StatusCompleted}, nil
 }

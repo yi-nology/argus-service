@@ -22,6 +22,9 @@ func renderAnalyst(r Report) string {
 	var b strings.Builder
 	b.WriteString(ReportHeaderHTML(r.TaskID, r.HeadSHA, r.Version))
 	b.WriteString("\n## 🔬 Argus 深度审查报告")
+	if line := executionModeLine(r); line != "" {
+		b.WriteString("\n" + line + "\n")
+	}
 
 	// 一段话总结：结论 + 变更规模（复用 VerdictText，R5 裁决口径不动）。
 	fmt.Fprintf(&b, "\n\n**结论：%s。**", r.VerdictText)
@@ -311,6 +314,13 @@ func renderDegradedAndCompleteness(b *strings.Builder, r Report) {
 		b.WriteString("\n<details><summary>插件降级说明</summary>\n\n")
 		for _, d := range r.Degraded {
 			fmt.Fprintf(b, "- %s\n", fence.EscapeUntrusted(d))
+		}
+		b.WriteString("\n</details>\n")
+	}
+	if len(r.Coverage) > 0 {
+		b.WriteString("\n<details><summary>覆盖范围</summary>\n\n")
+		for _, c := range r.Coverage {
+			fmt.Fprintf(b, "- %s\n", fence.EscapeUntrusted(c))
 		}
 		b.WriteString("\n</details>\n")
 	}

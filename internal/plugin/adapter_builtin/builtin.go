@@ -68,6 +68,7 @@ func (p *CompliancePlugin) Invoke(ctx context.Context, task plugin.Task) (plugin
 	return plugin.Result{
 		Findings: findings,
 		Verdict:  out.Verdict,
+		Status:   plugin.StatusCompleted,
 		Artifact: map[string]string{
 			plugin.ArtifactComplianceReport: string(reportJSON),
 			plugin.ArtifactRule:             out.Rule,

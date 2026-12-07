@@ -198,6 +198,9 @@ func TestInvoke_ReActFailuresDegradeToSingle(t *testing.T) {
 			if !strings.Contains(res.Notes, plugin.DegradationMarker) {
 				t.Fatalf("Notes 应带降级标记: %q", res.Notes)
 			}
+			if res.Status != plugin.StatusPartial {
+				t.Fatalf("降级到单轮必须落 partial，得到 %q", res.Status)
+			}
 		})
 	}
 }

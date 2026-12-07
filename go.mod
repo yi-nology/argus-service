@@ -13,32 +13,32 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.7.0
-	github.com/oagentkit/agent v0.17.0
-	github.com/oagentkit/guardx v0.30.0
+	github.com/oagentkit/agent v0.17.1
+	github.com/oagentkit/guardx v0.30.1
 	github.com/oagentkit/llm v0.27.0
-	github.com/oagentkit/mcpkit v0.15.0
+	github.com/oagentkit/mcpkit v0.15.1
 	github.com/oagentkit/obs v0.9.18
 	github.com/oagentkit/queue v0.13.0
 	github.com/oagentkit/rag v0.13.0
-	github.com/oagentkit/runtime v0.14.0
+	github.com/oagentkit/runtime v0.14.1
 	github.com/oagentkit/skillkit v0.10.7
 	github.com/oagentkit/textx v0.14.0
 	github.com/oagentkit/textx/gotyped v0.13.0
-	github.com/oagentkit/toolgate v0.17.5
+	github.com/oagentkit/toolgate v0.17.6
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
 	github.com/oekit/authx v0.17.1
 	github.com/oekit/bootstrap v0.9.1
-	github.com/oekit/concurrency v0.43.0
+	github.com/oekit/concurrency v0.43.2
 	github.com/oekit/core v0.21.0
 	github.com/oekit/data v0.26.2
 	github.com/oekit/gormx v0.16.1
 	github.com/oekit/hertz v0.19.1
 	github.com/oekit/hertz/validatorh v0.1.1
-	github.com/oekit/logx v0.14.0
+	github.com/oekit/logx v0.15.0
 	github.com/oekit/metrics v0.4.3
 	github.com/oekit/middleware v0.27.2
-	github.com/oekit/pkg v0.69.0
+	github.com/oekit/pkg v0.71.0
 	github.com/oekit/tracing v0.5.1
 	github.com/oekit/tracing/gormotel v0.1.0
 	github.com/prometheus/client_golang v1.25.0
@@ -47,8 +47,8 @@ require (
 	github.com/yi-nology/agent-memory v0.16.0
 	github.com/yi-nology/go-git-platform v1.2.0
 	github.com/yi-nology/go-gitcode v0.18.0
-	github.com/yi-nology/goagent-kernel v0.80.0
-	github.com/yi-nology/goagent-runtime v0.10.0
+	github.com/yi-nology/goagent-kernel v0.85.0
+	github.com/yi-nology/goagent-runtime v0.13.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
