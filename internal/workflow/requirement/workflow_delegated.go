@@ -35,7 +35,7 @@ func (w *Workflow) RunDelegated(ctx context.Context, task plugin.Task, budget *l
 	if w.Dispatcher == nil {
 		return nil, fmt.Errorf("delegated: 插件登记簿未装配")
 	}
-	sel, err := w.Dispatcher.HarnessSelection(harnessName)
+	sel, err := w.Dispatcher.HarnessSelection(ctx, harnessName)
 	if err != nil {
 		return nil, fmt.Errorf("delegated: %w", err)
 	}

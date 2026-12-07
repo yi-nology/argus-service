@@ -121,7 +121,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	plan := &reviewBotPlan{Artifacts: map[string]string{}}
 	if len(delegated) == 1 {
 		it := delegated[0]
-		if _, err := r.Dispatcher.HarnessSelection(it.cfg.Harness); err != nil {
+		if _, err := r.Dispatcher.HarnessSelection(ctx, it.cfg.Harness); err != nil {
 			return knobs, nil, fmt.Errorf("delegated Bot %q: %w", it.cfg.Slug, err)
 		}
 		knobs.reviewExecution = "delegated"
@@ -148,7 +148,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 			GateMode:     it.cfg.EffectiveGateMode(),
 			Advisory:     it.cfg.EffectiveGateMode() == bot.GateAdvisory,
 		}
-		sel, err := r.Dispatcher.BotSelection(it.cfg.Harness, spec)
+		sel, err := r.Dispatcher.BotSelection(ctx, it.cfg.Harness, spec)
 		if err != nil {
 			return knobs, nil, fmt.Errorf("bot %q: %w", it.cfg.Slug, err)
 		}

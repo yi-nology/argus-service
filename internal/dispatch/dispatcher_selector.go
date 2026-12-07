@@ -60,6 +60,24 @@ func (s *selector) effectiveEnabled(reg *Registration) bool {
 	return reg.Enabled
 }
 
+// harnessEnabled 是 effectiveEnabled 的运行期查询版：V12 的 BotSelection /
+// HarnessSelection 在 Select 之外显式指定 harness，不经过 selector，必须复用
+// 同一套生效值语义，否则 /agents 覆盖层会把 yaml 停用但已启用的 harness
+// 误判为不可用（43 实测：correctness 停用 + 覆盖启用 → bot 任务失败）。
+func (d *Dispatcher) harnessEnabled(ctx context.Context, reg *Registration) bool {
+	if reg == nil || reg.Unavailable {
+		return false
+	}
+	if d != nil && d.overridesProvider != nil {
+		if m := d.overridesProvider(ctx); m != nil {
+			if v, ok := m[reg.Manifest.Name]; ok {
+				return v
+			}
+		}
+	}
+	return reg.Enabled
+}
+
 // add 入选门：enabled × consensus 排除 × skills 交集 × 去重（保留首个原因）。
 func (s *selector) add(reg *Registration, reason string) {
 	if !s.effectiveEnabled(reg) {
