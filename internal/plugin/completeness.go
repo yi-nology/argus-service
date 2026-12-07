@@ -16,9 +16,10 @@ const (
 
 // CompletenessPolicy 词表（ARGUS_COMPLETENESS_POLICY）。
 const (
-	// CompletenessAnnotate 默认：失败项只追加报告降级注记，不改 verdict。
+	// CompletenessAnnotate 显式回退：失败项只追加报告降级注记，不改 verdict。
+	// 缺省是 CompletenessDemote（v6.3.0 合并门禁 fail-closed），本值须显式配置。
 	CompletenessAnnotate = "annotate"
-	// CompletenessDemote 降级门：任一检查不过时 APPROVE→COMMENT（rule=R5.C）。
+	// CompletenessDemote 降级门（缺省）：任一检查不过时 APPROVE→COMMENT（rule=R5.C）。
 	CompletenessDemote = "demote"
 )
 

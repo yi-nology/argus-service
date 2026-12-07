@@ -7,11 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/oagentkit/tools/workcopy"
 	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/config"
@@ -301,4 +303,42 @@ func TestEffectResourceEncodersParseBack(t *testing.T) {
 	if tid, _, _, _, ok := effect.ParseResourceTenant(legacy); !ok || tid != tenant.Default {
 		t.Fatalf("legacy 资源应归 default 租户: %q → %q", legacy, tid)
 	}
+}
+
+// G6 契约：DryRun 任务不施加任何外部副作用——verifyFixes 的修复推送环
+// （commit/push/开 PR）与 confirm 落票必须整体跳过，本地验证标注照常。
+func TestVerifyFixesDryRunSkipsPushRing(t *testing.T) {
+	work, bare := initCASFixture(t)
+	st := gateStore(t)
+	r := casRunner(st)
+	r.WC = workcopy.NewPool(t.TempDir(), logx.Nop())
+	r.WC.CredentialOf = func(string) (string, string, bool) { return "file://" + bare, "x", true }
+	pr := gatePR("42", "feature/a")
+	pr.HeadSHA = strings.TrimSpace(mustRevParse(t, work, "HEAD"))
+	pr.DefaultBranch = "feature/a"
+
+	// workcopy Ensure 按平台惯例取 refs/pull/<n>/head——夹具仓补上该 ref
+	gitExec(t, bare, "update-ref", "refs/pull/42/head", strings.TrimSpace(mustRevParse(t, work, "HEAD")))
+
+	task := &storage.Task{ID: "t-dryrun-1", DryRun: true}
+	out := &plugin.WorkflowOutput{Merged: &plugin.MergedFindings{
+		Findings: []domain.Finding{{File: "a.go", Line: 1, SuggestedFix: "line-one-fixed\nline-two\nline-three\n"}},
+	}}
+	// Ensure 会按 key 克隆/取用副本；DryRun 下即便验证通过也绝不推送。
+	ctx := context.Background()
+	verifyFixes(r, ctx, task, pr, out)
+
+	ref := exec.Command("git", "-C", bare, "rev-parse", "--verify", "-q", "refs/heads/argus/fix/42")
+	if out, _ := ref.Output(); strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("DryRun 不得建立修复分支: %s", out)
+	}
+}
+
+func mustRevParse(t *testing.T, dir, ref string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", ref).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
