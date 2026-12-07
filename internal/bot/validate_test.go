@@ -38,7 +38,7 @@ func TestValidateRejects(t *testing.T) {
 			}
 		}, "skill_refs"},
 		{"path absolute", func(c *Config) { c.Triggers.Paths = []string{"/etc/passwd"} }, "相对路径"},
-		{"path dotdot", func(c *Config) { c.Triggers.Paths = []string{"a/../b"} }, ".."},
+		{"path dotdot", func(c *Config) { c.Triggers.Paths = []string{"a/../b"} }, "上级目录"},
 		{"path backslash", func(c *Config) { c.Triggers.Paths = []string{`a\b`} }, "反斜杠"},
 		{"path empty", func(c *Config) { c.Triggers.Paths = []string{" "} }, "不能为空"},
 		{"label empty", func(c *Config) { c.Triggers.Labels = []string{""} }, "不能为空"},
