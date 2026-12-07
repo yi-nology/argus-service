@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -22,6 +23,10 @@ type BotSpec struct {
 	Instructions string
 	GateMode     string
 	Advisory     bool
+	// TimeoutSeconds / MaxReviewN 执行画像（V12-b 设计 §11.1：Bot 级覆盖，
+	// 只影响本次 Selection 的 manifest 副本，不改 Registry 共享登记）。
+	TimeoutSeconds int
+	MaxReviewN     int
 }
 
 // BotSelection 用已装配插件合成 bot:<slug> 选择。
@@ -45,6 +50,7 @@ func (d *Dispatcher) BotSelection(ctx context.Context, harness string, spec BotS
 	}
 	m := reg.Manifest
 	m.Name = botName(slug)
+	applyBotLimits(&m, spec.TimeoutSeconds, spec.MaxReviewN)
 	return Selection{
 		Reg: &Registration{
 			Manifest:  m,
@@ -54,6 +60,29 @@ func (d *Dispatcher) BotSelection(ctx context.Context, harness string, spec BotS
 		},
 		Reason: botName(slug),
 	}, nil
+}
+
+// applyBotLimits 把 Bot 执行画像套到 manifest 副本（0 = 沿用 harness 缺省）。
+func applyBotLimits(m *plugin.AgentManifest, timeoutSeconds, maxReviewN int) {
+	if timeoutSeconds > 0 {
+		m.Timeout = time.Duration(timeoutSeconds) * time.Second
+	}
+	if maxReviewN > 0 {
+		m.ReviewN = ClampReviewN(maxReviewN)
+	}
+}
+
+// WithSelectionOptions delegated Bot 的执行画像覆盖：HarnessSelection 返回的
+// Registration 是 Registry 共享对象，必须深拷贝 manifest 后再改（否则会影响
+// 其它任务/其它 Bot 的同一 harness）。
+func WithSelectionOptions(sel Selection, timeoutSeconds, maxReviewN int) Selection {
+	if sel.Reg == nil {
+		return sel
+	}
+	reg := *sel.Reg
+	applyBotLimits(&reg.Manifest, timeoutSeconds, maxReviewN)
+	sel.Reg = &reg
+	return sel
 }
 
 func botName(slug string) string { return "bot:" + slug }

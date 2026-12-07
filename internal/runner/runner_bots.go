@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,9 @@ type reviewBotPlan struct {
 	Artifacts  map[string]string
 	Summary    string
 	Delegated  bool
+	// Explicit 绑定存在但 triggers 过滤后为空：R4 必须显式空选择集，
+	// 不得回退 SelectCtx（绑定=替换语义，V12 设计 §11.1）。
+	Explicit bool
 }
 
 // loadReviewBotItem 加载 Bot 与指定版本配置（version<=0 = current_version）。
@@ -58,7 +62,9 @@ func (r *Runner) loadReviewBotItem(ctx context.Context, botID string, version in
 
 // resolveReviewBots 读取当前任务/PR 的 Bot 选择并生成执行计划。
 // 优先级：dry-run 的 bot_override > 仓库绑定；无任何来源返回 nil plan。
-func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *plugin.PRContext, knobs taskKnobs) (taskKnobs, *reviewBotPlan, error) {
+// 绑定来源先过 triggers（V12 设计 §11.1）；dry-run override 显式指定 Bot，豁免触发条件。
+func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *plugin.PRContext,
+	diff *plugin.DiffContext, knobs taskKnobs) (taskKnobs, *reviewBotPlan, error) {
 	if r == nil || r.Store == nil || r.Dispatcher == nil || pr == nil {
 		return knobs, nil, nil
 	}
@@ -66,6 +72,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 		return knobs, nil, nil
 	}
 	items := make([]reviewBotItem, 0, 4)
+	fromOverride := false
 	// V12-c dry-run 覆盖：只跑指定 Bot（不读仓库绑定）。
 	if task != nil {
 		if raw := strings.TrimSpace(storage.DecodeJSONMap(task.ArtifactsJSON)[plugin.ArtifactBotOverride]); raw != "" {
@@ -81,6 +88,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 				return knobs, nil, err
 			}
 			items = append(items, it)
+			fromOverride = true
 		}
 	}
 	if len(items) == 0 {
@@ -99,6 +107,19 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 			}
 			it.bind = b
 			items = append(items, it)
+		}
+	}
+	if !fromOverride {
+		items = filterReviewBotsByTriggers(items, diff, pr)
+		if len(items) == 0 {
+			// 绑定存在但无 Bot 命中：替换语义下必须显式空选择集，
+			// 不能让 R4 回退 SelectCtx（否则等于忽略绑定）。
+			knobs.reviewExecution = "native"
+			knobs.reviewHarness = ""
+			plan := &reviewBotPlan{Artifacts: map[string]string{}, Explicit: true,
+				Summary: "无 Bot 命中 triggers（本次跳过 Bot 审查）"}
+			plan.Artifacts[plugin.ArtifactBotSummary] = plan.Summary
+			return knobs, plan, nil
 		}
 	}
 
@@ -131,6 +152,8 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 		plan.Artifacts[plugin.ArtifactBotSlug] = it.cfg.Slug
 		plan.Artifacts[plugin.ArtifactBotVersion] = strconv.Itoa(it.rb.CurrentVersion)
 		plan.Artifacts[plugin.ArtifactBotGateMode] = it.cfg.EffectiveGateMode()
+		plan.Artifacts[plugin.ArtifactBotTimeoutSeconds] = strconv.Itoa(it.cfg.Execution.EffectiveTimeoutSeconds())
+		plan.Artifacts[plugin.ArtifactBotReviewN] = strconv.Itoa(it.cfg.Execution.EffectiveMaxReviewN())
 		plan.Summary = fmt.Sprintf("%s@v%d（%s，delegated）", it.cfg.Slug, it.rb.CurrentVersion, it.cfg.Harness)
 		plan.Artifacts[plugin.ArtifactBotSummary] = plan.Summary
 		return knobs, plan, nil
@@ -142,11 +165,13 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	parts := make([]string, 0, len(natives))
 	for _, it := range natives {
 		spec := dispatch.BotSpec{
-			Slug:         it.cfg.Slug,
-			Version:      it.rb.CurrentVersion,
-			Instructions: it.cfg.Instructions,
-			GateMode:     it.cfg.EffectiveGateMode(),
-			Advisory:     it.cfg.EffectiveGateMode() == bot.GateAdvisory,
+			Slug:           it.cfg.Slug,
+			Version:        it.rb.CurrentVersion,
+			Instructions:   it.cfg.Instructions,
+			GateMode:       it.cfg.EffectiveGateMode(),
+			Advisory:       it.cfg.EffectiveGateMode() == bot.GateAdvisory,
+			TimeoutSeconds: it.cfg.Execution.EffectiveTimeoutSeconds(),
+			MaxReviewN:     it.cfg.Execution.EffectiveMaxReviewN(),
 		}
 		sel, err := r.Dispatcher.BotSelection(ctx, it.cfg.Harness, spec)
 		if err != nil {
@@ -159,4 +184,44 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	plan.Summary = strings.Join(parts, "、")
 	plan.Artifacts[plugin.ArtifactBotSummary] = plan.Summary
 	return knobs, plan, nil
+}
+
+// filterReviewBotsByTriggers 按 V12 设计 §11.1 过滤绑定 Bot：
+// paths/labels/events 任一命中即参与；三者全空 = 永不触发。
+//
+// 与插件 Trigger.Match 的差异是刻意的：插件默认面「全空 = 总是触发」，
+// Bot 是显式绑定的专家，未声明条件时不应自动接管整个仓库。
+func filterReviewBotsByTriggers(items []reviewBotItem, diff *plugin.DiffContext, pr *plugin.PRContext) []reviewBotItem {
+	var files []string
+	if diff != nil {
+		files = make([]string, 0, len(diff.Files))
+		for _, f := range diff.Files {
+			files = append(files, f.Path)
+		}
+	}
+	kept := make([]reviewBotItem, 0, len(items))
+	for _, it := range items {
+		if reviewBotTriggerHit(it.cfg.Triggers, files, pr.Labels, pr.EventType) {
+			kept = append(kept, it)
+		}
+	}
+	return kept
+}
+
+// reviewBotTriggerHit 条件命中判定（类型间 OR，类型内 OR——任一值命中即参与）。
+// Events 配置但 eventType 为空（CLI/手动任务）视为命中，避免手工任务被静默跳过。
+func reviewBotTriggerHit(t bot.Triggers, files, labels []string, eventType string) bool {
+	if len(t.Paths) == 0 && len(t.Labels) == 0 && len(t.Events) == 0 {
+		return false
+	}
+	if len(t.Paths) > 0 && plugin.MatchAnyGlob(t.Paths, files) {
+		return true
+	}
+	if len(t.Labels) > 0 && plugin.ListOverlap(t.Labels, labels) {
+		return true
+	}
+	if len(t.Events) > 0 && (eventType == "" || slices.Contains(t.Events, eventType)) {
+		return true
+	}
+	return false
 }

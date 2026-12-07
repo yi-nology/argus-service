@@ -65,6 +65,16 @@ func reviewBotValidateHarness(s *Service, ctx context.Context, cfg bot.Config) (
 	if cfg.EffectiveExecutionMode() == bot.ExecutionDelegated && reg.Manifest.Kind == plugin.KindBuiltin {
 		return http.StatusBadRequest, "delegated 模式需要外部 Harness 适配器（builtin 插件不支持 envelope）"
 	}
+	// 设计 §10.3：sandbox 只能收窄；当前插件执行面没有写/网络权限接线，
+	// 只接受 readonly（留空取默认 readonly），其余一律 fail-closed 拒绝。
+	if sb := cfg.Execution.EffectiveSandbox(); sb != bot.SandboxReadonly {
+		return http.StatusConflict, "当前部署仅允许 readonly 沙箱（execution.sandbox 写/网络权限未接线）"
+	}
+	// 设计 §10.3：model 覆盖只在 Harness 支持时生效；当前无适配器支持，
+	// 非空即拒绝（不静默忽略）。
+	if strings.TrimSpace(cfg.Model) != "" {
+		return http.StatusBadRequest, "当前 Harness 不支持 model 覆盖（V12 未接线），请将 model 留空"
+	}
 	return 0, ""
 }
 

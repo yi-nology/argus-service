@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oekit/logx"
 
@@ -49,6 +50,13 @@ func botRunnerService(t *testing.T) (*Runner, *storage.Store) {
 
 func createRunnerBot(t *testing.T, st *storage.Store, ctx context.Context, slug, mode, gate string) *storage.ReviewBot {
 	t.Helper()
+	return createRunnerBotTriggers(t, st, ctx, slug, mode, gate,
+		`{"paths":["**/*.go"]}`, bot.Triggers{Paths: []string{"**/*.go"}})
+}
+
+func createRunnerBotTriggers(t *testing.T, st *storage.Store, ctx context.Context,
+	slug, mode, gate, triggersJSON string, trig bot.Triggers) *storage.ReviewBot {
+	t.Helper()
 	rb := storage.NewReviewBot("tester")
 	rb.Slug = slug
 	rb.Name = slug
@@ -59,20 +67,26 @@ func createRunnerBot(t *testing.T, st *storage.Store, ctx context.Context, slug,
 	rb.Instructions = "检查正确性。"
 	rb.SchemaVersion = bot.SchemaV1
 	rb.SkillRefsJSON = "[]"
-	rb.TriggersJSON = "{}"
-	rb.ExecutionJSON = `{"timeout_seconds":900,"sandbox":"readonly","max_review_n":1}`
+	rb.TriggersJSON = triggersJSON
+	rb.ExecutionJSON = `{"timeout_seconds":120,"sandbox":"readonly","max_review_n":2}`
 	if err := st.CreateReviewBot(ctx, rb); err != nil {
 		t.Fatal(err)
 	}
 	cfg := bot.Config{
 		SchemaVersion: bot.SchemaV1, Slug: slug, Name: slug, Role: bot.RoleGeneral,
 		Harness: "correctness", ExecutionMode: mode, GateMode: gate, Instructions: rb.Instructions,
+		Triggers:  trig,
+		Execution: bot.Execution{TimeoutSeconds: 120, Sandbox: bot.SandboxReadonly, MaxReviewN: 2},
 	}
 	raw, _ := json.Marshal(cfg)
 	if _, err := st.PublishReviewBotVersion(ctx, rb.ID, 0, string(raw), "", "tester"); err != nil {
 		t.Fatal(err)
 	}
 	return rb
+}
+
+func botTestDiff() *plugin.DiffContext {
+	return &plugin.DiffContext{Files: []plugin.DiffFile{{Path: "a.go"}}}
 }
 
 func bindRunnerBot(t *testing.T, st *storage.Store, ctx context.Context, botID, repo string) {
@@ -90,14 +104,14 @@ func TestResolveReviewBotsNativeAndDelegated(t *testing.T) {
 	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "native"}
 
 	// 无绑定 → 回退
-	if _, plan, err := r.resolveReviewBots(ctx, nil, pr, taskKnobs{}); err != nil || plan != nil {
+	if _, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{}); err != nil || plan != nil {
 		t.Fatalf("no-binding should return nil plan: %v %+v", err, plan)
 	}
 
 	// native advisory
 	rb := createRunnerBot(t, st, ctx, "adv-bot", bot.ExecutionNative, bot.GateAdvisory)
 	bindRunnerBot(t, st, ctx, rb.ID, "native")
-	knobs, plan, err := r.resolveReviewBots(ctx, nil, pr, taskKnobs{})
+	knobs, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
 	if err != nil || plan == nil || len(plan.Selections) != 1 {
 		t.Fatalf("native resolve: err=%v plan=%+v", err, plan)
 	}
@@ -111,6 +125,11 @@ func TestResolveReviewBotsNativeAndDelegated(t *testing.T) {
 	if sel.Reg.Manifest.Name != "bot:adv-bot" {
 		t.Fatalf("manifest=%+v", sel.Reg.Manifest)
 	}
+	// 执行画像：Bot 的 timeout/max_review_n 必须落到 Selection manifest 副本。
+	if sel.Reg.Manifest.Timeout != 120*time.Second || sel.Reg.Manifest.ReviewN != 2 {
+		t.Fatalf("execution profile not applied: timeout=%v reviewN=%d",
+			sel.Reg.Manifest.Timeout, sel.Reg.Manifest.ReviewN)
+	}
 	res, err := sel.Reg.Plugin.Invoke(ctx, plugin.Task{})
 	if err != nil || len(res.Findings) != 1 || !res.Findings[0].Advisory || res.Findings[0].By != "bot:adv-bot" {
 		t.Fatalf("invoke: %+v %v", res.Findings, err)
@@ -121,7 +140,7 @@ func TestResolveReviewBotsNativeAndDelegated(t *testing.T) {
 	artJSON, _ := json.Marshal(map[string]string{plugin.ArtifactBotOverride: string(ov)})
 	overrideTask := &storage.Task{ArtifactsJSON: string(artJSON)}
 	knobs, plan, err = r.resolveReviewBots(ctx, overrideTask,
-		&plugin.PRContext{Platform: "github", Owner: "acme", Repo: "no-binding"}, taskKnobs{})
+		&plugin.PRContext{Platform: "github", Owner: "acme", Repo: "no-binding"}, nil, taskKnobs{})
 	if err != nil || plan == nil || len(plan.Selections) != 1 {
 		t.Fatalf("override resolve: err=%v plan=%+v", err, plan)
 	}
@@ -136,7 +155,7 @@ func TestResolveReviewBotsNativeAndDelegated(t *testing.T) {
 	rbD := createRunnerBot(t, st, ctx, "del-bot", bot.ExecutionDelegated, bot.GateBlocking)
 	bindRunnerBot(t, st, ctx, rbD.ID, "delegated")
 	prD := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "delegated"}
-	knobs, plan, err = r.resolveReviewBots(ctx, nil, prD, taskKnobs{})
+	knobs, plan, err = r.resolveReviewBots(ctx, nil, prD, botTestDiff(), taskKnobs{})
 	if err != nil || plan == nil || !plan.Delegated {
 		t.Fatalf("delegated resolve: err=%v plan=%+v", err, plan)
 	}
@@ -145,6 +164,52 @@ func TestResolveReviewBotsNativeAndDelegated(t *testing.T) {
 	}
 	if plan.Artifacts[plugin.ArtifactBotSlug] != "del-bot" || plan.Artifacts[plugin.ArtifactBotInstructions] == "" {
 		t.Fatalf("delegated artifacts=%+v", plan.Artifacts)
+	}
+	if plan.Artifacts[plugin.ArtifactBotTimeoutSeconds] != "120" || plan.Artifacts[plugin.ArtifactBotReviewN] != "2" {
+		t.Fatalf("delegated execution profile artifacts=%+v", plan.Artifacts)
+	}
+}
+
+func TestResolveReviewBotsTriggers(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+
+	// 不命中：py-only Bot 绑到 Go 改动 → 显式空选择集（不得回退 SelectCtx）。
+	rbPy := createRunnerBotTriggers(t, st, ctx, "py-only", bot.ExecutionNative, bot.GateAdvisory,
+		`{"paths":["**/*.py"]}`, bot.Triggers{Paths: []string{"**/*.py"}})
+	bindRunnerBot(t, st, ctx, rbPy.ID, "trigger-miss")
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "trigger-miss"}
+	knobs, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || !plan.Explicit || len(plan.Selections) != 0 {
+		t.Fatalf("miss should be explicit empty plan: err=%v plan=%+v", err, plan)
+	}
+	if knobs.reviewExecution != "native" || knobs.reviewHarness != "" {
+		t.Fatalf("miss knobs=%+v", knobs)
+	}
+	if !strings.Contains(plan.Summary, "跳过") {
+		t.Fatalf("miss summary=%q", plan.Summary)
+	}
+
+	// 全空 triggers = 永不触发（V12 设计 §11.1）。
+	rbEmpty := createRunnerBotTriggers(t, st, ctx, "empty-trigger", bot.ExecutionNative, bot.GateAdvisory,
+		`{}`, bot.Triggers{})
+	bindRunnerBot(t, st, ctx, rbEmpty.ID, "trigger-empty")
+	if _, plan, err := r.resolveReviewBots(ctx, nil,
+		&plugin.PRContext{Platform: "github", Owner: "acme", Repo: "trigger-empty"}, botTestDiff(), taskKnobs{}); err != nil || plan == nil || !plan.Explicit || len(plan.Selections) != 0 {
+		t.Fatalf("empty triggers should never fire: err=%v plan=%+v", err, plan)
+	}
+
+	// 类型间 OR：paths 不中但 labels 命中 → 参与。
+	rbLabel := createRunnerBotTriggers(t, st, ctx, "label-bot", bot.ExecutionNative, bot.GateAdvisory,
+		`{"paths":["**/*.py"],"labels":["deep-review"]}`,
+		bot.Triggers{Paths: []string{"**/*.py"}, Labels: []string{"deep-review"}})
+	bindRunnerBot(t, st, ctx, rbLabel.ID, "trigger-label")
+	prLabel := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "trigger-label",
+		Labels: []string{"deep-review"}}
+	_, plan, err = r.resolveReviewBots(ctx, nil, prLabel, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || len(plan.Selections) != 1 ||
+		plan.Selections[0].Reg.Manifest.Name != "bot:label-bot" {
+		t.Fatalf("label trigger should fire: err=%v plan=%+v", err, plan)
 	}
 }
 
@@ -156,7 +221,7 @@ func TestResolveReviewBotsFailClosed(t *testing.T) {
 	rbD := createRunnerBot(t, st, ctx, "mix-delegated", bot.ExecutionDelegated, bot.GateBlocking)
 	bindRunnerBot(t, st, ctx, rbN.ID, "mixed")
 	bindRunnerBot(t, st, ctx, rbD.ID, "mixed")
-	if _, _, err := r.resolveReviewBots(ctx, nil, &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "mixed"}, taskKnobs{}); err == nil || !strings.Contains(err.Error(), "混绑") {
+	if _, _, err := r.resolveReviewBots(ctx, nil, &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "mixed"}, botTestDiff(), taskKnobs{}); err == nil || !strings.Contains(err.Error(), "混绑") {
 		t.Fatalf("mixed should fail closed: %v", err)
 	}
 
@@ -171,7 +236,7 @@ func TestResolveReviewBotsFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindRunnerBot(t, st, ctx, draft.ID, "draft")
-	if _, _, err := r.resolveReviewBots(ctx, nil, &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "draft"}, taskKnobs{}); err == nil || !strings.Contains(err.Error(), "未发布") {
+	if _, _, err := r.resolveReviewBots(ctx, nil, &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "draft"}, botTestDiff(), taskKnobs{}); err == nil || !strings.Contains(err.Error(), "未发布") {
 		t.Fatalf("draft should fail closed: %v", err)
 	}
 }

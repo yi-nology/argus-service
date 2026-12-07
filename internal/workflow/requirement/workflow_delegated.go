@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +14,18 @@ import (
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
 )
+
+// artifactInt 读取正整数 artifact（缺失/非法 = 0，沿用 harness 缺省）。
+func artifactInt(arts map[string]string, key string) int {
+	if arts == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(arts[key]))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
 
 // RunDelegated 单 Harness 全量审查（V11 B3-b）。
 //
@@ -39,6 +52,11 @@ func (w *Workflow) RunDelegated(ctx context.Context, task plugin.Task, budget *l
 	if err != nil {
 		return nil, fmt.Errorf("delegated: %w", err)
 	}
+	// V12-b：Bot 执行画像（timeout / max_review_n）由 runner 写 artifacts，
+	// 套到 Selection 的 manifest 副本上（不污染 Registry 共享登记）。
+	sel = dispatch.WithSelectionOptions(sel,
+		artifactInt(task.Artifacts, plugin.ArtifactBotTimeoutSeconds),
+		artifactInt(task.Artifacts, plugin.ArtifactBotReviewN))
 	selList := []dispatch.Selection{sel}
 	outcomes := w.Dispatcher.Run(ctx, task, selList, budget)
 

@@ -21,7 +21,7 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	pr *plugin.PRContext, rc *plugin.RepoConfig, diff *plugin.DiffContext,
 	budget *llm.Budget, knobs taskKnobs) (*plugin.Task, *plugin.WorkflowOutput, error) {
 	// V12-b：仓库绑定 Bot 优先（无绑定返回 nil plan，完全回退既有选择面）。
-	knobs, botPlan, err := r.resolveReviewBots(ctx, task, pr, knobs)
+	knobs, botPlan, err := r.resolveReviewBots(ctx, task, pr, diff, knobs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -33,9 +33,13 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 		for k, v := range botPlan.Artifacts {
 			ptask.Artifacts[k] = v
 		}
-		if len(botPlan.Selections) > 0 {
+		if len(botPlan.Selections) > 0 || botPlan.Explicit {
 			wf.BotSelections = botPlan.Selections
-			defer func() { wf.BotSelections = nil }()
+			wf.BotSelectionActive = true
+			defer func() {
+				wf.BotSelections = nil
+				wf.BotSelectionActive = false
+			}()
 		}
 	}
 	r.applyTaskReportTemplate(&ptask, task, rc, knobs)
