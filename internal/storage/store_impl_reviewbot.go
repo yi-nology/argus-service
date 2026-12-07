@@ -129,21 +129,27 @@ func updateReviewBot(s *Store, ctx context.Context, id string, u ReviewBotUpdate
 	})
 }
 
+// softDeleteReviewBot 软删除 Bot 并级联停用其绑定（设计 §9：
+// 「绑定级联停用（不物理删）」）——绑定行保留作审计/回溯，但不再参与分派，
+// 避免删除 Bot 后该仓所有任务因 stale 绑定 fail-closed。
 func softDeleteReviewBot(s *Store, ctx context.Context, id string) error {
 	now := time.Now()
 	return s.withWrite(func() error {
-		res := s.db.WithContext(ctx).Model(&ReviewBot{}).Where("id = ?", id).Updates(map[string]any{
-			"deleted_at": now,
-			"status":     bot.StatusDisabled,
-			"updated_at": now,
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			res := tx.Model(&ReviewBot{}).Where("id = ?", id).Updates(map[string]any{
+				"deleted_at": now,
+				"status":     bot.StatusDisabled,
+				"updated_at": now,
+			})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return reviewBotExistsOrNotFound(s, ctx, id)
+			}
+			return tx.Model(&ReviewBotBinding{}).Where("bot_id = ?", id).
+				Update("enabled", false).Error
 		})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return reviewBotExistsOrNotFound(s, ctx, id)
-		}
-		return nil
 	})
 }
 

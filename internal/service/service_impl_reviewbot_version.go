@@ -39,6 +39,11 @@ func publishReviewBot(s *Service, ctx context.Context, botID, note string) (any,
 	if err != nil {
 		return apiErr("存储配置非法（内部错误）"), http.StatusInternalServerError
 	}
+	// 发布是最后一闸：harness 生效值/角色/执行画像在发布时再校验一次，
+	// 防止 DB 直改或早期版本绕过 create/update 的信任锚点。
+	if status, msg := reviewBotValidateHarness(s, ctx, cfg); status != 0 {
+		return apiErr(msg), status
+	}
 	cfgJSON, err := reviewBotCanonicalJSON(cfg)
 	if err != nil {
 		return apiErr("配置校验失败：" + err.Error()), http.StatusBadRequest
@@ -170,7 +175,7 @@ func cloneReviewBot(s *Service, ctx context.Context, botID, slug, name string) (
 	rb := reviewBotStorageFromConfig(cfg, actor)
 	if err := s.Store.CreateReviewBot(ctx, rb); err != nil {
 		if errors.Is(err, storage.ErrConflict) {
-			return apiErr("slug 已被同租户其他 Bot 使用"), http.StatusConflict
+			return apiErr("slug 已被占用（同租户 Bot 或已删除 Bot 的历史保留）"), http.StatusConflict
 		}
 		return apiErr("克隆 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
 	}
@@ -233,7 +238,7 @@ func importReviewBot(s *Service, ctx context.Context, body []byte, slug, name st
 	rb := reviewBotStorageFromConfig(cfg, actor)
 	if err := s.Store.CreateReviewBot(ctx, rb); err != nil {
 		if errors.Is(err, storage.ErrConflict) {
-			return apiErr("slug 已被同租户其他 Bot 使用"), http.StatusConflict
+			return apiErr("slug 已被占用（同租户 Bot 或已删除 Bot 的历史保留）"), http.StatusConflict
 		}
 		return apiErr("导入 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
 	}
@@ -261,15 +266,20 @@ func listReviewBotVersions(s *Service, ctx context.Context, botID string, limit,
 	if strings.TrimSpace(botID) == "" {
 		return apiErr("botId 不能为空"), http.StatusBadRequest
 	}
-	if _, err := s.Store.GetReviewBot(ctx, botID); err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
-			return apiErr("ReviewBot 不存在"), http.StatusNotFound
-		}
-		return apiErr("查询 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
-	}
+	// 先查版本（设计 §12：软删除后版本历史仍可查，read scope）。Bot 行本身
+	// 被软删后 GetReviewBot 返回 404，但版本快照按 tenant 隔离保留且可追溯。
 	rows, total, err := s.Store.ListReviewBotVersions(ctx, botID, limit, offset)
 	if err != nil {
 		return apiErr("查询版本失败（内部错误）"), http.StatusInternalServerError
+	}
+	if total == 0 {
+		// 无版本：区分「Bot 存在但从未发布」与「完全不存在」。
+		if _, err := s.Store.GetReviewBot(ctx, botID); err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				return apiErr("ReviewBot 不存在"), http.StatusNotFound
+			}
+			return apiErr("查询 ReviewBot 失败（内部错误）"), http.StatusInternalServerError
+		}
 	}
 	out := &argus.ListReviewBotVersionsResponse{Versions: make([]*argus.ReviewBotVersion, 0, len(rows)), Total: total}
 	for i := range rows {

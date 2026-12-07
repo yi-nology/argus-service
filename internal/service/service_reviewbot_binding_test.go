@@ -47,6 +47,17 @@ func TestReviewBotBindingAPI(t *testing.T) {
 	if _, status := s.BindReviewBot(ContextWithScope(context.Background(), "read"), created.ID, "github", "acme", "svc", 0); status != 403 {
 		t.Fatalf("non-admin bind status=%d", status)
 	}
+	// triggers 全空 = 永不触发：发布允许（草稿态），绑定拒绝（避免静默空转）。
+	noTrigger := mustCreateReviewBot(t, s, admin, reviewBotBody(t, "no-trigger", "codex",
+		bot.RoleGeneral, bot.ExecutionNative, bot.GateAdvisory, func(c *bot.Config) {
+			c.Triggers = bot.Triggers{}
+		}))
+	if _, status := s.PublishReviewBot(admin, noTrigger.ID, "v1"); status != 200 {
+		t.Fatalf("empty-trigger publish status=%d", status)
+	}
+	if _, status := s.BindReviewBot(admin, noTrigger.ID, "github", "acme", "svc", 0); status != 409 {
+		t.Fatalf("empty-trigger bind status=%d", status)
+	}
 	if _, status := s.UnbindReviewBot(ContextWithScope(context.Background(), "read"), created.ID, "github", "acme", "svc"); status != 403 {
 		t.Fatalf("non-admin unbind status=%d", status)
 	}

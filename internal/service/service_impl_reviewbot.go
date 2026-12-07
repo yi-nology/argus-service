@@ -27,7 +27,7 @@ func createReviewBot(s *Service, ctx context.Context, body []byte) (any, int) {
 	rb := reviewBotStorageFromConfig(cfg, actor)
 	if err := s.Store.CreateReviewBot(ctx, rb); err != nil {
 		if errors.Is(err, storage.ErrConflict) {
-			return apiErr("slug 已被同租户其他 Bot 使用"), http.StatusConflict
+			return apiErr("slug 已被占用（同租户 Bot 或已删除 Bot 的历史保留）"), http.StatusConflict
 		}
 		s.log().Error("argus.reviewbot.create_failed", "error", err.Error())
 		return apiErr("创建 ReviewBot 失败（内部错误）"), http.StatusInternalServerError

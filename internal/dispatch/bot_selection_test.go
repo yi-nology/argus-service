@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oekit/logx"
 
@@ -44,12 +45,20 @@ func TestBotSelectionWraps(t *testing.T) {
 	ctx := context.Background()
 	sel, err := d.BotSelection(ctx, "codex", BotSpec{
 		Slug: "go-expert", Version: 3, Instructions: "只查并发", GateMode: "advisory", Advisory: true,
+		TimeoutSeconds: 120, MaxReviewN: 3,
 	})
 	if err != nil {
 		t.Fatalf("BotSelection: %v", err)
 	}
 	if sel.Reg.Manifest.Name != "bot:go-expert" || sel.Reason != "bot:go-expert" {
 		t.Fatalf("selection=%+v", sel)
+	}
+	// 执行画像只改 Selection 的 manifest 副本，不得回写 Registry 共享登记。
+	if sel.Reg.Manifest.Timeout != 120*time.Second || sel.Reg.Manifest.ReviewN != 3 {
+		t.Fatalf("limits not applied: timeout=%v reviewN=%d", sel.Reg.Manifest.Timeout, sel.Reg.Manifest.ReviewN)
+	}
+	if reg0, _ := reg.Get("codex"); reg0.Manifest.Timeout != 0 || reg0.Manifest.ReviewN != 0 {
+		t.Fatalf("registry polluted: timeout=%v reviewN=%d", reg0.Manifest.Timeout, reg0.Manifest.ReviewN)
 	}
 	if sel.Reg.Manifest.Skills[0] != plugin.SkillCodeReview {
 		t.Fatalf("skills not inherited: %+v", sel.Reg.Manifest.Skills)
@@ -106,5 +115,36 @@ func TestBotSelectionWraps(t *testing.T) {
 	})
 	if _, err := d.BotSelection(ctx, "broken", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "不可用") {
 		t.Fatalf("Unavailable 不可救活: %v", err)
+	}
+}
+
+func TestWithSelectionOptionsClonesRegistration(t *testing.T) {
+	reg := NewRegistry()
+	inner := &botSelTestPlugin{}
+	if err := reg.Register(&Registration{
+		Manifest: plugin.AgentManifest{Name: "codex", Skills: []string{plugin.SkillCodeReview}},
+		Plugin:   inner, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := NewDispatcher(reg, logx.Nop())
+	base, err := d.HarnessSelection(context.Background(), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := WithSelectionOptions(base, 60, 4)
+	if out.Reg.Manifest.Timeout != 60*time.Second || out.Reg.Manifest.ReviewN != 4 {
+		t.Fatalf("options not applied: %+v", out.Reg.Manifest)
+	}
+	if base.Reg.Manifest.Timeout != 0 || base.Reg.Manifest.ReviewN != 0 {
+		t.Fatalf("base selection mutated: %+v", base.Reg.Manifest)
+	}
+	if reg0, _ := reg.Get("codex"); reg0.Manifest.Timeout != 0 || reg0.Manifest.ReviewN != 0 {
+		t.Fatalf("registry polluted: %+v", reg0.Manifest)
+	}
+	// 0 值不覆盖（沿用 harness 缺省）。
+	same := WithSelectionOptions(base, 0, 0)
+	if same.Reg.Manifest.Timeout != 0 || same.Reg.Manifest.ReviewN != 0 {
+		t.Fatalf("zero options should keep defaults: %+v", same.Reg.Manifest)
 	}
 }

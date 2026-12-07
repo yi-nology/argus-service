@@ -61,6 +61,11 @@ const (
 	ArtifactBotVersion      = "bot_version"
 	ArtifactBotGateMode     = "bot_gate_mode"
 	ArtifactBotSummary      = "bot_summary"
+	// ArtifactBotTimeoutSeconds / ArtifactBotReviewN delegated 执行画像：
+	// native 走 BotSpec 直接改 manifest；delegated 由 RunDelegated 读这两个
+	// artifact 后套到 harness Selection 上（不污染 Registry 共享 Registration）。
+	ArtifactBotTimeoutSeconds = "bot_timeout_seconds"
+	ArtifactBotReviewN        = "bot_max_review_n"
 	// ArtifactBotOverride V12-c Bot Dry Run 覆盖：runner 只跑指定 Bot（JSON
 	// {"bot_id":"...","version":N}），不读仓库绑定。仅 dry-run 任务使用。
 	ArtifactBotOverride = "bot_override"

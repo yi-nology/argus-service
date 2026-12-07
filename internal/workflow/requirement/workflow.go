@@ -91,9 +91,11 @@ type Workflow struct {
 	OnStage func(stage string)
 
 	// BotSelections V12-b 仓库绑定 Bot 的显式选择集（任务期②字段）：runner 每任务
-	// 设置，非空时 R4 跳过 SelectCtx/互斥，直接执行这些 bot:<slug> 选择；Run 返回后
-	// runner 清空（wf 跨任务复用，防 stale）。
-	BotSelections []dispatch.Selection
+	// 设置，BotSelectionActive 时 R4 跳过 SelectCtx/互斥，直接执行这些 bot:<slug>
+	// 选择（集合可为空：绑定存在但 triggers 全不命中 = 本次跳过 Bot 审查，仍是
+	// 显式选择面，不得回退 SelectCtx）；Run 返回后 runner 复位（wf 跨任务复用，防 stale）。
+	BotSelections      []dispatch.Selection
+	BotSelectionActive bool
 
 	// ExternalToolCallLimit 外部 MCP 工具单任务调用上限（v3.41.0 可配；≤0 回退 5）。
 	ExternalToolCallLimit int

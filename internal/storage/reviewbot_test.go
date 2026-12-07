@@ -193,3 +193,41 @@ func TestReviewBotUpdateMissing(t *testing.T) {
 		t.Fatalf("get missing: %v", err)
 	}
 }
+
+// V12 设计 §9：软删除级联停用绑定（行保留，不物理删）——避免删除 Bot 后
+// 仓库绑定仍被分派读取，导致该仓所有任务 fail-closed。
+func TestReviewBotSoftDeleteDisablesBindings(t *testing.T) {
+	s := openTestStore(t)
+	ctx := tenant.NewContext(context.Background(), "t1")
+	rb := newTestReviewBot("bound")
+	if err := s.CreateReviewBot(ctx, rb); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := s.PublishReviewBotVersion(ctx, rb.ID, 0, `{"schema_version":"argus.bot/v1"}`, "", "alice"); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if err := s.UpsertReviewBotBinding(ctx, &ReviewBotBinding{
+		BotID: rb.ID, Platform: "github", Owner: "acme", Repo: "r1", Enabled: true, Priority: 5,
+	}); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	if rows, err := s.ListReviewBotBindingsForRepo(ctx, "github", "acme", "r1"); err != nil || len(rows) != 1 {
+		t.Fatalf("pre-delete bindings: %d %v", len(rows), err)
+	}
+	if err := s.SoftDeleteReviewBot(ctx, rb.ID); err != nil {
+		t.Fatalf("soft delete: %v", err)
+	}
+	// 分派面不再命中。
+	if rows, err := s.ListReviewBotBindingsForRepo(ctx, "github", "acme", "r1"); err != nil || len(rows) != 0 {
+		t.Fatalf("bindings should be disabled after delete: %d %v", len(rows), err)
+	}
+	// 审计面保留行且 enabled=false。
+	rows, err := s.ListReviewBotBindings(ctx, rb.ID)
+	if err != nil || len(rows) != 1 || rows[0].Enabled {
+		t.Fatalf("binding row should stay disabled: %+v %v", rows, err)
+	}
+	// 版本历史保留。
+	if _, total, err := s.ListReviewBotVersions(ctx, rb.ID, 10, 0); err != nil || total != 1 {
+		t.Fatalf("versions after delete: total=%d err=%v", total, err)
+	}
+}

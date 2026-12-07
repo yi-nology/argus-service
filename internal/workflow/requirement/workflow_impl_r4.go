@@ -24,9 +24,10 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 
 	// R4：确定性路由 → 技能互斥收口（#OCR 适配）→ 同任务重试回流（v3.154.0）
 	// → 预算裁剪 → fan-out
-	if len(w.BotSelections) > 0 {
+	if w.BotSelectionActive {
 		// V12-b：仓库显式绑定 Bot——选择集由 runner 按 binding 解析，跳过
 		// SelectCtx 与互斥（Bot 是显式配置，不应被技能互斥静默压制）。
+		// 显式空集（绑定存在但 triggers 全不命中）同样不回退 SelectCtx。
 		sel = append([]dispatch.Selection(nil), w.BotSelections...)
 	} else {
 		sel = w.Dispatcher.SelectCtx(ctx, &task.PR, changedFiles, skills, rc)

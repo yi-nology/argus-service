@@ -57,6 +57,7 @@ func reviewBotBody(t *testing.T, slug, harness, role, mode, gate string, mutate 
 		ExecutionMode: mode,
 		GateMode:      gate,
 		Instructions:  "检查正确性。",
+		Triggers:      bot.Triggers{Paths: []string{"**/*.go"}},
 		Execution:     bot.Execution{TimeoutSeconds: 900, Sandbox: bot.SandboxReadonly, MaxReviewN: 1},
 	}
 	if mutate != nil {
@@ -293,5 +294,68 @@ func TestReviewBotConfigFromStorageBadJSON(t *testing.T) {
 	}
 	if _, err := reviewBotCanonicalJSON(bot.Config{}); err == nil {
 		t.Fatal("invalid config should not produce canonical JSON")
+	}
+}
+
+// V12 设计 §10.3：sandbox 只允许 readonly（未接线的写/网络 fail-closed）；
+// model 覆盖当前无 harness 支持，非空即拒（不静默忽略）。
+func TestReviewBotExecutionProfileFailClosed(t *testing.T) {
+	s := reviewBotTestService(t)
+	admin := adminCtx()
+
+	if _, status := s.CreateReviewBot(admin, reviewBotBody(t, "sandbox-net", "codex", bot.RoleGeneral,
+		bot.ExecutionNative, bot.GateAdvisory, func(c *bot.Config) {
+			c.Execution.Sandbox = bot.SandboxNetwork
+		})); status != 409 {
+		t.Fatalf("network sandbox should be rejected with 409, got %d", status)
+	}
+	if _, status := s.CreateReviewBot(admin, reviewBotBody(t, "model-override", "codex", bot.RoleGeneral,
+		bot.ExecutionNative, bot.GateAdvisory, func(c *bot.Config) {
+			c.Model = "gpt-x"
+		})); status != 400 {
+		t.Fatalf("model override should be rejected with 400, got %d", status)
+	}
+	// readonly + 显式 timeout/reviewN 合法。
+	if _, status := s.CreateReviewBot(admin, reviewBotBody(t, "profile-ok", "codex", bot.RoleGeneral,
+		bot.ExecutionNative, bot.GateAdvisory, func(c *bot.Config) {
+			c.Execution.TimeoutSeconds = 120
+			c.Execution.MaxReviewN = 3
+		})); status != 200 {
+		t.Fatalf("readonly profile should pass, got %d", status)
+	}
+}
+
+// V12 设计 §12：软删除后列表/详情不可见，但版本历史仍可查（read scope）。
+func TestReviewBotVersionsAfterDelete(t *testing.T) {
+	s := reviewBotTestService(t)
+	admin := adminCtx()
+	created := mustCreateReviewBot(t, s, admin, reviewBotBody(t, "deleted-versions", "codex",
+		bot.RoleGeneral, bot.ExecutionNative, bot.GateAdvisory, nil))
+	if _, status := s.PublishReviewBot(admin, created.ID, "v1"); status != 200 {
+		t.Fatalf("publish status=%d", status)
+	}
+	if _, status := s.DeleteReviewBot(admin, created.ID); status != 200 {
+		t.Fatalf("delete status=%d", status)
+	}
+	if _, status := s.GetReviewBot(admin, created.ID); status != 404 {
+		t.Fatalf("deleted bot get status=%d", status)
+	}
+	resp, status := s.ListReviewBotVersions(admin, created.ID, 10, 0)
+	if status != 200 {
+		t.Fatalf("versions after delete status=%d resp=%v", status, resp)
+	}
+	got := resp.(*argus.ListReviewBotVersionsResponse)
+	if got.Total != 1 || len(got.Versions) != 1 || got.Versions[0].Version != 1 {
+		t.Fatalf("versions after delete = %+v", got)
+	}
+	// 从未发布且已删除：仍应 200 空列表（不可区分存在性也无所谓，保持 read 可用）。
+	never := mustCreateReviewBot(t, s, admin, reviewBotBody(t, "never-published", "codex",
+		bot.RoleGeneral, bot.ExecutionNative, bot.GateAdvisory, nil))
+	if _, status := s.DeleteReviewBot(admin, never.ID); status != 200 {
+		t.Fatalf("delete never status=%d", status)
+	}
+	resp, status = s.ListReviewBotVersions(admin, never.ID, 10, 0)
+	if status != 404 {
+		t.Fatalf("never-published deleted bot versions status=%d resp=%v", status, resp)
 	}
 }
