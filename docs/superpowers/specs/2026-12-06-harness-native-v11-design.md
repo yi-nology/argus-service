@@ -478,6 +478,7 @@ prepareContext（PR/diff/工作副本不变）
 7. **验收**：golden/门禁/本地端到端；更新 CHANGELOG 与总纲 Issue 进度。
 
 每批独立提交；B1 完成即可独立验收，不依赖 B2/B3。
+
 ## 11.1 落地状态（2026-12-07）
 
 | 批次 | 状态 | 证据 |
@@ -489,5 +490,6 @@ prepareContext（PR/diff/工作副本不变）
 | B3-a | ✅ | PR #155：`review_execution`/`review_harness` 旋钮 + fail-closed 守卫 |
 | B3-b | ✅ | PR #156：`RunDelegated` + envelope 接线 + ACPX envelope 解析 + usage 记账 |
 | 报告标签 | ✅ | PR #158：执行引擎：`name`（delegated） |
+| delegated e2e | ✅ | PR #158：`TestScenarioDelegatedReview`（仓级旋钮→RunDelegated→R5→报告标签；单 Harness，无 R1/R2/R3） |
 
-遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证）、delegated Fake Harness e2e、V12 Bot Studio（§3 非目标，另行立项）。
+遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证）、B2-b 上游依赖、V12 Bot Studio（§3 非目标，另行立项）。
