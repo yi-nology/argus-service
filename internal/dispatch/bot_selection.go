@@ -25,7 +25,10 @@ type BotSpec struct {
 }
 
 // BotSelection 用已装配插件合成 bot:<slug> 选择。
-func (d *Dispatcher) BotSelection(harness string, spec BotSpec) (Selection, error) {
+//
+// 生效判定与 native 选择面同源（Dispatcher.harnessEnabled）：yaml 停用但
+// /agents 覆盖启用的 harness 可用；Unavailable 恒不可救活（fail-closed）。
+func (d *Dispatcher) BotSelection(ctx context.Context, harness string, spec BotSpec) (Selection, error) {
 	if d == nil || d.reg == nil {
 		return Selection{}, fmt.Errorf("bot: 插件登记簿未装配")
 	}
@@ -37,7 +40,7 @@ func (d *Dispatcher) BotSelection(harness string, spec BotSpec) (Selection, erro
 	if !ok {
 		return Selection{}, fmt.Errorf("bot: harness %q 未装配", harness)
 	}
-	if !reg.Enabled || reg.Unavailable {
+	if !d.harnessEnabled(ctx, reg) {
 		return Selection{}, fmt.Errorf("bot: harness %q 不可用（停用或装配失败）", harness)
 	}
 	m := reg.Manifest

@@ -41,7 +41,8 @@ func TestBotSelectionWraps(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := NewDispatcher(reg, logx.NewSlogLogger("test"))
-	sel, err := d.BotSelection("codex", BotSpec{
+	ctx := context.Background()
+	sel, err := d.BotSelection(ctx, "codex", BotSpec{
 		Slug: "go-expert", Version: 3, Instructions: "只查并发", GateMode: "advisory", Advisory: true,
 	})
 	if err != nil {
@@ -68,7 +69,7 @@ func TestBotSelectionWraps(t *testing.T) {
 	}
 
 	// blocking Bot 不置 advisory
-	sel2, err := d.BotSelection("codex", BotSpec{Slug: "blocker", Version: 1})
+	sel2, err := d.BotSelection(ctx, "codex", BotSpec{Slug: "blocker", Version: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +79,32 @@ func TestBotSelectionWraps(t *testing.T) {
 	}
 
 	// 未知/停用 harness fail-closed
-	if _, err := d.BotSelection("nope", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "未装配") {
+	if _, err := d.BotSelection(ctx, "nope", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "未装配") {
 		t.Fatalf("unknown harness: %v", err)
 	}
 	_ = reg.Register(&Registration{
 		Manifest: plugin.AgentManifest{Name: "off"}, Plugin: inner, Enabled: false,
 	})
-	if _, err := d.BotSelection("off", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "不可用") {
+	if _, err := d.BotSelection(ctx, "off", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "不可用") {
 		t.Fatalf("disabled harness: %v", err)
+	}
+
+	// 覆盖层与 native 选择面同源（43 实测回归）：yaml 停用 + 覆盖启用 → 可用；
+	// 装配启用 + 覆盖停用 → 不可用；Unavailable 覆盖也救不活。
+	d.WithEnabledOverrides(func(context.Context) map[string]bool {
+		return map[string]bool{"off": true, "codex": false, "broken": true}
+	})
+	if _, err := d.BotSelection(ctx, "off", BotSpec{Slug: "x"}); err != nil {
+		t.Fatalf("覆盖启用应放行: %v", err)
+	}
+	if _, err := d.BotSelection(ctx, "codex", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "不可用") {
+		t.Fatalf("覆盖停用应拦截: %v", err)
+	}
+	_ = reg.Register(&Registration{
+		Manifest: plugin.AgentManifest{Name: "broken"}, Plugin: inner,
+		Enabled: true, Unavailable: true, UnavailableReason: "二进制缺失",
+	})
+	if _, err := d.BotSelection(ctx, "broken", BotSpec{Slug: "x"}); err == nil || !strings.Contains(err.Error(), "不可用") {
+		t.Fatalf("Unavailable 不可救活: %v", err)
 	}
 }

@@ -35,25 +35,37 @@ func TestHarnessSelection(t *testing.T) {
 	mustReg("off", false, false, "")
 	mustReg("broken", true, true, "二进制缺失")
 	d := NewDispatcher(reg, logx.Nop())
+	ctx := context.Background()
 
-	sel, err := d.HarnessSelection("ok")
+	sel, err := d.HarnessSelection(ctx, "ok")
 	if err != nil || sel.Reason != "delegated" || sel.Reg.Manifest.Name != "ok" {
 		t.Fatalf("合法选择失真：%+v err=%v", sel, err)
 	}
-	if _, err := d.HarnessSelection("missing"); err == nil || !strings.Contains(err.Error(), "未装配") {
+	if _, err := d.HarnessSelection(ctx, "missing"); err == nil || !strings.Contains(err.Error(), "未装配") {
 		t.Fatalf("未装配应报错：%v", err)
 	}
-	if _, err := d.HarnessSelection("off"); err == nil || !strings.Contains(err.Error(), "已禁用") {
+	if _, err := d.HarnessSelection(ctx, "off"); err == nil || !strings.Contains(err.Error(), "已禁用") {
 		t.Fatalf("禁用应报错：%v", err)
 	}
-	if _, err := d.HarnessSelection("broken"); err == nil || !strings.Contains(err.Error(), "二进制缺失") {
+	if _, err := d.HarnessSelection(ctx, "broken"); err == nil || !strings.Contains(err.Error(), "二进制缺失") {
 		t.Fatalf("不可用应带原因：%v", err)
 	}
-	if _, err := d.HarnessSelection(" "); err == nil {
+	if _, err := d.HarnessSelection(ctx, " "); err == nil {
 		t.Fatal("空名字应报错")
 	}
 	var nilD *Dispatcher
-	if _, err := nilD.HarnessSelection("ok"); err == nil {
+	if _, err := nilD.HarnessSelection(ctx, "ok"); err == nil {
 		t.Fatal("nil Dispatcher 应报错")
+	}
+
+	// 覆盖层同源：yaml 停用 + 覆盖启用 → 放行；覆盖停用 → 拦截。
+	d.WithEnabledOverrides(func(context.Context) map[string]bool {
+		return map[string]bool{"off": true, "ok": false}
+	})
+	if _, err := d.HarnessSelection(ctx, "off"); err != nil {
+		t.Fatalf("覆盖启用应放行：%v", err)
+	}
+	if _, err := d.HarnessSelection(ctx, "ok"); err == nil || !strings.Contains(err.Error(), "已禁用") {
+		t.Fatalf("覆盖停用应拦截：%v", err)
 	}
 }
