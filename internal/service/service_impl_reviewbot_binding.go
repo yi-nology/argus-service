@@ -34,6 +34,20 @@ func bindReviewBot(s *Service, ctx context.Context, botID, platform, owner, repo
 	if rb.Status != bot.StatusPublished || rb.CurrentVersion == 0 {
 		return apiErr("Bot 尚未发布，请先发布版本再绑定"), http.StatusConflict
 	}
+	// V12 设计 §11.1：triggers 全空 = 永不触发。绑定一个永不触发的 Bot
+	// 是静默空转，明确拒绝（运行配置以当前发布版本快照为准）。
+	snap, err := s.Store.GetReviewBotVersion(ctx, rb.ID, rb.CurrentVersion)
+	if err != nil {
+		return apiErr("读取 Bot 当前版本失败（内部错误）"), http.StatusInternalServerError
+	}
+	cfg, err := bot.ParseConfig([]byte(snap.ConfigJSON))
+	if err != nil {
+		return apiErr("Bot 当前版本配置非法：" + err.Error()), http.StatusConflict
+	}
+	cfg.Normalize()
+	if len(cfg.Triggers.Paths) == 0 && len(cfg.Triggers.Labels) == 0 && len(cfg.Triggers.Events) == 0 {
+		return apiErr("Bot triggers 全空（按设计永不触发），请先配置 paths/labels/events 并发布再绑定"), http.StatusConflict
+	}
 	binding := &storage.ReviewBotBinding{
 		BotID:     rb.ID,
 		Platform:  platform,

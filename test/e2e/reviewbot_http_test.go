@@ -56,7 +56,8 @@ func TestScenarioReviewBotRegistry(t *testing.T) {
 		"harness":"correctness",
 		"execution_mode":"native",
 		"gate_mode":"advisory",
-		"instructions":"检查正确性。"
+		"instructions":"检查正确性。",
+		"triggers":{"paths":["**/*.go"]}
 	}`
 
 	status, env := reviewBotDo(t, s, http.MethodPost, "/bots", cfg)

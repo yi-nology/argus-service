@@ -57,6 +57,7 @@ func reviewBotBody(t *testing.T, slug, harness, role, mode, gate string, mutate 
 		ExecutionMode: mode,
 		GateMode:      gate,
 		Instructions:  "检查正确性。",
+		Triggers:      bot.Triggers{Paths: []string{"**/*.go"}},
 		Execution:     bot.Execution{TimeoutSeconds: 900, Sandbox: bot.SandboxReadonly, MaxReviewN: 1},
 	}
 	if mutate != nil {
