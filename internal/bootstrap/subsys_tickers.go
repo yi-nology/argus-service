@@ -116,6 +116,24 @@ func addPruneTickers(ctx context.Context, wm *oekitbootstrap.WorkerManager, stor
 		log.Warn("argus.boot.retention_disabled", "hint",
 			"ARGUS_TASK_RETENTION_DAYS=0（永久保留）——tasks 报告/调试产物每任务可达 MB 级单调增长；默认 30 天，显式关闭请确认磁盘监控到位（docs/ops/runbook.md 场景 3）")
 	}
+	// merge_operations 保留面：preview 每建一候选即一行，终态超龄硬删 + pending
+	// 超龄置 expired（此前只在注释里「周期清理兜底」、无生产调用点，表会无限长）。
+	addTicker(wm, log, "merge-op-prune", 24*time.Hour, func(ctx context.Context) {
+		retention := time.Duration(cfg.TaskRetentionDays) * 24 * time.Hour
+		if retention <= 0 {
+			retention = 30 * 24 * time.Hour
+		}
+		if n, err := store.ExpireStalePendingMergeOps(ctx, 24*time.Hour); err != nil {
+			log.Warn("argus.boot.merge_ops_expire_failed", "error", err.Error())
+		} else if n > 0 {
+			log.Info("argus.boot.merge_ops_expired", "expired", n)
+		}
+		if n, err := store.PruneMergeOps(ctx, time.Now().Add(-retention)); err != nil {
+			log.Warn("argus.boot.merge_ops_prune_failed", "error", err.Error())
+		} else if n > 0 {
+			log.Info("argus.boot.merge_ops_pruned", "removed", n)
+		}
+	})
 	// 过期预算预留清扫（#32 验收④租约/超时兜底）：持有进程死亡 → 心跳停 →
 	// 预留租约（5min）过期 → 置 released 归还额度。查询侧本就按 expires_at
 	// 过滤（自愈），本环只做状态收敛与日志留痕；10min 周期 > TTL 一倍余量。

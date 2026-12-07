@@ -6,7 +6,6 @@ import (
 	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
@@ -19,7 +18,10 @@ func ListAgents(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.ListAgentsRequest
-	_ = validatorh.BindAndValidate(c, &req) // query 绑定（可全缺省=纯全局清单）
+	// query 绑定（可全缺省=纯全局清单）；非法数值仍要 400，不静默当零值
+	if !bind(ctx, c, &req) {
+		return
+	}
 	platform, owner, repo := "", "", ""
 	if req.Platform != nil {
 		platform = *req.Platform

@@ -14,7 +14,6 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/oekit/concurrency/async"
 	hertzsse "github.com/oekit/hertz/sse"
-	"github.com/oekit/hertz/validatorh"
 	mw "github.com/oekit/middleware"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
@@ -118,7 +117,9 @@ func ConsoleAskHistory(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.ConsoleAskHistoryRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	if !bind(ctx, c, &req) {
+		return
+	}
 	resp, status := Svc.ConsoleAskHistory(ctx, &req)
 	reply(c, status, resp, "读取问答历史失败")
 }

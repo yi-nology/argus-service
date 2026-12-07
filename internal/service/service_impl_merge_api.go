@@ -246,19 +246,33 @@ func confirmApply(s *Service, ctx context.Context, op *storage.MergeOp, opID str
 		}, http.StatusOK
 	}
 
-	// Applied 或 Replayed → merged。
+	// Applied 或 Replayed → merged（Replayed 幂等复放同终态，词表无独立状态；
+	// outcome 只区分 message 提示，状态同为 merged）。
 	statusText := storage.MergeOpMerged
+	applyMsg := "merge applied"
 	if outcome == effect.OutcomeReplayed {
-		statusText = "merged"
+		applyMsg = "merge replayed（幂等复放）"
 	}
 	resultJSON := string(result.Payload)
-	_, _ = s.Store.TransitionMergeOp(ctx, opID, storage.MergeOpPending, storage.MergeOpMerged,
-		"merge applied", resultJSON)
-	// 审计：合并是最高危写，必留痕。
+	// 审计：合并是最高危写，必留痕——**先于 CAS 回报**。远端已 Applied/Replayed，
+	// 无论本地行被并发迁到什么状态，这笔外部副作用都真实发生了，审计不得被
+	// 409 提前返回吞掉。
 	if s.Audit != nil {
 		s.audit(ctx, "merge.confirm", "op_id", opID,
 			"repo", op.Platform+":"+op.Owner+"/"+op.Repo, "head", op.ExpectedRemoteHead,
 			"token_fp", TokenFPFromContext(ctx))
+	}
+	// CAS 失败=行已被并发迁走：不能对外宣称 merged——回读落库状态如实回报。
+	if ok, terr := s.Store.TransitionMergeOp(ctx, opID, storage.MergeOpPending, storage.MergeOpMerged,
+		"merge applied", resultJSON); terr != nil {
+		s.log().Error("argus.merge.confirm_transition_failed", "op", opID, "error", terr.Error())
+	} else if !ok {
+		if cur, gerr := s.Store.GetMergeOp(ctx, opID); gerr == nil && cur != nil && cur.Status != storage.MergeOpMerged {
+			return &argus.MergeConfirmResponse{
+				OpID: opID, Status: cur.Status,
+				Message: strPtr("并发对账中，状态已变更；请 GET /merges/:opId 或 POST /merges/reconcile 读回"),
+			}, http.StatusConflict
+		}
 	}
 	mergedSHA := ""
 	var parsed map[string]any
@@ -269,7 +283,7 @@ func confirmApply(s *Service, ctx context.Context, op *storage.MergeOp, opID str
 	}
 	return &argus.MergeConfirmResponse{
 		OpID: opID, Status: statusText, MergedSha: strPtr(mergedSHA),
-		Message: strPtr("merge applied"),
+		Message: strPtr(applyMsg),
 	}, http.StatusOK
 }
 
@@ -338,9 +352,15 @@ func mergeReconcile(s *Service, ctx context.Context, req *argus.MergeReconcileRe
 			Message: strPtr("平台已合并")}, http.StatusOK
 	case model.CRStateOpened:
 		// 仍未合并：uncertain → failed（可重新 preview；不自动重试 Unsafe）。
+		// 迁移后回报落库终态——回旧内存值会让客户端按 uncertain 重试对账，
+		// 立刻撞「非 uncertain/pending，无需对账」。
 		if op.Status == storage.MergeOpUncertain {
-			_, _ = s.Store.TransitionMergeOp(ctx, opID, storage.MergeOpUncertain, storage.MergeOpFailed,
-				"reconcile: still open", "")
+			if ok, terr := s.Store.TransitionMergeOp(ctx, opID, storage.MergeOpUncertain, storage.MergeOpFailed,
+				"reconcile: still open", ""); terr != nil {
+				s.log().Error("argus.merge.reconcile_transition_failed", "op", opID, "error", terr.Error())
+			} else if ok {
+				op.Status = storage.MergeOpFailed
+			}
 		}
 		return &argus.MergeReconcileResponse{Status: op.Status,
 			Message: strPtr("平台仍为 opened（未合并）")}, http.StatusOK

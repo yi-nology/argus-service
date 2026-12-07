@@ -125,7 +125,20 @@ func evaluateMergeGate(s *Service, ctx context.Context, platform, owner, repo, n
 			g.ReviewVerdict = task.Verdict
 			add(gateReviewDone, true, "task="+task.ID+" verdict="+task.Verdict)
 			// request_changes 一票否决：即使 0 阻断发现 + CI 绿也不放行（approve/comment 不拦）。
-			add(gateNoRequestChanges, task.Verdict != "request_changes", "verdict="+task.Verdict)
+			// 须看当前 head 全部已完成审查的 verdict 全集——任一 request_changes 即否决，
+			// 否则较早的 request_changes 会被较晚 finished 的 approve/comment 遮蔽放行。
+			verdicts, verr := s.Store.DoneReviewVerdictsForHead(ctx, platform, owner, repo, number, g.HeadSHA)
+			if verr != nil {
+				return nil, verr
+			}
+			veto, vetoVerdict := false, task.Verdict
+			for _, v := range verdicts {
+				if v == "request_changes" {
+					veto, vetoVerdict = true, v
+					break
+				}
+			}
+			add(gateNoRequestChanges, !veto, "verdict="+vetoVerdict)
 			ids, ierr := s.Store.ReviewTaskIDsForHead(ctx, platform, owner, repo, number, g.HeadSHA)
 			if ierr != nil {
 				return nil, ierr

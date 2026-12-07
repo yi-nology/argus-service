@@ -147,10 +147,13 @@ func (s *Store) TransitionMergeOp(ctx context.Context, id, from, to, reason, res
 // CountBlockingFindings 未处理 critical/high 意见数（status=open；severity
 // 归一小写比较）。lastTaskIDs 非空时仅统计 last_task_id 命中集合的行——
 // 合并门用当前 head 审查任务集合收窄，避免旧 head 高危意见误阻新 head。
+// 人工处置过的行（resolution=ignored/addressed）不再阻断：决策依据的
+// basisAdvice 明确「明确忽略」是解锁路径之一，门禁口径必须与之同源。
 func (s *Store) CountBlockingFindings(ctx context.Context, platform, owner, repo, number string, lastTaskIDs []string) (int64, error) {
 	q := wherePR(s.db.WithContext(ctx), platform, owner, repo, number).
 		Where("status = ?", PrintOpen).
-		Where("LOWER(severity) IN ?", []string{"critical", "high"})
+		Where("LOWER(severity) IN ?", []string{"critical", "high"}).
+		Where("resolution NOT IN ?", []string{"ignored", "addressed"})
 	if len(lastTaskIDs) > 0 {
 		q = q.Where("last_task_id IN ?", lastTaskIDs)
 	}
@@ -178,6 +181,12 @@ func (s *Store) LatestReviewTaskForHead(ctx context.Context, platform, owner, re
 		return nil, err
 	}
 	return &t, nil
+}
+
+// DoneReviewVerdictsForHead 当前 head 全部已完成审查任务的 verdict（多任务
+// 混合裁决用：一票否决须看全集，不能只看最近一条）。
+func (s *Store) DoneReviewVerdictsForHead(ctx context.Context, platform, owner, repo, number, headSHA string) ([]string, error) {
+	return doneReviewVerdictsForHead(s, ctx, platform, owner, repo, number, headSHA)
 }
 
 // ReviewTaskIDsForHead 当前 head 全部审查任务 ID（含未完成；findings 收窄用）。
@@ -213,6 +222,12 @@ func (s *Store) ExpireStalePendingMergeOps(ctx context.Context, olderThan time.D
 		return q.Error
 	})
 	return n, err
+}
+
+// PruneMergeOps 清掉超龄终态候选行（merged/failed/expired/rejected）。
+// mergePreview 每次新建一行，无保留策略时表单调增长；uncertain 保留等对账。
+func (s *Store) PruneMergeOps(ctx context.Context, olderThan time.Time) (int64, error) {
+	return pruneMergeOps(s, ctx, olderThan)
 }
 
 // MergeOpEffectKey 由 op ID 构造副作用幂等键（单源，effect resolver 共用）。

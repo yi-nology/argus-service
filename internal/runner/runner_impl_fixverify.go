@@ -50,7 +50,9 @@ func verifyFixes(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 		// 防循环护栏（v7.0 阶段 2）：被审 PR 的源分支是 argus/fix/* = 本环自己
 		// 产出的修复 PR——再进 push 环会无限开修复 PR。修复 PR 只评审不合流，
 		// 验证标注照常（渲染面），push/开 PR 跳过。
-		if r.Cfg.FixPush && !isFixBranch(pr.HeadBranch) {
+		// G6 契约：DryRun 零外部副作用——修复推送环（commit/push/开 PR/回帖）
+		// 与 confirm 落票（会让人工后续放行真推送）一并跳过，本地验证标注照常。
+		if r.Cfg.FixPush && !task.DryRun && !isFixBranch(pr.HeadBranch) {
 			// T3 修复审批门（run 级）：本批 critical/high 须全部 approved 才推送。
 			if !fixApprovalsReady(r, ctx, task, pr, out.Merged.Findings) {
 				return

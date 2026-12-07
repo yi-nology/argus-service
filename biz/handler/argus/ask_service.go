@@ -8,7 +8,6 @@ import (
 	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/oekit/hertz/validatorh"
 	argus "github.com/yi-nology/argus/biz/model/argus"
 )
 
@@ -33,7 +32,9 @@ func AskLatest(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var req argus.AskLatestRequest
-	_ = validatorh.BindAndValidate(c, &req)
+	if !bind(ctx, c, &req) {
+		return
+	}
 	resp, status := Svc.AskLatest(ctx, &req)
 	reply(c, status, resp, "查询审查结论失败")
 }

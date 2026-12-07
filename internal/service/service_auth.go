@@ -42,7 +42,12 @@ func requiredScope(method, path string) string {
 		// 控制面没有「只读」档：列 unknown/租约本身就是处置现场信息，GET 也要 admin。
 		return "admin"
 	case strings.HasPrefix(path, "/merges"):
-		// 受控合并（资格门/preview/confirm/reconcile）：最高危远端写面，读写一律 admin。
+		// 受控合并写面（preview/confirm/reconcile）：最高危远端写面，一律 admin。
+		// 资格门读面与决策依据别名放 read（v10.0.0 契约：mergeEligibility 改 read 档可看，
+		// 决策依据与 /console/merge-decision-basis 同档）——只读展示不放行任何远端写。
+		if method == "GET" && (path == "/merges/eligibility" || path == "/merges/decision-basis") {
+			return "read"
+		}
 		return "admin"
 	case strings.HasPrefix(path, "/fix-approvals"):
 		// 高危修复审批票：读写一律 admin（放行即允许改码，与 merges 同档）。

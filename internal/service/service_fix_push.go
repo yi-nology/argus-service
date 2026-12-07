@@ -87,7 +87,7 @@ func fixPushPreview(s *Service, ctx context.Context, req *argus.FixPushPreviewRe
 	if s.Cfg != nil && s.Cfg.FixPushMode != "" {
 		resp.Mode = strPtr(s.Cfg.FixPushMode)
 	}
-	if !s.Cfg.FixPush {
+	if s.Cfg == nil || !s.Cfg.FixPush {
 		resp.Message = "修复推送环未启用（ARGUS_FIX_PUSH）"
 		return resp, http.StatusOK
 	}
