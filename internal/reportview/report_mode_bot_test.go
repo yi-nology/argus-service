@@ -31,7 +31,10 @@ func TestExecutionModeLineWorkflow(t *testing.T) {
 			{ID: "base", Bot: "go-expert", Version: 4, Status: "completed", Findings: 3},
 			{ID: "cross", Bot: "reviewer", Version: 1, Status: "completed", Findings: 1},
 		},
-	}})
+	}, BotSummary: "workflow:wf-deep@v2（不应重复渲染）"})
+	if strings.Contains(line, "审查 Bot：") {
+		t.Fatalf("workflow should suppress BotSummary line: %q", line)
+	}
 	if !strings.Contains(line, "> 工作流：wf-deep@v2（2 步：") ||
 		!strings.Contains(line, "base=go-expert@v4（completed，3）") {
 		t.Fatalf("workflow line=%q", line)
