@@ -83,6 +83,15 @@ func TestReviewWorkflowDryRun(t *testing.T) {
 		t.Fatalf("req kind=%s", reqTask.Kind)
 	}
 
+	// 同 PR 在飞任务：不返回既有普通任务冒充试跑结果
+	first, st := s.CreateTaskDirect(admin, domain.TaskKindCodeReview, "gitea", "acme", "busy", "1", nil, true)
+	if st != 200 {
+		t.Fatalf("seed in-flight task status=%d resp=%v", st, first)
+	}
+	if _, status := s.DryRunReviewWorkflow(admin, wf.ID, "gitea", "acme", "busy", "1"); status != 409 {
+		t.Fatalf("in-flight dry-run status=%d", status)
+	}
+
 	// 权限/参数/不存在
 	if _, status := s.DryRunReviewWorkflow(ContextWithScope(context.Background(), "read"),
 		wf.ID, "gitea", "acme", "svc", "1"); status != 403 {

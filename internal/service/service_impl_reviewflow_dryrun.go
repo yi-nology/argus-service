@@ -69,6 +69,11 @@ func dryRunReviewWorkflow(s *Service, ctx context.Context, workflowID, platform,
 	if status != http.StatusOK {
 		return apiErr(createTaskFailMsg(status)), status
 	}
+	// 同 PR 在飞任务幂等复用会返回既有任务（可能不是本次试跑、也不带 override）——
+	// 不能把普通任务伪装成 dry-run 结果，明确 409 让调用方稍后重试。
+	if resp.Duplicated != nil && *resp.Duplicated {
+		return apiErr("该 PR 已有在飞任务（" + resp.Status + "），请等待完成后再试跑"), http.StatusConflict
+	}
 	if s.Audit != nil {
 		s.audit(ctx, "reviewworkflow.dry_run", "workflow_id", wf.ID, "version", wf.CurrentVersion,
 			"task_id", resp.TaskId, "repo", platform+":"+owner+"/"+repo, "number", number)
