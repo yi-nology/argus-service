@@ -85,3 +85,9 @@ func (s *Service) UnbindReviewWorkflow(ctx context.Context, workflowID, platform
 func (s *Service) ListReviewWorkflowBindings(ctx context.Context, workflowID string) (any, int) {
 	return listReviewWorkflowBindings(s, ctx, workflowID)
 }
+
+// DryRunReviewWorkflow 试跑工作流（POST /workflows/:workflowId/dry-run）：
+// 建 dry-run 任务；运行时用 workflow_override 显式指定快照，零外部副作用。
+func (s *Service) DryRunReviewWorkflow(ctx context.Context, workflowID, platform, owner, repo, number string) (any, int) {
+	return dryRunReviewWorkflow(s, ctx, workflowID, platform, owner, repo, number)
+}

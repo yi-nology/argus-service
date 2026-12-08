@@ -88,6 +88,7 @@ func Register(r *server.Hertz) {
 	_workflowid.POST("/bind", append(_bindreviewworkflowMw(), argus.BindReviewWorkflow)...)
 	_workflowid.GET("/bindings", append(_listreviewworkflowbindingsMw(), argus.ListReviewWorkflowBindings)...)
 	_workflowid.POST("/clone", append(_clonereviewworkflowMw(), argus.CloneReviewWorkflow)...)
+	_workflowid.POST("/dry-run", append(_dryrunreviewworkflowMw(), argus.DryRunReviewWorkflow)...)
 	_workflowid.GET("/export", append(_exportreviewworkflowMw(), argus.ExportReviewWorkflow)...)
 	_workflowid.POST("/publish", append(_publishreviewworkflowMw(), argus.PublishReviewWorkflow)...)
 	_workflowid.POST("/rollback", append(_rollbackreviewworkflowMw(), argus.RollbackReviewWorkflow)...)

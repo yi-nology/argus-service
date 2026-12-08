@@ -1563,6 +1563,8 @@ type ReviewWorkflowService interface {
 	UnbindReviewWorkflow(ctx context.Context, workflowId string, platform string, owner string, repo string) (r *DeleteReviewWorkflowBindingResponse, err error)
 
 	ListReviewWorkflowBindings(ctx context.Context, workflowId string) (r *ListReviewWorkflowBindingsResponse, err error)
+	// —— V13-b Workflow Dry Run（异步任务，零副作用）——
+	DryRunReviewWorkflow(ctx context.Context, workflowId string, platform string, owner string, repo string, number string) (r *DryRunReviewWorkflowResponse, err error)
 }
 
 type ReviewWorkflowServiceClient struct {
@@ -1738,6 +1740,19 @@ func (p *ReviewWorkflowServiceClient) ListReviewWorkflowBindings(ctx context.Con
 	_args.WorkflowId = workflowId
 	var _result ReviewWorkflowServiceListReviewWorkflowBindingsResult
 	if err = p.Client_().Call(ctx, "ListReviewWorkflowBindings", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+func (p *ReviewWorkflowServiceClient) DryRunReviewWorkflow(ctx context.Context, workflowId string, platform string, owner string, repo string, number string) (r *DryRunReviewWorkflowResponse, err error) {
+	var _args ReviewWorkflowServiceDryRunReviewWorkflowArgs
+	_args.WorkflowId = workflowId
+	_args.Platform = platform
+	_args.Owner = owner
+	_args.Repo = repo
+	_args.Number = number
+	var _result ReviewWorkflowServiceDryRunReviewWorkflowResult
+	if err = p.Client_().Call(ctx, "DryRunReviewWorkflow", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -27171,6 +27186,7 @@ func NewReviewWorkflowServiceProcessor(handler ReviewWorkflowService) *ReviewWor
 	self.AddToProcessorMap("BindReviewWorkflow", &reviewWorkflowServiceProcessorBindReviewWorkflow{handler: handler})
 	self.AddToProcessorMap("UnbindReviewWorkflow", &reviewWorkflowServiceProcessorUnbindReviewWorkflow{handler: handler})
 	self.AddToProcessorMap("ListReviewWorkflowBindings", &reviewWorkflowServiceProcessorListReviewWorkflowBindings{handler: handler})
+	self.AddToProcessorMap("DryRunReviewWorkflow", &reviewWorkflowServiceProcessorDryRunReviewWorkflow{handler: handler})
 	return self
 }
 func (p *ReviewWorkflowServiceProcessor) Process(ctx context.Context, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
@@ -27894,6 +27910,54 @@ func (p *reviewWorkflowServiceProcessorListReviewWorkflowBindings) Process(ctx c
 		result.Success = retval
 	}
 	if err2 = oprot.WriteMessageBegin("ListReviewWorkflowBindings", thrift.REPLY, seqId); err2 != nil {
+		err = err2
+	}
+	if err2 = result.Write(oprot); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.WriteMessageEnd(); err == nil && err2 != nil {
+		err = err2
+	}
+	if err2 = oprot.Flush(ctx); err == nil && err2 != nil {
+		err = err2
+	}
+	if err != nil {
+		return
+	}
+	return true, err
+}
+
+type reviewWorkflowServiceProcessorDryRunReviewWorkflow struct {
+	handler ReviewWorkflowService
+}
+
+func (p *reviewWorkflowServiceProcessorDryRunReviewWorkflow) Process(ctx context.Context, seqId int32, iprot, oprot thrift.TProtocol) (success bool, err thrift.TException) {
+	args := ReviewWorkflowServiceDryRunReviewWorkflowArgs{}
+	if err = args.Read(iprot); err != nil {
+		iprot.ReadMessageEnd()
+		x := thrift.NewTApplicationException(thrift.PROTOCOL_ERROR, err.Error())
+		oprot.WriteMessageBegin("DryRunReviewWorkflow", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return false, err
+	}
+
+	iprot.ReadMessageEnd()
+	var err2 error
+	result := ReviewWorkflowServiceDryRunReviewWorkflowResult{}
+	var retval *DryRunReviewWorkflowResponse
+	if retval, err2 = p.handler.DryRunReviewWorkflow(ctx, args.WorkflowId, args.Platform, args.Owner, args.Repo, args.Number); err2 != nil {
+		x := thrift.NewTApplicationException(thrift.INTERNAL_ERROR, "Internal error processing DryRunReviewWorkflow: "+err2.Error())
+		oprot.WriteMessageBegin("DryRunReviewWorkflow", thrift.EXCEPTION, seqId)
+		x.Write(oprot)
+		oprot.WriteMessageEnd()
+		oprot.Flush(ctx)
+		return true, err2
+	} else {
+		result.Success = retval
+	}
+	if err2 = oprot.WriteMessageBegin("DryRunReviewWorkflow", thrift.REPLY, seqId); err2 != nil {
 		err = err2
 	}
 	if err2 = result.Write(oprot); err == nil && err2 != nil {
@@ -32942,5 +33006,477 @@ func (p *ReviewWorkflowServiceListReviewWorkflowBindingsResult) String() string 
 		return "<nil>"
 	}
 	return fmt.Sprintf("ReviewWorkflowServiceListReviewWorkflowBindingsResult(%+v)", *p)
+
+}
+
+type ReviewWorkflowServiceDryRunReviewWorkflowArgs struct {
+	WorkflowId string `thrift:"workflowId,1"`
+	Platform   string `thrift:"platform,2"`
+	Owner      string `thrift:"owner,3"`
+	Repo       string `thrift:"repo,4"`
+	Number     string `thrift:"number,5"`
+}
+
+func NewReviewWorkflowServiceDryRunReviewWorkflowArgs() *ReviewWorkflowServiceDryRunReviewWorkflowArgs {
+	return &ReviewWorkflowServiceDryRunReviewWorkflowArgs{}
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) InitDefault() {
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) GetWorkflowId() (v string) {
+	return p.WorkflowId
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) GetPlatform() (v string) {
+	return p.Platform
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) GetOwner() (v string) {
+	return p.Owner
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) GetRepo() (v string) {
+	return p.Repo
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) GetNumber() (v string) {
+	return p.Number
+}
+
+var fieldIDToName_ReviewWorkflowServiceDryRunReviewWorkflowArgs = map[int16]string{
+	1: "workflowId",
+	2: "platform",
+	3: "owner",
+	4: "repo",
+	5: "number",
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 1:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField1(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 2:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField2(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 3:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField3(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 4:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField4(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		case 5:
+			if fieldTypeId == thrift.STRING {
+				if err = p.ReadField5(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ReviewWorkflowServiceDryRunReviewWorkflowArgs[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) ReadField1(iprot thrift.TProtocol) error {
+
+	var _field string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = v
+	}
+	p.WorkflowId = _field
+	return nil
+}
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) ReadField2(iprot thrift.TProtocol) error {
+
+	var _field string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = v
+	}
+	p.Platform = _field
+	return nil
+}
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) ReadField3(iprot thrift.TProtocol) error {
+
+	var _field string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = v
+	}
+	p.Owner = _field
+	return nil
+}
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) ReadField4(iprot thrift.TProtocol) error {
+
+	var _field string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = v
+	}
+	p.Repo = _field
+	return nil
+}
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) ReadField5(iprot thrift.TProtocol) error {
+
+	var _field string
+	if v, err := iprot.ReadString(); err != nil {
+		return err
+	} else {
+		_field = v
+	}
+	p.Number = _field
+	return nil
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("DryRunReviewWorkflow_args"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField1(oprot); err != nil {
+			fieldId = 1
+			goto WriteFieldError
+		}
+		if err = p.writeField2(oprot); err != nil {
+			fieldId = 2
+			goto WriteFieldError
+		}
+		if err = p.writeField3(oprot); err != nil {
+			fieldId = 3
+			goto WriteFieldError
+		}
+		if err = p.writeField4(oprot); err != nil {
+			fieldId = 4
+			goto WriteFieldError
+		}
+		if err = p.writeField5(oprot); err != nil {
+			fieldId = 5
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) writeField1(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("workflowId", thrift.STRING, 1); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := oprot.WriteString(p.WorkflowId); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 1 end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) writeField2(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("platform", thrift.STRING, 2); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := oprot.WriteString(p.Platform); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 2 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 2 end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) writeField3(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("owner", thrift.STRING, 3); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := oprot.WriteString(p.Owner); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 3 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 3 end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) writeField4(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("repo", thrift.STRING, 4); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := oprot.WriteString(p.Repo); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 4 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 4 end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) writeField5(oprot thrift.TProtocol) (err error) {
+	if err = oprot.WriteFieldBegin("number", thrift.STRING, 5); err != nil {
+		goto WriteFieldBeginError
+	}
+	if err := oprot.WriteString(p.Number); err != nil {
+		return err
+	}
+	if err = oprot.WriteFieldEnd(); err != nil {
+		goto WriteFieldEndError
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 5 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 5 end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ReviewWorkflowServiceDryRunReviewWorkflowArgs(%+v)", *p)
+
+}
+
+type ReviewWorkflowServiceDryRunReviewWorkflowResult struct {
+	Success *DryRunReviewWorkflowResponse `thrift:"success,0,optional"`
+}
+
+func NewReviewWorkflowServiceDryRunReviewWorkflowResult() *ReviewWorkflowServiceDryRunReviewWorkflowResult {
+	return &ReviewWorkflowServiceDryRunReviewWorkflowResult{}
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) InitDefault() {
+}
+
+var ReviewWorkflowServiceDryRunReviewWorkflowResult_Success_DEFAULT *DryRunReviewWorkflowResponse
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) GetSuccess() (v *DryRunReviewWorkflowResponse) {
+	if !p.IsSetSuccess() {
+		return ReviewWorkflowServiceDryRunReviewWorkflowResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+var fieldIDToName_ReviewWorkflowServiceDryRunReviewWorkflowResult = map[int16]string{
+	0: "success",
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) Read(iprot thrift.TProtocol) (err error) {
+
+	var fieldTypeId thrift.TType
+	var fieldId int16
+
+	if _, err = iprot.ReadStructBegin(); err != nil {
+		goto ReadStructBeginError
+	}
+
+	for {
+		_, fieldTypeId, fieldId, err = iprot.ReadFieldBegin()
+		if err != nil {
+			goto ReadFieldBeginError
+		}
+		if fieldTypeId == thrift.STOP {
+			break
+		}
+
+		switch fieldId {
+		case 0:
+			if fieldTypeId == thrift.STRUCT {
+				if err = p.ReadField0(iprot); err != nil {
+					goto ReadFieldError
+				}
+			} else if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		default:
+			if err = iprot.Skip(fieldTypeId); err != nil {
+				goto SkipFieldError
+			}
+		}
+		if err = iprot.ReadFieldEnd(); err != nil {
+			goto ReadFieldEndError
+		}
+	}
+	if err = iprot.ReadStructEnd(); err != nil {
+		goto ReadStructEndError
+	}
+
+	return nil
+ReadStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct begin error: ", p), err)
+ReadFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d begin error: ", p, fieldId), err)
+ReadFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T read field %d '%s' error: ", p, fieldId, fieldIDToName_ReviewWorkflowServiceDryRunReviewWorkflowResult[fieldId]), err)
+SkipFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T field %d skip type %d error: ", p, fieldId, fieldTypeId), err)
+
+ReadFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read field end error", p), err)
+ReadStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T read struct end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) ReadField0(iprot thrift.TProtocol) error {
+	_field := NewDryRunReviewWorkflowResponse()
+	if err := _field.Read(iprot); err != nil {
+		return err
+	}
+	p.Success = _field
+	return nil
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) Write(oprot thrift.TProtocol) (err error) {
+	var fieldId int16
+	if err = oprot.WriteStructBegin("DryRunReviewWorkflow_result"); err != nil {
+		goto WriteStructBeginError
+	}
+	if p != nil {
+		if err = p.writeField0(oprot); err != nil {
+			fieldId = 0
+			goto WriteFieldError
+		}
+	}
+	if err = oprot.WriteFieldStop(); err != nil {
+		goto WriteFieldStopError
+	}
+	if err = oprot.WriteStructEnd(); err != nil {
+		goto WriteStructEndError
+	}
+	return nil
+WriteStructBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct begin error: ", p), err)
+WriteFieldError:
+	return thrift.PrependError(fmt.Sprintf("%T write field %d error: ", p, fieldId), err)
+WriteFieldStopError:
+	return thrift.PrependError(fmt.Sprintf("%T write field stop error: ", p), err)
+WriteStructEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write struct end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) writeField0(oprot thrift.TProtocol) (err error) {
+	if p.IsSetSuccess() {
+		if err = oprot.WriteFieldBegin("success", thrift.STRUCT, 0); err != nil {
+			goto WriteFieldBeginError
+		}
+		if err := p.Success.Write(oprot); err != nil {
+			return err
+		}
+		if err = oprot.WriteFieldEnd(); err != nil {
+			goto WriteFieldEndError
+		}
+	}
+	return nil
+WriteFieldBeginError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 begin error: ", p), err)
+WriteFieldEndError:
+	return thrift.PrependError(fmt.Sprintf("%T write field 0 end error: ", p), err)
+}
+
+func (p *ReviewWorkflowServiceDryRunReviewWorkflowResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ReviewWorkflowServiceDryRunReviewWorkflowResult(%+v)", *p)
 
 }

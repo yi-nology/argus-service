@@ -2499,6 +2499,55 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/dry-run:
+    post:
+      summary: "ReviewWorkflowService.DryRunReviewWorkflow"
+      operationId: "ReviewWorkflowService_DryRunReviewWorkflow"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: number
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DryRunReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -3795,6 +3844,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReviewWorkflowBinding"
+    DryRunReviewWorkflowResponse:
+      type: object
     CreateTaskRequest:
       type: object
       required: [kind, platform, owner, repo, number]

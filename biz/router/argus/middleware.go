@@ -554,3 +554,7 @@ func _getreviewworkflowMw() []app.HandlerFunc {
 func _updatereviewworkflowMw() []app.HandlerFunc {
 	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
 }
+
+func _dryrunreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-b Workflow 试跑（admin 档；建 dry-run 任务）
+}
