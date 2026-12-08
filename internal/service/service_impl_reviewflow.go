@@ -55,6 +55,9 @@ func updateReviewWorkflow(s *Service, ctx context.Context, workflowID string, bo
 	if err != nil {
 		return apiErr(err.Error()), http.StatusBadRequest
 	}
+	if cfg.Slug != wf.Slug {
+		return apiErr("slug 不可修改（如需新标识请克隆后使用新 slug）"), http.StatusBadRequest
+	}
 	if status, msg := reviewWorkflowValidateBots(s, ctx, cfg); status != 0 {
 		return apiErr(msg), status
 	}

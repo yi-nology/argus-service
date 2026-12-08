@@ -87,6 +87,11 @@ func TestReviewWorkflowPublishRollbackCloneExportImport(t *testing.T) {
 	if _, status := s.PublishReviewWorkflow(admin, wf.ID, "v1"); status != 200 {
 		t.Fatalf("publish=%d", status)
 	}
+	// slug 不可变更
+	if _, status := s.UpdateReviewWorkflow(admin, wf.ID, workflowBody(t, "wf-renamed",
+		reviewflow.Step{ID: "a", Bot: "wf-pub-bot"})); status != 400 {
+		t.Fatalf("slug change status=%d", status)
+	}
 	// 更新后 dirty
 	resp, status := s.UpdateReviewWorkflow(admin, wf.ID, workflowBody(t, "wf-life",
 		reviewflow.Step{ID: "a", Bot: "wf-pub-bot", When: reviewflow.When{Paths: []string{"**/*.go"}}}))
