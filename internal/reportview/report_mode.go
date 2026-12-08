@@ -17,9 +17,6 @@ func executionModeLine(r Report) string {
 		}
 		lines = append(lines, "> 执行引擎："+fence.EscapeUntrusted(name)+"（delegated）")
 	}
-	if summary := strings.TrimSpace(r.BotSummary); summary != "" {
-		lines = append(lines, "> 审查 Bot："+fence.EscapeUntrusted(summary))
-	}
 	if w := r.Workflow; w != nil {
 		parts := make([]string, 0, len(w.Steps))
 		for _, st := range w.Steps {
@@ -27,6 +24,10 @@ func executionModeLine(r Report) string {
 		}
 		lines = append(lines, fmt.Sprintf("> 工作流：%s@v%d（%d 步：%s）",
 			fence.EscapeUntrusted(w.Slug), w.Version, len(w.Steps), fence.EscapeUntrusted(strings.Join(parts, "、"))))
+		return strings.Join(lines, "\n")
+	}
+	if summary := strings.TrimSpace(r.BotSummary); summary != "" {
+		lines = append(lines, "> 审查 Bot："+fence.EscapeUntrusted(summary))
 	}
 	return strings.Join(lines, "\n")
 }
