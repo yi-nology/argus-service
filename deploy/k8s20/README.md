@@ -20,7 +20,13 @@
 
 ## 关键口径
 
-- **镜像**：argus:v10.0.0 / argus-frontend:v10.0.3（公开仓脱敏镜像，节点可直拉；argus-service 仓 sha tag 为私有包 403；本地换芯经 imgloader 导入）
+- **镜像（2026-12-08 起）**：后端 `ghcr.io/yi-nology/argus:sha-9ffcde4`、前端
+  `ghcr.io/yi-nology/argus-frontend:sha-89f0f89`（公开包，节点 kubelet 可直拉；
+  `argus-service` 仓的 sha tag 是私有包 403，勿混用）
+- **⚠️ 禁止 hostPath 换芯覆盖 `/app/argus`**：历史 live 部署曾用
+  hostPath `bin` 挂载 `/app/argus` 实现热换芯；该挂载会覆盖镜像内二进制，
+  导致升级镜像后 `/version` 仍报旧版本（2026-12-08 V12 升级踩坑已移除）。
+  升级只走「迁移 Job → set image → rollout」，不要挂载宿主二进制。
 - **LLM**：OPENAI_BASE_URL=https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1（sk-sp- 前缀套餐密钥须配套 Token Plan 专属 Base URL，通用 dashscope 域名会 401）
 - **模型**：kimi-k2.7-code（团队版多模型池，实测可用；ARGUS_MODEL_CONTEXT_TOKENS=262144）
 - **NodePort 30897** 避让 30898（fuxi DNAT 占用）/30899（43 后端）

@@ -29,7 +29,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-          image: argus-frontend:v10.0.3
+          image: ghcr.io/yi-nology/argus-frontend:sha-89f0f89
           imagePullPolicy: IfNotPresent
           env:
             - name: ARGUS_UPSTREAM
