@@ -127,6 +127,11 @@ func ResolveRepoConfig(rc *plugin.RepoConfig, reg *Registry) (warnings []string)
 // 停用/不可用一律报错（fail-closed，由调用方把任务判失败——静默回退 native
 // 等于偷换执行引擎）。
 func (d *Dispatcher) HarnessSelection(ctx context.Context, name string) (Selection, error) {
+	return d.HarnessSelectionEnv(d.NewSelectionEnv(ctx), name)
+}
+
+// HarnessSelectionEnv 同 HarnessSelection，复用调用方的一次性覆盖层快照。
+func (d *Dispatcher) HarnessSelectionEnv(env SelectionEnv, name string) (Selection, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Selection{}, fmt.Errorf("dispatch: review_harness 为空")
@@ -141,7 +146,7 @@ func (d *Dispatcher) HarnessSelection(ctx context.Context, name string) (Selecti
 	if reg.Unavailable {
 		return Selection{}, fmt.Errorf("dispatch: harness %q 不可用：%s", name, reg.UnavailableReason)
 	}
-	if !d.harnessEnabled(ctx, reg) {
+	if !d.harnessEnabledEnv(env, reg) {
 		return Selection{}, fmt.Errorf("dispatch: harness %q 已禁用", name)
 	}
 	return Selection{Reg: reg, Reason: "delegated"}, nil

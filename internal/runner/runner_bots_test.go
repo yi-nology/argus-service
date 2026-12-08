@@ -31,7 +31,7 @@ func (botRunnerPlugin) Invoke(context.Context, plugin.Task) (plugin.Result, erro
 	}}, nil
 }
 
-func botRunnerService(t *testing.T) (*Runner, *storage.Store) {
+func botRunnerService(t testing.TB) (*Runner, *storage.Store) {
 	t.Helper()
 	st, err := storage.Open(filepath.Join(t.TempDir(), "runner-bots.db"))
 	if err != nil {
@@ -48,13 +48,13 @@ func botRunnerService(t *testing.T) (*Runner, *storage.Store) {
 	return &Runner{Store: st, Dispatcher: dispatch.NewDispatcher(reg, logx.NewSlogLogger("test"))}, st
 }
 
-func createRunnerBot(t *testing.T, st *storage.Store, ctx context.Context, slug, mode, gate string) *storage.ReviewBot {
+func createRunnerBot(t testing.TB, st *storage.Store, ctx context.Context, slug, mode, gate string) *storage.ReviewBot {
 	t.Helper()
 	return createRunnerBotTriggers(t, st, ctx, slug, mode, gate,
 		`{"paths":["**/*.go"]}`, bot.Triggers{Paths: []string{"**/*.go"}})
 }
 
-func createRunnerBotTriggers(t *testing.T, st *storage.Store, ctx context.Context,
+func createRunnerBotTriggers(t testing.TB, st *storage.Store, ctx context.Context,
 	slug, mode, gate, triggersJSON string, trig bot.Triggers) *storage.ReviewBot {
 	t.Helper()
 	rb := storage.NewReviewBot("tester")
@@ -89,7 +89,7 @@ func botTestDiff() *plugin.DiffContext {
 	return &plugin.DiffContext{Files: []plugin.DiffFile{{Path: "a.go"}}}
 }
 
-func bindRunnerBot(t *testing.T, st *storage.Store, ctx context.Context, botID, repo string) {
+func bindRunnerBot(t testing.TB, st *storage.Store, ctx context.Context, botID, repo string) {
 	t.Helper()
 	if err := st.UpsertReviewBotBinding(ctx, &storage.ReviewBotBinding{
 		BotID: botID, Platform: "github", Owner: "acme", Repo: repo, Enabled: true,
@@ -254,5 +254,94 @@ func TestResolveReviewBotsFailClosed(t *testing.T) {
 	bindRunnerBot(t, st, ctx, draft.ID, "draft")
 	if _, _, err := r.resolveReviewBots(ctx, nil, &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "draft"}, botTestDiff(), taskKnobs{}); err == nil || !strings.Contains(err.Error(), "未发布") {
 		t.Fatalf("draft should fail closed: %v", err)
+	}
+}
+
+// 覆盖层快照：一个任务的 N 个绑定 Bot 只读一次 plugin_overrides，
+// 且同任务内所有选择看到一致生效值（O(N) → O(1) DB 读）。
+func TestResolveReviewBotsSingleOverridesRead(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	reads := 0
+	r.Dispatcher.WithEnabledOverrides(func(context.Context) map[string]bool {
+		reads++
+		return nil // nil = 读失败降级/无覆盖，按装配值
+	})
+	repo := "snapshot"
+	for _, slug := range []string{"snap-a", "snap-b"} {
+		rb := createRunnerBot(t, st, ctx, slug, bot.ExecutionNative, bot.GateAdvisory)
+		bindRunnerBot(t, st, ctx, rb.ID, repo)
+	}
+	_, plan, err := r.resolveReviewBots(ctx, nil,
+		&plugin.PRContext{Platform: "github", Owner: "acme", Repo: repo}, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || len(plan.Selections) != 2 {
+		t.Fatalf("resolve: err=%v plan=%+v", err, plan)
+	}
+	if reads != 1 {
+		t.Fatalf("overrides provider reads=%d, want 1（整任务快照）", reads)
+	}
+}
+
+// 发布版本配置缓存：key=botID@version；命中后不再解析 JSON/读快照。
+func TestReviewBotConfigCache(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	rb := createRunnerBot(t, st, ctx, "cached-bot", bot.ExecutionNative, bot.GateAdvisory)
+	if _, err := r.loadReviewBotItem(ctx, rb.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := r.botCfgCache.get(rb.ID + "@1")
+	if !ok || cfg.Slug != "cached-bot" {
+		t.Fatalf("cache miss after load: ok=%v cfg=%+v", ok, cfg)
+	}
+	// 新版本 → 新 key（旧条目不影响）；不存在的版本仍 fail-closed。
+	if _, err := r.loadReviewBotItem(ctx, rb.ID, 99); err == nil {
+		t.Fatal("missing version should error")
+	}
+	if _, ok := r.botCfgCache.get(rb.ID + "@99"); ok {
+		t.Fatal("failed load must not populate cache")
+	}
+}
+
+// BenchmarkLoadReviewBotItem 冷/热缓存对照：热路径省一次 DB 快照读 + JSON 解析。
+func BenchmarkLoadReviewBotItem(b *testing.B) {
+	r, st := botRunnerService(b)
+	ctx := context.Background()
+	rb := createRunnerBot(b, st, ctx, "bench-bot", bot.ExecutionNative, bot.GateAdvisory)
+	b.Run("warm-cache", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, err := r.loadReviewBotItem(ctx, rb.ID, 0); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("cold-cache", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			r.botCfgCache = runnerBotCfgCache{}
+			if _, err := r.loadReviewBotItem(ctx, rb.ID, 0); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+// 无绑定仓库不得为覆盖层快照付 DB 读（回归：env 创建必须在有候选 Bot 之后）。
+func TestResolveReviewBotsNoBindingSkipsOverridesRead(t *testing.T) {
+	r, _ := botRunnerService(t)
+	ctx := context.Background()
+	reads := 0
+	r.Dispatcher.WithEnabledOverrides(func(context.Context) map[string]bool {
+		reads++
+		return nil
+	})
+	_, plan, err := r.resolveReviewBots(ctx, nil,
+		&plugin.PRContext{Platform: "github", Owner: "acme", Repo: "no-bots"}, botTestDiff(), taskKnobs{})
+	if err != nil || plan != nil {
+		t.Fatalf("no-binding should return nil plan: err=%v plan=%+v", err, plan)
+	}
+	if reads != 0 {
+		t.Fatalf("overrides provider reads=%d, want 0（无绑定仓库不应读覆盖层）", reads)
 	}
 }
