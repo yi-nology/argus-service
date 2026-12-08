@@ -148,6 +148,10 @@ func TestReviewWorkflowBindingMutualExclusion(t *testing.T) {
 	if _, status := s.BindReviewWorkflow(admin, wf.ID, "gitlab", "acme", "svc", 5); status != 200 {
 		t.Fatalf("workflow bind=%d", status)
 	}
+	// 反向互斥：已绑 workflow 的仓库拒绝 Bot 绑定
+	if _, status := s.BindReviewBot(admin, b.ID, "gitlab", "acme", "svc", 0); status != 409 {
+		t.Fatalf("bot bind with workflow binding status=%d", status)
+	}
 	// 同仓第二个 workflow 绑定被拒
 	wf2 := mustCreateWorkflow(t, s, admin, workflowBody(t, "wf-bind-2", reviewflow.Step{ID: "a", Bot: "wf-bind-bot"}))
 	if _, status := s.PublishReviewWorkflow(admin, wf2.ID, "v1"); status != 200 {
