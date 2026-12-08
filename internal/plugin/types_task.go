@@ -75,6 +75,10 @@ const (
 	ArtifactWorkflowVersion = "workflow_version"
 	ArtifactWorkflowSummary = "workflow_summary"
 	ArtifactWorkflowInput   = "workflow_input"
+	// ArtifactWorkflowOverride V13-b Workflow Dry Run 覆盖：runner 只跑指定
+	// 工作流的已发布快照（JSON {"workflow_id":"...","version":N}），不读仓库
+	// 绑定、也不做 Bot/Workflow 绑定互斥检查。仅 dry-run 任务使用。
+	ArtifactWorkflowOverride = "workflow_override"
 )
 
 // ArtifactReviewHints Task.Artifacts 键：仓库级历史高误报模式提示

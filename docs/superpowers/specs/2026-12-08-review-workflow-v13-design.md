@@ -1,7 +1,8 @@
 # Review Workflow 编排 V13 设计（工作流层多 Bot 组合）
 
 - 日期：2026-12-08
-- 状态：V13-a 已实施（PR #167，待合并/部署验证）；V13-b/c 未实施
+- 状态：V13-a 已实施并部署（PR #167/#168）；V13-b workflow dry-run 已实施；
+  V13-c（风险路由/步骤预算/成本分解）未实施
 - 上游：总纲 [#148](https://github.com/yi-nology/argus-service/issues/148)（V13 Review Workflow）、
   V12 ReviewBot Studio 设计稿（`2026-12-07-reviewbot-studio-v12-design.md`）
 - 边界：**Bot 保持单 Harness 的信任锚点不变**；多插件/多步骤只在工作流层组合
@@ -176,11 +177,17 @@ RBAC/审计复用 V12：写 `canManage`，读 read；审计动作 `reviewworkflo
 
 验收：`go test -race` 全绿；`make arch`；43 dry-run 报告含两步 Bot 且顺序/输入正确。
 
-### V13-b：条件路由 + 交叉复核 + 工作流 dry-run
+### V13-b：条件路由 + 交叉复核 + 工作流 dry-run（已实施）
 
 - `when` 谓词接入（paths/labels/events）；
 - `cross_review` findings 注入（builtin/acpx 提示词消费）；
-- workflow dry-run（复用 `bot_override` 思路，artifacts 写 `workflow_override`）；
+- workflow dry-run：`POST /workflows/:id/dry-run?platform&owner&repo&number`
+  异步建 `dry_run=true` 任务，artifacts 写 `workflow_override`
+  （`{"workflow_id":"...","version":N}`）；工作流无需绑定仓库，运行时跳过绑定/
+  互斥与 Bot triggers（同 V12 Bot 试跑），但保留 workflow `when` 条件；
+  version=0 跟随 current_version，>0 固定历史发布快照；
+- `required` 决策：**不引入**。保持“步骤失败降级不中止、全部失败落 R5.0”的
+  fail-closed 语义；需要硬失败时由调用方按报告/结果判断，避免 DSL 早期膨胀；
 - e2e：条件不命中跳过步骤；交叉复核产出的 finding 归复核 Bot；零回帖。
 
 ### V13-c：风险路由 + 策略版本化增强（可选）
@@ -196,8 +203,8 @@ RBAC/审计复用 V12：写 `canManage`，读 read；审计动作 `reviewworkflo
   建议默认跟随 + 可选 `bot_version` 钉定（本稿采用）。
 - **交叉复核的输入规模**：findings 全文可能过长；需截断与优先级（按严重度/证据等级），
   预算计入任务总预算。
-- **失败语义**：本稿选择“步骤失败降级不中止”；若产品要求 blocking 步骤失败即任务失败，
-  需在 DSL 增加 `required: true`（V13-b 决策）。
+- **失败语义**：本稿选择“步骤失败降级不中止”；V13-b 决策**不加** `required: true`，
+  全部失败仍落 R5.0（不让编排层擅自定义任务级硬失败）。
 - **报告复杂度**：步骤表可能让报告变长；沿用瘦身策略（折叠/单行摘要）。
 
 ## 9. 关联

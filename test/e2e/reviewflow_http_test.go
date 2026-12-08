@@ -22,6 +22,8 @@ type reviewFlowHTTPEnvelope struct {
 			Version int `json:"version"`
 		} `json:"version"`
 		ConfigJSON string `json:"config_json"`
+		TaskID     string `json:"task_id"`
+		DryRun     bool   `json:"dry_run"`
 		Total      int64  `json:"total"`
 		Workflows  []struct {
 			Slug string `json:"slug"`
@@ -85,14 +87,28 @@ func TestScenarioReviewWorkflowRegistry(t *testing.T) {
 	}
 	wfID := env.Data.Workflow.ID
 
-	// 草稿不可绑定
+	// 草稿不可绑定，也不可试跑
 	if status, _ := reviewFlowDo(t, s, http.MethodPost,
 		"/workflows/"+wfID+"/bind?platform=github&owner=acme&repo=wf", ""); status != 409 {
 		t.Fatalf("bind draft status=%d", status)
 	}
+	if status, _ := reviewFlowDo(t, s, http.MethodPost,
+		"/workflows/"+wfID+"/dry-run?platform=gitea&owner=acme&repo=svc&number=1", ""); status != 409 {
+		t.Fatalf("dry-run draft status=%d", status)
+	}
 	if status, env := reviewFlowDo(t, s, http.MethodPost, "/workflows/"+wfID+"/publish", ""); status != 200 ||
 		env.Data.Workflow.CurrentVersion != 1 {
 		t.Fatalf("publish status=%d env=%+v", status, env)
+	}
+	// V13-b dry-run：未绑定仓库也可试跑，返回零副作用任务
+	if status, env := reviewFlowDo(t, s, http.MethodPost,
+		"/workflows/"+wfID+"/dry-run?platform=gitea&owner=acme&repo=svc&number=1", ""); status != 200 ||
+		env.Data.TaskID == "" || !env.Data.DryRun {
+		t.Fatalf("dry-run status=%d env=%+v", status, env)
+	}
+	if status, _ := reviewFlowDo(t, s, http.MethodPost,
+		"/workflows/"+wfID+"/dry-run?platform=gitea&owner=acme&repo=svc", ""); status != 400 {
+		t.Fatalf("dry-run empty number status=%d", status)
 	}
 	if status, env := reviewFlowDo(t, s, http.MethodPost,
 		"/workflows/"+wfID+"/bind?platform=github&owner=acme&repo=wf&priority=5", ""); status != 200 ||

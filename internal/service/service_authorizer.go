@@ -159,6 +159,7 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"POST", "/workflows/:workflowId/bind", AuthzGateExempt, "绑定仓库（admin 档；V13-b）"},
 	{"DELETE", "/workflows/:workflowId/bind", AuthzGateExempt, "解除绑定（admin 档；V13-b）"},
 	{"GET", "/workflows/:workflowId/bindings", AuthzGateExempt, "绑定列表（read 档；V13-b）"},
+	{"POST", "/workflows/:workflowId/dry-run", AuthzGateExempt, "工作流试跑（admin 档；建 dry-run 任务；V13-b）"},
 	{"GET", "/workflow-templates", AuthzGateExempt, "工作流内置模板（read 档）"},
 	// —— T2 受控合并：坐标在查询串/body，仓库维度在方法内 Authorize 收口 ——
 	{"GET", "/merges/eligibility", AuthzGateRepo, "合并资格只读查询（方法内 Authorize）"},

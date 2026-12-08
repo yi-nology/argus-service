@@ -414,4 +414,11 @@ service ReviewWorkflowService {
         4: string repo (api.query="repo")) (api.delete="/workflows/:workflowId/bind")
     reviewflow.ListReviewWorkflowBindingsResponse ListReviewWorkflowBindings(
         1: string workflowId (api.path="workflowId")) (api.get="/workflows/:workflowId/bindings")
+    // —— V13-b Workflow Dry Run（异步任务，零副作用）——
+    reviewflow.DryRunReviewWorkflowResponse DryRunReviewWorkflow(
+        1: string workflowId (api.path="workflowId"),
+        2: string platform (api.query="platform"),
+        3: string owner (api.query="owner"),
+        4: string repo (api.query="repo"),
+        5: string number (api.query="number")) (api.post="/workflows/:workflowId/dry-run")
 }

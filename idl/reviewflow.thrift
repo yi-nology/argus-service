@@ -125,3 +125,11 @@ struct DeleteReviewWorkflowBindingResponse {
 struct ListReviewWorkflowBindingsResponse {
     1: required list<ReviewWorkflowBinding> bindings
 }
+
+// DryRunReviewWorkflowResponse V13-b Workflow 试跑：异步 dry-run 任务
+// （零平台副作用），客户端用既有 GET /tasks/:taskId 轮询结果。
+struct DryRunReviewWorkflowResponse {
+    1: required string task_id
+    2: required string status
+    3: bool dry_run
+}

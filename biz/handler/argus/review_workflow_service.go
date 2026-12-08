@@ -213,3 +213,15 @@ func ListReviewWorkflowBindings(ctx context.Context, c *app.RequestContext) {
 	resp, status := Svc.ListReviewWorkflowBindings(ctx, c.Param("workflowId"))
 	reply(c, status, resp, "查询工作流绑定失败")
 }
+
+// DryRunReviewWorkflow 试跑工作流（POST /workflows/:workflowId/dry-run）：异步
+// dry-run 任务，零平台副作用；工作流无需绑定仓库。
+// @router /workflows/:workflowId/dry-run [POST]
+func DryRunReviewWorkflow(ctx context.Context, c *app.RequestContext) {
+	if !ensureSvc(c) {
+		return
+	}
+	resp, status := Svc.DryRunReviewWorkflow(ctx, c.Param("workflowId"),
+		c.Query("platform"), c.Query("owner"), c.Query("repo"), c.Query("number"))
+	reply(c, status, resp, "试跑工作流失败")
+}
