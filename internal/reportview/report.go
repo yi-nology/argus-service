@@ -105,6 +105,8 @@ type Report struct {
 	Harness       string
 	// BotSummary 本次审查使用的 Bot 摘要（V12-b）；空 = 未绑定 Bot。
 	BotSummary string
+	// Workflow 工作流执行摘要（V13-a）；nil = 非工作流任务。
+	Workflow *plugin.WorkflowRunSummary
 
 	// MutexNotes 技能互斥注记（#OCR 适配）：exclusive 让位/ab 成团——与运行
 	// 注记同折叠展示（刻意收口不是覆盖缺口，不进完备性失败）。

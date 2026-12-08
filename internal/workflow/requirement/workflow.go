@@ -97,6 +97,15 @@ type Workflow struct {
 	BotSelections      []dispatch.Selection
 	BotSelectionActive bool
 
+	// V13-a Review Workflow 步骤计划（任务期②）：OrchestrationActive 时 R4 走
+	// 拓扑编排（替代 BotSelections/SelectCtx）；runner 每任务注入并在 Run 后清空。
+	OrchestrationSteps       []OrchestrationStep
+	OrchestrationActive      bool
+	OrchestrationMaxParallel int
+	OrchestrationSlug        string
+	OrchestrationVersion     int
+	orchestrationRun         *plugin.WorkflowRunSummary
+
 	// ExternalToolCallLimit 外部 MCP 工具单任务调用上限（v3.41.0 可配；≤0 回退 5）。
 	ExternalToolCallLimit int
 

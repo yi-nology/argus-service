@@ -136,6 +136,7 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 	rep.ExecutionMode = out.ExecutionMode
 	rep.Harness = out.Harness
 	rep.BotSummary = out.BotSummary
+	rep.Workflow = out.Workflow
 	// 技能互斥注记 + A/B 对比（#OCR 适配；空集自然退化）
 	rep.MutexNotes = out.MutexNotes
 	rep.ABCompare = out.ABCompare

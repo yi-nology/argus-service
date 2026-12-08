@@ -87,6 +87,12 @@ func requiredScope(method, path string) string {
 			return "read"
 		}
 		return "admin"
+	case strings.HasPrefix(path, "/workflows") || strings.HasPrefix(path, "/workflow-templates"):
+		// V13-a Review Workflow 注册面：读 read，写 admin。
+		if method == http.MethodGet {
+			return "read"
+		}
+		return "admin"
 	case method == http.MethodPost || method == http.MethodDelete:
 		return "ci"
 	case method == http.MethodPut:

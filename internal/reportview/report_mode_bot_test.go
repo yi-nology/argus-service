@@ -3,6 +3,8 @@ package reportview
 import (
 	"strings"
 	"testing"
+
+	"github.com/yi-nology/argus/internal/plugin"
 )
 
 func TestExecutionModeLineBotSummary(t *testing.T) {
@@ -19,5 +21,19 @@ func TestExecutionModeLineBotSummary(t *testing.T) {
 	}
 	if !strings.Contains(both, "\n") {
 		t.Fatalf("lines should be separated: %q", both)
+	}
+}
+
+func TestExecutionModeLineWorkflow(t *testing.T) {
+	line := executionModeLine(Report{Workflow: &plugin.WorkflowRunSummary{
+		Slug: "wf-deep", Version: 2,
+		Steps: []plugin.WorkflowStepSummary{
+			{ID: "base", Bot: "go-expert", Version: 4, Status: "completed", Findings: 3},
+			{ID: "cross", Bot: "reviewer", Version: 1, Status: "completed", Findings: 1},
+		},
+	}})
+	if !strings.Contains(line, "> 工作流：wf-deep@v2（2 步：") ||
+		!strings.Contains(line, "base=go-expert@v4（completed，3）") {
+		t.Fatalf("workflow line=%q", line)
 	}
 }

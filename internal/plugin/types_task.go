@@ -69,6 +69,12 @@ const (
 	// ArtifactBotOverride V12-c Bot Dry Run 覆盖：runner 只跑指定 Bot（JSON
 	// {"bot_id":"...","version":N}），不读仓库绑定。仅 dry-run 任务使用。
 	ArtifactBotOverride = "bot_override"
+	// V13-a Review Workflow 任务级注入：workflow 归属 + 交叉复核输入。
+	// workflow_input 由 runner 按 input_from 渲染（文本，含来源步骤与 findings）。
+	ArtifactWorkflowSlug    = "workflow_slug"
+	ArtifactWorkflowVersion = "workflow_version"
+	ArtifactWorkflowSummary = "workflow_summary"
+	ArtifactWorkflowInput   = "workflow_input"
 )
 
 // ArtifactReviewHints Task.Artifacts 键：仓库级历史高误报模式提示

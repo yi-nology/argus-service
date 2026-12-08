@@ -80,7 +80,9 @@ func finishWithOutcomes(w *Workflow, ctx context.Context, task plugin.Task, budg
 		Analyst:        analyst,
 		ReportTemplate: reportTemplate,
 		MutexNotes:     mutexNotes,
+		Workflow:       w.orchestrationRun,
 	}
+	w.orchestrationRun = nil // 防跨任务 stale（wf 复用）
 	// A/B 对比（mutexMode=ab 且互斥组内 ≥2 实跑）：合并后按 By 归因计数——
 	// 独有/共识给选型结论，不参与裁决。
 	if w.Dispatcher != nil && w.Dispatcher.MutexMode() == plugin.MutexModeAB && merged != nil {

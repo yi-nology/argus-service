@@ -2017,6 +2017,488 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /workflows:
+    post:
+      summary: "ReviewWorkflowService.CreateReviewWorkflow"
+      operationId: "ReviewWorkflowService_CreateReviewWorkflow"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CreateReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "ReviewWorkflowService.ListReviewWorkflows"
+      operationId: "ReviewWorkflowService_ListReviewWorkflows"
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewWorkflowsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}:
+    put:
+      summary: "ReviewWorkflowService.UpdateReviewWorkflow"
+      operationId: "ReviewWorkflowService_UpdateReviewWorkflow"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UpdateReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "ReviewWorkflowService.GetReviewWorkflow"
+      operationId: "ReviewWorkflowService_GetReviewWorkflow"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GetReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "ReviewWorkflowService.DeleteReviewWorkflow"
+      operationId: "ReviewWorkflowService_DeleteReviewWorkflow"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/publish:
+    post:
+      summary: "ReviewWorkflowService.PublishReviewWorkflow"
+      operationId: "ReviewWorkflowService_PublishReviewWorkflow"
+      parameters:
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PublishReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/rollback:
+    post:
+      summary: "ReviewWorkflowService.RollbackReviewWorkflow"
+      operationId: "ReviewWorkflowService_RollbackReviewWorkflow"
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/RollbackReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/clone:
+    post:
+      summary: "ReviewWorkflowService.CloneReviewWorkflow"
+      operationId: "ReviewWorkflowService_CloneReviewWorkflow"
+      parameters:
+        - name: slug
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CloneReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/export:
+    get:
+      summary: "ReviewWorkflowService.ExportReviewWorkflow"
+      operationId: "ReviewWorkflowService_ExportReviewWorkflow"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ExportReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/import:
+    post:
+      summary: "ReviewWorkflowService.ImportReviewWorkflow"
+      operationId: "ReviewWorkflowService_ImportReviewWorkflow"
+      parameters:
+        - name: slug
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ImportReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflow-templates:
+    get:
+      summary: "ReviewWorkflowService.ListReviewWorkflowTemplates"
+      operationId: "ReviewWorkflowService_ListReviewWorkflowTemplates"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewWorkflowTemplatesResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/versions:
+    get:
+      summary: "ReviewWorkflowService.ListReviewWorkflowVersions"
+      operationId: "ReviewWorkflowService_ListReviewWorkflowVersions"
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewWorkflowVersionsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/bind:
+    post:
+      summary: "ReviewWorkflowService.BindReviewWorkflow"
+      operationId: "ReviewWorkflowService_BindReviewWorkflow"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: priority
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BindReviewWorkflowResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "ReviewWorkflowService.UnbindReviewWorkflow"
+      operationId: "ReviewWorkflowService_UnbindReviewWorkflow"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteReviewWorkflowBindingResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /workflows/{workflowId}/bindings:
+    get:
+      summary: "ReviewWorkflowService.ListReviewWorkflowBindings"
+      operationId: "ReviewWorkflowService_ListReviewWorkflowBindings"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewWorkflowBindingsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -3229,6 +3711,90 @@ components:
             $ref: "#/components/schemas/ReviewBotBinding"
     DryRunReviewBotResponse:
       type: object
+    ReviewWorkflow:
+      type: object
+    ReviewWorkflowVersion:
+      type: object
+    ReviewWorkflowBinding:
+      type: object
+    ReviewWorkflowTemplate:
+      type: object
+    CreateReviewWorkflowResponse:
+      type: object
+      required: [workflow]
+      properties:
+        workflow:
+          $ref: "#/components/schemas/ReviewWorkflow"
+    UpdateReviewWorkflowResponse:
+      type: object
+      required: [workflow]
+      properties:
+        workflow:
+          $ref: "#/components/schemas/ReviewWorkflow"
+    GetReviewWorkflowResponse:
+      type: object
+      required: [workflow]
+      properties:
+        workflow:
+          $ref: "#/components/schemas/ReviewWorkflow"
+    ListReviewWorkflowsRequest:
+      type: object
+    ListReviewWorkflowsResponse:
+      type: object
+    DeleteReviewWorkflowResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+    PublishReviewWorkflowResponse:
+      type: object
+    RollbackReviewWorkflowResponse:
+      type: object
+    CloneReviewWorkflowResponse:
+      type: object
+      required: [workflow]
+      properties:
+        workflow:
+          $ref: "#/components/schemas/ReviewWorkflow"
+    ExportReviewWorkflowResponse:
+      type: object
+    ImportReviewWorkflowResponse:
+      type: object
+      required: [workflow]
+      properties:
+        workflow:
+          $ref: "#/components/schemas/ReviewWorkflow"
+    ListReviewWorkflowTemplatesResponse:
+      type: object
+      required: [templates]
+      properties:
+        templates:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewWorkflowTemplate"
+    ListReviewWorkflowVersionsResponse:
+      type: object
+    BindReviewWorkflowResponse:
+      type: object
+      required: [binding]
+      properties:
+        binding:
+          $ref: "#/components/schemas/ReviewWorkflowBinding"
+    DeleteReviewWorkflowBindingResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+    ListReviewWorkflowBindingsResponse:
+      type: object
+      required: [bindings]
+      properties:
+        bindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewWorkflowBinding"
     CreateTaskRequest:
       type: object
       required: [kind, platform, owner, repo, number]

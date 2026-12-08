@@ -48,6 +48,12 @@ func bindReviewBot(s *Service, ctx context.Context, botID, platform, owner, repo
 	if len(cfg.Triggers.Paths) == 0 && len(cfg.Triggers.Labels) == 0 && len(cfg.Triggers.Events) == 0 {
 		return apiErr("Bot triggers 全空（按设计永不触发），请先配置 paths/labels/events 并发布再绑定"), http.StatusConflict
 	}
+	// V13-a：工作流与 Bot 绑定互斥（同仓已绑 workflow 时拒绝 Bot 绑定）。
+	if rows, err := s.Store.ListReviewWorkflowBindingsForRepo(ctx, platform, owner, repo); err != nil {
+		return apiErr("查询工作流绑定失败（内部错误）"), http.StatusInternalServerError
+	} else if len(rows) > 0 {
+		return apiErr("该仓库已绑定 Review Workflow，工作流与 Bot 绑定互斥（请先解绑工作流）"), http.StatusConflict
+	}
 	binding := &storage.ReviewBotBinding{
 		BotID:     rb.ID,
 		Platform:  platform,
