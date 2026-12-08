@@ -29,7 +29,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
       - name: argus
-        image: argus:v10.0.0
+        image: ghcr.io/yi-nology/argus:sha-9ffcde4
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:

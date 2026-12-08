@@ -34,7 +34,7 @@ spec:
           effect: NoExecute
       containers:
         - name: migrate
-          image: argus:v10.0.0   # ⚠️ deploy-v810.sh ④ 会按 VERSION sed 对齐；手工改此处须同步 50-deployment.yaml
+          image: ghcr.io/yi-nology/argus:sha-9ffcde4   # ⚠️ deploy-v810.sh ④ 会按 VERSION sed 对齐；手工改此处须同步 50-deployment.yaml
           imagePullPolicy: IfNotPresent
           command: ["/app/argus"]
           envFrom:
