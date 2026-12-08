@@ -51,7 +51,8 @@
 | B2-b：ACPX `SessionID`/`OnEvent` 能力映射 | 上游 guardx 扩展（或改走非 Provider 路径） | ⛔ 阻塞，需上游先动 |
 | 真实 Codex / Claude Code / OpenCode envelope 实弹 | 需二进制与凭证 | ⛔ 未做（本地跑不了） |
 | V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 | 🟡 进行中（V12a 注册面已落地） |
-| V13 Review Workflow / V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（路线级后续阶段） |
+| V13 Review Workflow（V13-a 注册面+DAG、V13-b 条件/交叉复核/dry-run 已落地） | 本仓 | 🟡 进行中（V13-c 风险路由/步骤预算未做） |
+| V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（路线级后续阶段） |
 
 ## 0. 结论先行
 
