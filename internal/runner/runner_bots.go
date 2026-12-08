@@ -109,8 +109,6 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	if pr.Platform == "" || pr.Owner == "" || pr.Repo == "" {
 		return knobs, nil, nil
 	}
-	// 覆盖层快照整任务读一次：N 个绑定 Bot 共享同一生效值视图（O(N) → O(1) DB 读）。
-	env := r.Dispatcher.NewSelectionEnv(ctx)
 	items := make([]reviewBotItem, 0, 4)
 	fromOverride := false
 	// V12-c dry-run 覆盖：只跑指定 Bot（不读仓库绑定）。
@@ -162,6 +160,10 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 			return knobs, plan, nil
 		}
 	}
+
+	// 覆盖层快照整任务读一次：N 个绑定 Bot 共享同一生效值视图（O(N) → O(1) DB 读）。
+	// 放在确认有候选 Bot 之后——无绑定的仓库不付这次 DB 读。
+	env := r.Dispatcher.NewSelectionEnv(ctx)
 
 	var delegated, natives []reviewBotItem
 	for _, it := range items {

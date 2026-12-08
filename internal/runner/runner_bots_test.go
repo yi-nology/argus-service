@@ -326,3 +326,22 @@ func BenchmarkLoadReviewBotItem(b *testing.B) {
 		}
 	})
 }
+
+// 无绑定仓库不得为覆盖层快照付 DB 读（回归：env 创建必须在有候选 Bot 之后）。
+func TestResolveReviewBotsNoBindingSkipsOverridesRead(t *testing.T) {
+	r, _ := botRunnerService(t)
+	ctx := context.Background()
+	reads := 0
+	r.Dispatcher.WithEnabledOverrides(func(context.Context) map[string]bool {
+		reads++
+		return nil
+	})
+	_, plan, err := r.resolveReviewBots(ctx, nil,
+		&plugin.PRContext{Platform: "github", Owner: "acme", Repo: "no-bots"}, botTestDiff(), taskKnobs{})
+	if err != nil || plan != nil {
+		t.Fatalf("no-binding should return nil plan: err=%v plan=%+v", err, plan)
+	}
+	if reads != 0 {
+		t.Fatalf("overrides provider reads=%d, want 0（无绑定仓库不应读覆盖层）", reads)
+	}
+}
