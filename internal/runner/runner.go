@@ -96,6 +96,10 @@ type Runner struct {
 	// CostPer1K 模型 → 单价换算（主/备模型外的调用按 0 计）。
 	CostPer1K func(model string) [2]float64
 
+	// botCfgCache Bot 发布版本配置缓存（botID@version → 规范化 Config）。
+	// 版本快照不可变，可跨任务复用；key 含版本号，新发布自然 miss。
+	botCfgCache runnerBotCfgCache
+
 	// StageLLMs 阶段模型覆盖（P6：ARGUS_MODEL_R1/R2；经 StageRouter 进 workflow，
 	// 未覆盖阶段走缺省链）。generator 为装配期原样实例，预算在包装时注入。
 	StageLLMs map[string]llm.Generator

@@ -60,22 +60,37 @@ func (s *selector) effectiveEnabled(reg *Registration) bool {
 	return reg.Enabled
 }
 
-// harnessEnabled 是 effectiveEnabled 的运行期查询版：V12 的 BotSelection /
-// HarnessSelection 在 Select 之外显式指定 harness，不经过 selector，必须复用
-// 同一套生效值语义，否则 /agents 覆盖层会把 yaml 停用但已启用的 harness
-// 误判为不可用（43 实测：correctness 停用 + 覆盖启用 → bot 任务失败）。
-func (d *Dispatcher) harnessEnabled(ctx context.Context, reg *Registration) bool {
+// SelectionEnv 一次任务解析期的覆盖层只读快照：Runner 解析 N 个绑定 Bot 时
+// 只读一次 plugin_overrides（O(N) → O(1)），且同任务内所有选择看到一致生效值。
+// 零值 = 无覆盖层快照（按装配值）；用 NewSelectionEnv 从 ctx 读取。
+type SelectionEnv struct {
+	overrides map[string]bool
+}
+
+// NewSelectionEnv 读取一次覆盖层（provider nil = 无覆盖层）。
+func (d *Dispatcher) NewSelectionEnv(ctx context.Context) SelectionEnv {
+	env := SelectionEnv{overrides: map[string]bool{}}
+	if d != nil && d.overridesProvider != nil {
+		if m := d.overridesProvider(ctx); m != nil {
+			env.overrides = m
+		}
+	}
+	return env
+}
+
+// effectiveEnabled 与 selector.effectiveEnabled 同语义。
+func (e SelectionEnv) effectiveEnabled(reg *Registration) bool {
 	if reg == nil || reg.Unavailable {
 		return false
 	}
-	if d != nil && d.overridesProvider != nil {
-		if m := d.overridesProvider(ctx); m != nil {
-			if v, ok := m[reg.Manifest.Name]; ok {
-				return v
-			}
-		}
+	if v, ok := e.overrides[reg.Manifest.Name]; ok {
+		return v
 	}
 	return reg.Enabled
+}
+
+func (d *Dispatcher) harnessEnabledEnv(env SelectionEnv, reg *Registration) bool {
+	return env.effectiveEnabled(reg)
 }
 
 // add 入选门：enabled × consensus 排除 × skills 交集 × 去重（保留首个原因）。

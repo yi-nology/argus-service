@@ -13,12 +13,44 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yi-nology/argus/internal/bot"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
 )
+
+// runnerBotCfgCacheMax 缓存条目上限（Bot 数 × 常用版本，量级很小；
+// 超限整表清零而非 LRU——重建成本 = 一次 DB 读 + JSON 解析）。
+const runnerBotCfgCacheMax = 256
+
+// runnerBotCfgCache 不可变发布快照缓存（key = botID@version）。
+// 零值可用；并发安全。版本快照没有更新 API，缓存无失效问题；
+// Bot 软删/停用由调用方先读 bot 行（GetReviewBot）拦截。
+type runnerBotCfgCache struct {
+	mu sync.Mutex
+	m  map[string]bot.Config
+}
+
+func (c *runnerBotCfgCache) get(key string) (bot.Config, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cfg, ok := c.m[key]
+	return cfg, ok
+}
+
+func (c *runnerBotCfgCache) put(key string, cfg bot.Config) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = make(map[string]bot.Config, 16)
+	}
+	if len(c.m) >= runnerBotCfgCacheMax {
+		clear(c.m)
+	}
+	c.m[key] = cfg
+}
 
 type reviewBotItem struct {
 	rb   *storage.ReviewBot
@@ -37,6 +69,7 @@ type reviewBotPlan struct {
 }
 
 // loadReviewBotItem 加载 Bot 与指定版本配置（version<=0 = current_version）。
+// 版本快照不可变：命中 (botID@version) 缓存时跳过 DB 快照读 + JSON 解析。
 func (r *Runner) loadReviewBotItem(ctx context.Context, botID string, version int) (reviewBotItem, error) {
 	rb, err := r.Store.GetReviewBot(ctx, botID)
 	if err != nil {
@@ -48,6 +81,10 @@ func (r *Runner) loadReviewBotItem(ctx context.Context, botID string, version in
 	if version <= 0 {
 		version = rb.CurrentVersion
 	}
+	cacheKey := rb.ID + "@" + strconv.Itoa(version)
+	if cfg, ok := r.botCfgCache.get(cacheKey); ok {
+		return reviewBotItem{rb: rb, cfg: cfg}, nil
+	}
 	snap, err := r.Store.GetReviewBotVersion(ctx, rb.ID, version)
 	if err != nil {
 		return reviewBotItem{}, fmt.Errorf("读取 Bot %q v%d 快照失败: %w", rb.Slug, version, err)
@@ -57,6 +94,7 @@ func (r *Runner) loadReviewBotItem(ctx context.Context, botID string, version in
 		return reviewBotItem{}, fmt.Errorf("bot %q 配置非法: %w", rb.Slug, err)
 	}
 	cfg.Normalize()
+	r.botCfgCache.put(cacheKey, cfg)
 	return reviewBotItem{rb: rb, cfg: cfg}, nil
 }
 
@@ -71,6 +109,8 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	if pr.Platform == "" || pr.Owner == "" || pr.Repo == "" {
 		return knobs, nil, nil
 	}
+	// 覆盖层快照整任务读一次：N 个绑定 Bot 共享同一生效值视图（O(N) → O(1) DB 读）。
+	env := r.Dispatcher.NewSelectionEnv(ctx)
 	items := make([]reviewBotItem, 0, 4)
 	fromOverride := false
 	// V12-c dry-run 覆盖：只跑指定 Bot（不读仓库绑定）。
@@ -142,7 +182,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	plan := &reviewBotPlan{Artifacts: map[string]string{}}
 	if len(delegated) == 1 {
 		it := delegated[0]
-		if _, err := r.Dispatcher.HarnessSelection(ctx, it.cfg.Harness); err != nil {
+		if _, err := r.Dispatcher.HarnessSelectionEnv(env, it.cfg.Harness); err != nil {
 			return knobs, nil, fmt.Errorf("delegated Bot %q: %w", it.cfg.Slug, err)
 		}
 		knobs.reviewExecution = "delegated"
@@ -173,7 +213,7 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 			TimeoutSeconds: it.cfg.Execution.EffectiveTimeoutSeconds(),
 			MaxReviewN:     it.cfg.Execution.EffectiveMaxReviewN(),
 		}
-		sel, err := r.Dispatcher.BotSelection(ctx, it.cfg.Harness, spec)
+		sel, err := r.Dispatcher.BotSelectionEnv(env, it.cfg.Harness, spec)
 		if err != nil {
 			return knobs, nil, fmt.Errorf("bot %q: %w", it.cfg.Slug, err)
 		}

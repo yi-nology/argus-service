@@ -148,3 +148,55 @@ func TestWithSelectionOptionsClonesRegistration(t *testing.T) {
 		t.Fatalf("zero options should keep defaults: %+v", same.Reg.Manifest)
 	}
 }
+
+// botSelSamplePlugin best-of-N 并发采样用：无共享可变字段，仅读 task.Artifacts。
+type botSelSamplePlugin struct{}
+
+func (botSelSamplePlugin) Manifest() plugin.AgentManifest {
+	return plugin.AgentManifest{Name: "inner", Skills: []string{plugin.SkillCodeReview}}
+}
+
+func (botSelSamplePlugin) Invoke(_ context.Context, task plugin.Task) (plugin.Result, error) {
+	return plugin.Result{Findings: []domain.Finding{{
+		File: "a.go", Line: 1, Severity: plugin.SeverityHigh,
+		Comment: "instr=" + task.Artifacts[plugin.ArtifactBotInstructions],
+	}}}, nil
+}
+
+// Bot + max_review_n>1：runSampled 并发传同一 task，包装器必须克隆 Artifacts，
+// 否则 concurrent map writes（-race 下本测试会直接炸）。同时验证调用方 map 不被污染。
+func TestBotSelectionBestOfNArtifactsIsolation(t *testing.T) {
+	reg := NewRegistry()
+	if err := reg.Register(&Registration{
+		Manifest: plugin.AgentManifest{Name: "codex", Skills: []string{plugin.SkillCodeReview}},
+		Plugin:   botSelSamplePlugin{}, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := NewDispatcher(reg, logx.Nop())
+	ctx := context.Background()
+	sel, err := d.BotSelection(ctx, "codex", BotSpec{
+		Slug: "sampled", Version: 1, Instructions: "并发指令", MaxReviewN: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := plugin.Task{Artifacts: map[string]string{"keep": "v"}}
+	outcomes := d.Run(ctx, task, []Selection{sel}, nil)
+	if len(outcomes) != 1 || outcomes[0].Result == nil {
+		t.Fatalf("outcomes=%+v", outcomes)
+	}
+	res := *outcomes[0].Result
+	if len(res.Findings) != 1 || res.Findings[0].Samples != "3/3" {
+		t.Fatalf("aggregate=%+v", res.Findings)
+	}
+	if res.Findings[0].By != "bot:sampled" || res.Findings[0].Advisory {
+		t.Fatalf("attribution=%+v", res.Findings[0])
+	}
+	if _, leaked := task.Artifacts[plugin.ArtifactBotSlug]; leaked {
+		t.Fatalf("caller artifacts polluted: %+v", task.Artifacts)
+	}
+	if task.Artifacts["keep"] != "v" {
+		t.Fatalf("caller artifacts lost: %+v", task.Artifacts)
+	}
+}
