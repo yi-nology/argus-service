@@ -41,6 +41,20 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 				wf.BotSelectionActive = false
 			}()
 		}
+		if botPlan.WorkflowSlug != "" {
+			wf.OrchestrationSteps = botPlan.Orchestration
+			wf.OrchestrationActive = true
+			wf.OrchestrationMaxParallel = botPlan.MaxParallel
+			wf.OrchestrationSlug = botPlan.WorkflowSlug
+			wf.OrchestrationVersion = botPlan.WorkflowVer
+			defer func() {
+				wf.OrchestrationSteps = nil
+				wf.OrchestrationActive = false
+				wf.OrchestrationMaxParallel = 0
+				wf.OrchestrationSlug = ""
+				wf.OrchestrationVersion = 0
+			}()
+		}
 	}
 	r.applyTaskReportTemplate(&ptask, task, rc, knobs)
 

@@ -36,6 +36,7 @@ include "console_options.thrift"
 include "repo_info.thrift"
 include "members.thrift"
 include "reviewbot.thrift"
+include "reviewflow.thrift"
 service TaskService {
     task.CreateTaskResponse CreateTask(1: task.CreateTaskRequest request) (api.post="/tasks")
     task.GetTaskResponse GetTask(1: string taskId (api.path="taskId")) (api.get="/tasks/:taskId")
@@ -359,4 +360,58 @@ service ReviewBotService {
         3: string owner (api.query="owner"),
         4: string repo (api.query="repo"),
         5: string number (api.query="number")) (api.post="/bots/:botId/dry-run")
+}
+
+// ReviewWorkflowService —— V13-a Review Workflow 注册面（配置体走原始 JSON +
+// 服务层 reviewflow.ParseConfig 严格校验；读 read / 写 admin）。
+service ReviewWorkflowService {
+    reviewflow.CreateReviewWorkflowResponse CreateReviewWorkflow()
+        (api.post="/workflows")
+    reviewflow.UpdateReviewWorkflowResponse UpdateReviewWorkflow(
+        1: string workflowId (api.path="workflowId")) (api.put="/workflows/:workflowId")
+    reviewflow.GetReviewWorkflowResponse GetReviewWorkflow(
+        1: string workflowId (api.path="workflowId")) (api.get="/workflows/:workflowId")
+    reviewflow.ListReviewWorkflowsResponse ListReviewWorkflows(
+        1: optional string status (api.query="status"),
+        2: optional string query (api.query="query"),
+        3: optional i32 limit (api.query="limit"),
+        4: optional i32 offset (api.query="offset")) (api.get="/workflows")
+    reviewflow.DeleteReviewWorkflowResponse DeleteReviewWorkflow(
+        1: string workflowId (api.path="workflowId")) (api.delete="/workflows/:workflowId")
+    reviewflow.PublishReviewWorkflowResponse PublishReviewWorkflow(
+        1: string workflowId (api.path="workflowId"),
+        2: optional string note (api.query="note")) (api.post="/workflows/:workflowId/publish")
+    reviewflow.RollbackReviewWorkflowResponse RollbackReviewWorkflow(
+        1: string workflowId (api.path="workflowId"),
+        2: i32 version (api.query="version"),
+        3: optional string note (api.query="note")) (api.post="/workflows/:workflowId/rollback")
+    reviewflow.CloneReviewWorkflowResponse CloneReviewWorkflow(
+        1: string workflowId (api.path="workflowId"),
+        2: optional string slug (api.query="slug"),
+        3: optional string name (api.query="name")) (api.post="/workflows/:workflowId/clone")
+    reviewflow.ExportReviewWorkflowResponse ExportReviewWorkflow(
+        1: string workflowId (api.path="workflowId")) (api.get="/workflows/:workflowId/export")
+    reviewflow.ImportReviewWorkflowResponse ImportReviewWorkflow(
+        1: optional string slug (api.query="slug"),
+        2: optional string name (api.query="name")) (api.post="/workflows/import")
+    reviewflow.ListReviewWorkflowTemplatesResponse ListReviewWorkflowTemplates()
+        (api.get="/workflow-templates")
+    reviewflow.ListReviewWorkflowVersionsResponse ListReviewWorkflowVersions(
+        1: string workflowId (api.path="workflowId"),
+        2: optional i32 limit (api.query="limit"),
+        3: optional i32 offset (api.query="offset")) (api.get="/workflows/:workflowId/versions")
+    // —— V13-b 仓库绑定（与 Bot 绑定互斥）——
+    reviewflow.BindReviewWorkflowResponse BindReviewWorkflow(
+        1: string workflowId (api.path="workflowId"),
+        2: string platform (api.query="platform"),
+        3: string owner (api.query="owner"),
+        4: string repo (api.query="repo"),
+        5: optional i32 priority (api.query="priority")) (api.post="/workflows/:workflowId/bind")
+    reviewflow.DeleteReviewWorkflowBindingResponse UnbindReviewWorkflow(
+        1: string workflowId (api.path="workflowId"),
+        2: string platform (api.query="platform"),
+        3: string owner (api.query="owner"),
+        4: string repo (api.query="repo")) (api.delete="/workflows/:workflowId/bind")
+    reviewflow.ListReviewWorkflowBindingsResponse ListReviewWorkflowBindings(
+        1: string workflowId (api.path="workflowId")) (api.get="/workflows/:workflowId/bindings")
 }

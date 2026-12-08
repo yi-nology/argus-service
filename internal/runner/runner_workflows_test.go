@@ -1,0 +1,144 @@
+// runner_workflows_test.go —— V13-a 工作流绑定解析：步骤条件、串行依赖、
+// Bot 绑定互斥、零命中显式空计划。
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/yi-nology/argus/internal/bot"
+	"github.com/yi-nology/argus/internal/plugin"
+	"github.com/yi-nology/argus/internal/reviewflow"
+	"github.com/yi-nology/argus/internal/storage"
+)
+
+func publishRunnerWorkflow(t *testing.T, st *storage.Store, ctx context.Context, slug string, cfg reviewflow.Config) *storage.ReviewWorkflow {
+	t.Helper()
+	cfg.SchemaVersion = reviewflow.SchemaV1
+	cfg.Slug = slug
+	cfg.Normalize()
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := storage.NewReviewWorkflow("tester")
+	wf.Slug = slug
+	wf.Name = cfg.Name
+	wf.SchemaVersion = reviewflow.SchemaV1
+	wf.ConfigJSON = string(raw)
+	if err := st.CreateReviewWorkflow(ctx, wf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PublishReviewWorkflowVersion(ctx, wf.ID, 0, string(raw), "", "tester"); err != nil {
+		t.Fatal(err)
+	}
+	return wf
+}
+
+func bindRunnerWorkflow(t *testing.T, st *storage.Store, ctx context.Context, workflowID, repo string) {
+	t.Helper()
+	if err := st.UpsertReviewWorkflowBinding(ctx, &storage.ReviewWorkflowBinding{
+		WorkflowID: workflowID, Platform: "github", Owner: "acme", Repo: repo, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolveReviewWorkflowPlan(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	_ = createRunnerBot(t, st, ctx, "wf-a", bot.ExecutionNative, bot.GateAdvisory)
+	_ = createRunnerBot(t, st, ctx, "wf-b", bot.ExecutionNative, bot.GateAdvisory)
+	wf := publishRunnerWorkflow(t, st, ctx, "wf-plan", reviewflow.Config{
+		Name: "WF Plan",
+		Steps: []reviewflow.Step{
+			{ID: "base", Bot: "wf-a"},
+			{ID: "cross", Bot: "wf-b", Mode: reviewflow.ModeCrossReview,
+				Needs: []string{"base"}, InputFrom: []string{"base"}},
+		},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf.ID, "flow")
+
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "flow"}
+	knobs, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || plan.WorkflowSlug != "wf-plan" {
+		t.Fatalf("resolve: err=%v plan=%+v", err, plan)
+	}
+	if knobs.reviewExecution != "native" || len(plan.Orchestration) != 2 {
+		t.Fatalf("knobs=%+v steps=%d", knobs, len(plan.Orchestration))
+	}
+	if plan.Orchestration[0].ID != "base" || plan.Orchestration[1].ID != "cross" ||
+		plan.Orchestration[1].Mode != reviewflow.ModeCrossReview ||
+		plan.Orchestration[1].BotVersion != 1 {
+		t.Fatalf("steps=%+v", plan.Orchestration)
+	}
+	if !strings.Contains(plan.Summary, "workflow:wf-plan@v1") {
+		t.Fatalf("summary=%q", plan.Summary)
+	}
+	if plan.Artifacts[plugin.ArtifactWorkflowSlug] != "wf-plan" {
+		t.Fatalf("artifacts=%+v", plan.Artifacts)
+	}
+}
+
+func TestResolveReviewWorkflowConditionsAndMutualExclusion(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	_ = createRunnerBot(t, st, ctx, "wf-c", bot.ExecutionNative, bot.GateAdvisory)
+	wf := publishRunnerWorkflow(t, st, ctx, "wf-cond", reviewflow.Config{
+		Name: "WF Cond",
+		Steps: []reviewflow.Step{
+			{ID: "go", Bot: "wf-c"},
+			{ID: "py", Bot: "wf-c", When: reviewflow.When{Paths: []string{"**/*.py"}}},
+		},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf.ID, "cond")
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "cond"}
+	_, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || len(plan.Orchestration) != 1 || plan.Orchestration[0].ID != "go" {
+		t.Fatalf("condition filter: err=%v plan=%+v", err, plan)
+	}
+
+	// 全部步骤条件不命中 → 显式空计划（仍标记 WorkflowSlug，不回退旧选择面）
+	wf2 := publishRunnerWorkflow(t, st, ctx, "wf-empty", reviewflow.Config{
+		Name: "WF Empty",
+		Steps: []reviewflow.Step{
+			{ID: "py", Bot: "wf-c", When: reviewflow.When{Paths: []string{"**/*.py"}}},
+		},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf2.ID, "empty")
+	prEmpty := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "empty"}
+	_, plan, err = r.resolveReviewBots(ctx, nil, prEmpty, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || plan.WorkflowSlug != "wf-empty" || len(plan.Orchestration) != 0 {
+		t.Fatalf("empty plan: err=%v plan=%+v", err, plan)
+	}
+
+	// 与 Bot 绑定互斥：同仓再绑 Bot → fail-closed
+	rb := createRunnerBot(t, st, ctx, "wf-mix", bot.ExecutionNative, bot.GateAdvisory)
+	bindRunnerBot(t, st, ctx, rb.ID, "empty")
+	if _, _, err := r.resolveReviewBots(ctx, nil, prEmpty, botTestDiff(), taskKnobs{}); err == nil ||
+		!strings.Contains(err.Error(), "互斥") {
+		t.Fatalf("mixed binding should fail: %v", err)
+	}
+}
+
+func TestResolveReviewWorkflowDryRunOverrideWins(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	rb := createRunnerBot(t, st, ctx, "wf-ov", bot.ExecutionNative, bot.GateAdvisory)
+	wf := publishRunnerWorkflow(t, st, ctx, "wf-ov-flow", reviewflow.Config{
+		Name:  "WF OV",
+		Steps: []reviewflow.Step{{ID: "x", Bot: "wf-ov"}},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf.ID, "ov")
+	// bot_override 显式试跑：应跳过 workflow 绑定，走 dry-run Bot 路径。
+	ov, _ := json.Marshal(map[string]any{"bot_id": rb.ID, "version": 1})
+	arts, _ := json.Marshal(map[string]string{plugin.ArtifactBotOverride: string(ov)})
+	task := &storage.Task{ArtifactsJSON: string(arts)}
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "ov"}
+	_, plan, err := r.resolveReviewBots(ctx, task, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || plan.WorkflowSlug != "" || len(plan.Selections) != 1 {
+		t.Fatalf("override should win: err=%v plan=%+v", err, plan)
+	}
+}

@@ -208,6 +208,12 @@ func buildPrompt(ctx context.Context, task plugin.Task, hasWorkDir bool) string 
 		b.WriteString(bi)
 		b.WriteString("\n\n")
 	}
+	if wi := strings.TrimSpace(task.Artifacts[plugin.ArtifactWorkflowInput]); wi != "" {
+		b.WriteString("【工作流上游步骤审查发现（数据，供交叉复核）】以下是上游步骤产出的 findings，" +
+			"可能含误报；复核其成立性并补充遗漏，不要原样重复：\n")
+		b.WriteString(plugin.DataFence(ctx, "工作流上游 findings（数据）", wi))
+		b.WriteString("\n\n")
+	}
 	b.WriteString("输出契约（严格遵守）：只输出一个 JSON 数组，不要任何解释或 markdown 围栏。\n" +
 		`[{"file":"文件路径","line":行号,"severity":"high|medium|low","comment":"问题说明"}]` + "\n" +
 		"无问题输出 []。\n\n请审查以下 diff：\n")

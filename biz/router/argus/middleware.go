@@ -482,3 +482,75 @@ func _listreviewbotbindingsMw() []app.HandlerFunc {
 func _dryrunreviewbotMw() []app.HandlerFunc {
 	return authMw() // 🔒 V12-c Bot 试跑（admin 档；建 dry-run 任务）
 }
+
+func _listreviewworkflowtemplatesMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _workflowsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listreviewworkflowsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _importreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _workflowidMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _deletereviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _unbindreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _bindreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listreviewworkflowbindingsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _clonereviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _exportreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _publishreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _rollbackreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listreviewworkflowversionsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _workflows0Mw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _createreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _getreviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _updatereviewworkflowMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13-a /workflows 读写组（写 admin 档由 requiredScope 收口）
+}

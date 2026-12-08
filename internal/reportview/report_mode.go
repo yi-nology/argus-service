@@ -1,6 +1,7 @@
 package reportview
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/oagentkit/guardx/fence"
@@ -18,6 +19,14 @@ func executionModeLine(r Report) string {
 	}
 	if summary := strings.TrimSpace(r.BotSummary); summary != "" {
 		lines = append(lines, "> 审查 Bot："+fence.EscapeUntrusted(summary))
+	}
+	if w := r.Workflow; w != nil {
+		parts := make([]string, 0, len(w.Steps))
+		for _, st := range w.Steps {
+			parts = append(parts, fmt.Sprintf("%s=%s@v%d（%s，%d）", st.ID, st.Bot, st.Version, st.Status, st.Findings))
+		}
+		lines = append(lines, fmt.Sprintf("> 工作流：%s@v%d（%d 步：%s）",
+			fence.EscapeUntrusted(w.Slug), w.Version, len(w.Steps), fence.EscapeUntrusted(strings.Join(parts, "、"))))
 	}
 	return strings.Join(lines, "\n")
 }

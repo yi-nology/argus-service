@@ -19,6 +19,7 @@ import (
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/workflow/requirement"
 )
 
 // runnerBotCfgCacheMax 缓存条目上限（Bot 数 × 常用版本，量级很小；
@@ -66,6 +67,11 @@ type reviewBotPlan struct {
 	// Explicit 绑定存在但 triggers 过滤后为空：R4 必须显式空选择集，
 	// 不得回退 SelectCtx（绑定=替换语义，V12 设计 §11.1）。
 	Explicit bool
+	// V13-a 工作流计划：WorkflowSlug 非空时 R4 走拓扑编排。
+	WorkflowSlug  string
+	WorkflowVer   int
+	MaxParallel   int
+	Orchestration []requirement.OrchestrationStep
 }
 
 // loadReviewBotItem 加载 Bot 与指定版本配置（version<=0 = current_version）。
@@ -108,6 +114,10 @@ func (r *Runner) resolveReviewBots(ctx context.Context, task *storage.Task, pr *
 	}
 	if pr.Platform == "" || pr.Owner == "" || pr.Repo == "" {
 		return knobs, nil, nil
+	}
+	// V13-a：仓库工作流绑定优先（与 Bot 绑定互斥；dry-run Bot override 豁免）。
+	if knobs, plan, handled, err := r.resolveReviewWorkflow(ctx, task, pr, diff, knobs); handled {
+		return knobs, plan, err
 	}
 	items := make([]reviewBotItem, 0, 4)
 	fromOverride := false

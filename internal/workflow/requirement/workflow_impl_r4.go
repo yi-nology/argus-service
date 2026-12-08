@@ -22,6 +22,18 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	stageStart := time.Now()
 	w.onStage(plugin.LayerR4)
 
+	// V13-a：工作流编排优先（拓扑分层执行；跳过 SelectCtx/互斥/checkpoint 回流）。
+	if w.OrchestrationActive {
+		sel, outcomes, summaries, notes, oerr := w.runOrchestration(ctx, task, budget)
+		w.orchestrationRun = &plugin.WorkflowRunSummary{
+			Slug: w.OrchestrationSlug, Version: w.OrchestrationVersion, Steps: summaries,
+		}
+		if oerr != nil {
+			outcomes = append(outcomes, dispatch.Outcome{Name: "workflow", Err: oerr})
+		}
+		return sel, outcomes, nil, nil, notes
+	}
+
 	// R4：确定性路由 → 技能互斥收口（#OCR 适配）→ 同任务重试回流（v3.154.0）
 	// → 预算裁剪 → fan-out
 	if w.BotSelectionActive {

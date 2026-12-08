@@ -16,6 +16,25 @@ import (
 
 // WorkflowOutput R1→R5 workflow 产出（plugin.WorkflowOutput 的 canonical 定义，
 // requirement 侧保留同名别名）。
+// WorkflowStepSummary 工作流单步执行摘要（V13-a；报告/审计用）。
+type WorkflowStepSummary struct {
+	ID         string
+	Bot        string
+	Version    int
+	Mode       string
+	Status     string
+	Findings   int
+	DurationMS int64
+	Note       string
+}
+
+// WorkflowRunSummary 工作流执行摘要（V13-a；nil = 非工作流任务）。
+type WorkflowRunSummary struct {
+	Slug    string
+	Version int
+	Steps   []WorkflowStepSummary
+}
+
 type WorkflowOutput struct {
 	Verdict    string // approve | comment | request_changes
 	Rule       string // R5.1..R5.5 | R5.C（完备性降级门）
@@ -53,6 +72,8 @@ type WorkflowOutput struct {
 	// BotSummary 本次审查使用的 Bot 摘要（V12-b：slug@version(gate) 逗号分隔；
 	// 空 = 未绑定 Bot）。报告单独一行渲染。
 	BotSummary string
+	// Workflow 本次审查的 Review Workflow 执行摘要（V13-a；nil = 非工作流任务）。
+	Workflow *WorkflowRunSummary
 	// ABCompare A/B 对比报告（mutexMode=ab 且组内 ≥2 实跑时产出；nil = 非对比轮）。
 	ABCompare *ABCompareReport
 }
