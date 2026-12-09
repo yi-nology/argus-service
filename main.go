@@ -464,6 +464,8 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 	// 追平业界新增的手挂面（G4/D4/G5/G3）：出站订阅管理、入站载荷重放、学习环透明面、人工归因。
 	webhookout.RegisterRoutes(h, svc)
 	service.RegisterLearningsRoutes(h, svc)
+	// #14 Run/Attempt/Session 统一观测读面（/tasks/:taskId/run）。
+	service.RegisterTaskRunRoutes(h, svc)
 	service.RegisterWebhookInboundRoutes(h, svc)
 	service.RegisterFindingsAttributionRoutes(h, svc)
 	service.RegisterTelemetryRoutes(h, svc)

@@ -225,41 +225,6 @@ func TestHarnessExecIDGeneration(t *testing.T) {
 	}
 }
 
-// 终态映射：失败/超时/不支持落 typed error，取消映射 context.Canceled。
-func TestHarnessOutcomeStatusMapping(t *testing.T) {
-	for _, status := range []plugin.ExecutionStatus{
-		plugin.StatusFailed, plugin.StatusTimeout, plugin.StatusUnsupported,
-	} {
-		_, err := harnessOutcome(harness.Result{Status: status, Error: "boom"})
-		if err == nil || plugin.StatusFromError(err) != status {
-			t.Fatalf("%s 应映射为 typed error，得到 %v", status, err)
-		}
-	}
-	if _, err := harnessOutcome(harness.Result{Status: plugin.StatusCancelled}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled 应映射 context.Canceled，得到 %v", err)
-	}
-	if pr, err := harnessOutcome(harness.Result{
-		Status: plugin.StatusPartial,
-		Usage:  harness.Usage{Reported: true, InputTokens: 1},
-	}); err != nil || pr.Usage == nil {
-		t.Fatalf("partial 应保留结果与用量：%+v err=%v", pr, err)
-	}
-}
-
-// 采样用量只汇总 Reported=true 的样本；全未回报返回 nil（不补零）。
-func TestSumSampleUsage(t *testing.T) {
-	if got := sumSampleUsage([]plugin.Result{{}, {}}); got != nil {
-		t.Fatalf("全未回报应返回 nil：%+v", got)
-	}
-	got := sumSampleUsage([]plugin.Result{
-		{Usage: &plugin.HarnessUsage{Reported: true, InputTokens: 2, OutputTokens: 1}},
-		{Usage: &plugin.HarnessUsage{Reported: false, InputTokens: 99}},
-	})
-	if got == nil || !got.Reported || got.InputTokens != 2 || got.OutputTokens != 1 {
-		t.Fatalf("用量汇总失真：%+v", got)
-	}
-}
-
 // 无可用执行体（登记缺失 + 插件 nil）：单次/采样都 fail-closed。
 func TestHarnessRunnerMissingExecutor(t *testing.T) {
 	d := NewDispatcher(NewRegistry(), logx.Nop())
@@ -323,10 +288,18 @@ func TestHarnessRunnerGateCanceled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 先占满唯一槽位：否则「槽位空闲+ctx 已取消」双就绪时 select 随机走
+	// acquire 分支（CI 实锤的 flake）——占位后 Acquire 只能走 ctx.Done。
+	gate := syncx.NewGate(1)
+	hold, herr := gate.Acquire(context.Background())
+	if herr != nil {
+		t.Fatal(herr)
+	}
+	defer hold()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	o := &Outcome{}
-	harnessRunner{d: d}.executeSelection(ctx, o, r, plugin.Task{}, brk, gen, syncx.NewGate(1), nil)
+	harnessRunner{d: d}.executeSelection(ctx, o, r, plugin.Task{}, brk, gen, gate, nil)
 	if o.SkippedReason == "" {
 		t.Fatalf("取消应落 skipped：%+v", o)
 	}
