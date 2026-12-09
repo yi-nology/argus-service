@@ -67,6 +67,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("bot: model 非法（需匹配 %s 且不含 ..）", modelRe.String())
 		}
 	}
+	if p := strings.TrimSpace(c.HarnessProfile); p != "" && !slugRe.MatchString(p) {
+		return fmt.Errorf("bot: harness_profile 非法（需为 profile slug：%s）", slugRe.String())
+	}
 	return nil
 }
 
@@ -96,6 +99,9 @@ func validateSkillRefs(refs []string) error {
 
 // Validate 触发器校验：各维上限、值非空/无控制字符、路径必须是仓内相对 glob。
 func (t Triggers) Validate() error {
+	if m := strings.TrimSpace(t.Match); m != "" && !IsValidMatch(m) {
+		return fmt.Errorf("bot: triggers.match 非法（词表 %v）", MatchKeys())
+	}
 	if len(t.Paths) > MaxTriggerPaths {
 		return fmt.Errorf("bot: triggers.paths 超过 %d 条", MaxTriggerPaths)
 	}

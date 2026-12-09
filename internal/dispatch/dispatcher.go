@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/oekit/concurrency/breaker"
 	"github.com/oekit/logx"
 
+	"github.com/yi-nology/argus/internal/harness"
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -73,8 +75,13 @@ type Outcome struct {
 	Manifest      plugin.AgentManifest
 	Result        *plugin.Result
 	Err           error
-	SkippedReason string // 非空 = 未执行（熔断/预算/裁剪）
-	Duration      time.Duration
+	SkippedReason string // 非空 = 未执行（熔断/预算/裁剪/工作流条件）
+	// ExpectedSkip 工作流语义性跳过（条件未命中/required 上游未执行）：不是
+	// 执行体缺失，完备性门不得据此判失败（V13.1）。
+	ExpectedSkip bool
+	// Usage Harness 自报用量（nil/Reported=false = 不知道；不补零）。
+	Usage    *plugin.HarnessUsage
+	Duration time.Duration
 }
 
 // Status 派生执行状态（V11 B1）：未执行返回空；有结果按 Result.Status；
@@ -124,6 +131,18 @@ type Dispatcher struct {
 	// mutexMode 技能互斥组运行模式（mutex.go）：""/"exclusive" = 每组只跑优胜者；
 	// "ab" = 组内全跑出 A/B 对比。由 WithMutexMode 注入（plugins.yaml mutexMode）。
 	mutexMode string
+
+	// harnesses Harness 生命周期登记簿（V13.1）。nil = 按插件惰性包装
+	// （FromPlugin 兼容层），保证未装配登记簿的测试/嵌入式调用仍可执行。
+	harnesses *harness.Registry
+	// lazyHarness 惰性兼容包装缓存（key = 插件名；与 harnesses 未命中时兜底）。
+	lazyHarness sync.Map
+}
+
+// WithHarnesses 注入 Harness 登记簿（bootstrap 装配；不影响 native 链路）。
+func (d *Dispatcher) WithHarnesses(reg *harness.Registry) *Dispatcher {
+	d.harnesses = reg
+	return d
 }
 
 // WithEnabledOverrides 注入覆盖层 provider（bootstrap/assemble_build 接线

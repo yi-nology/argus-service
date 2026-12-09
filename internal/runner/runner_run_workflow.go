@@ -17,15 +17,20 @@ import (
 // runWorkflow 阶段③：插件任务装配 + 证据核验读取面注入 + 检查点③（进入
 // LLM 工作流之前——R 系列是耗时最长、token 消耗最大的段）+ 工作流执行 +
 // regret 记录 + 检查点④（修复验证环/回帖之前——两者都会产生平台写）。
+//
+// V13-c：先 buildPluginTask 再解析 Bot/Workflow 计划——影响面快照（impact_view）
+// 是 min_impact_risk 风险路由的输入，必须在计划期可见。buildPluginTask 不消费
+// 计划产物（Bot 指令/选择集在解析后合并），时序调整不改变执行语义。
 func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Workflow,
 	pr *plugin.PRContext, rc *plugin.RepoConfig, diff *plugin.DiffContext,
 	budget *llm.Budget, knobs taskKnobs) (*plugin.Task, *plugin.WorkflowOutput, error) {
+	ptask := r.buildPluginTask(ctx, task, pr, rc, diff, wf, knobs)
 	// V12-b：仓库绑定 Bot 优先（无绑定返回 nil plan，完全回退既有选择面）。
-	knobs, botPlan, err := r.resolveReviewBots(ctx, task, pr, diff, knobs)
+	knobs, botPlan, err := r.resolveReviewBots(ctx, task, pr, diff, knobs,
+		withImpactRisk(impactRiskFromArtifacts(ptask.Artifacts)))
 	if err != nil {
 		return nil, nil, err
 	}
-	ptask := r.buildPluginTask(ctx, task, pr, rc, diff, wf, knobs)
 	if botPlan != nil {
 		if ptask.Artifacts == nil {
 			ptask.Artifacts = map[string]string{}
@@ -45,12 +50,14 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 			wf.OrchestrationSteps = botPlan.Orchestration
 			wf.OrchestrationActive = true
 			wf.OrchestrationMaxParallel = botPlan.MaxParallel
+			wf.OrchestrationStepTokens = botPlan.StepTokenBudget
 			wf.OrchestrationSlug = botPlan.WorkflowSlug
 			wf.OrchestrationVersion = botPlan.WorkflowVer
 			defer func() {
 				wf.OrchestrationSteps = nil
 				wf.OrchestrationActive = false
 				wf.OrchestrationMaxParallel = 0
+				wf.OrchestrationStepTokens = 0
 				wf.OrchestrationSlug = ""
 				wf.OrchestrationVersion = 0
 			}()

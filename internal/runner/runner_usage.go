@@ -34,6 +34,16 @@ func newExecNonce() string {
 	return stringx.UUIDv4()[:8]
 }
 
+// execExecutionID 本次执行实例身份（Harness 执行代次）：优先复用 ctx 已注入
+// 的 nonce；缺席时铸新——直接调用 buildPluginTask 的测试/嵌入式路径也要保证
+// 每次执行有独立代次，重试不得命中上一代终态。
+func execExecutionID(ctx context.Context) string {
+	if nonce := execNonceFrom(ctx); nonce != "" {
+		return nonce
+	}
+	return newExecNonce()
+}
+
 // recordUsageEvent 单次 LLM 调用落账（#32 验收①调用点埋点）。
 //
 // 埋点层选点：execContext 的 llm.NewUsageHandler sink——它是全任务唯一的

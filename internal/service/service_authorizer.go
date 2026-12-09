@@ -161,6 +161,15 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"GET", "/workflows/:workflowId/bindings", AuthzGateExempt, "绑定列表（read 档；V13-b）"},
 	{"POST", "/workflows/:workflowId/dry-run", AuthzGateExempt, "工作流试跑（admin 档；建 dry-run 任务；V13-b）"},
 	{"GET", "/workflow-templates", AuthzGateExempt, "工作流内置模板（read 档）"},
+	// —— V13.3 HarnessProfile 注册面：租户级实体，无仓库坐标；写 admin / 读 read ——
+	{"POST", "/harness-profiles", AuthzGateExempt, "创建执行画像（admin 档）"},
+	{"GET", "/harness-profiles", AuthzGateExempt, "执行画像列表（read 档）"},
+	{"GET", "/harness-profiles/:profileId", AuthzGateExempt, "执行画像详情（read 档）"},
+	{"PUT", "/harness-profiles/:profileId", AuthzGateExempt, "更新执行画像（admin 档）"},
+	{"DELETE", "/harness-profiles/:profileId", AuthzGateExempt, "软删除执行画像（admin 档）"},
+	{"POST", "/harness-profiles/:profileId/publish", AuthzGateExempt, "发布执行画像版本（admin 档）"},
+	{"POST", "/harness-profiles/:profileId/rollback", AuthzGateExempt, "回滚执行画像版本（admin 档）"},
+	{"GET", "/harness-profiles/:profileId/versions", AuthzGateExempt, "执行画像版本历史（read 档）"},
 	// —— T2 受控合并：坐标在查询串/body，仓库维度在方法内 Authorize 收口 ——
 	{"GET", "/merges/eligibility", AuthzGateRepo, "合并资格只读查询（方法内 Authorize）"},
 	{"POST", "/merges/preview", AuthzGateRepo, "合并候选预检（方法内 Authorize）"},

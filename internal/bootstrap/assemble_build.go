@@ -16,6 +16,7 @@ import (
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
+	"github.com/yi-nology/argus/internal/harness"
 	"github.com/yi-nology/argus/internal/notify"
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/platformcheck"
@@ -143,6 +144,9 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 	sdk *argusctx.SDKCtx, reg *dispatch.Registry, squads []plugin.SquadDecl,
 	mutexMode string, version string, sys *System) *audit.Logger {
 	dispatcher := dispatch.NewDispatcher(reg, log).WithSquads(squads).
+		// V13.1：Harness 登记簿（delegated 走 Start/Result 生命周期；
+		// AgentPlugin 退为兼容适配器，不维护两套执行语义）。
+		WithHarnesses(buildHarnessRegistry(reg, log)).
 		// 技能互斥组模式（#OCR 适配）：exclusive 收口重复技能 / ab 对比评估。
 		WithMutexMode(mutexMode).
 		// 覆盖层接线（v9.4.0 /agents 能力开关）：每次审查读一次 plugin_overrides
@@ -184,6 +188,20 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 		log.Info("argus.boot.audit_forward_enabled", "endpoint_set", true)
 	}
 	return audit.New(auditLoggerIn, "argus-audit")
+}
+
+// buildHarnessRegistry 把装配期插件登记为 Harness（V13.1）：delegated/外部
+// 执行体统一走 Start/Get/Watch/Cancel/Result，插件 Invoke 只是兼容适配器。
+// 登记失败不阻断启动（插件仍可走 native Invoke），但会告警。
+func buildHarnessRegistry(reg *dispatch.Registry, log logx.Logger) *harness.Registry {
+	hr := harness.NewRegistry()
+	for _, r := range reg.Snapshot() {
+		if err := hr.Register(r.Manifest.Name, harness.FromPlugin(r.Plugin)); err != nil {
+			log.Warn("argus.boot.harness_register_failed",
+				"plugin", r.Manifest.Name, "error", err.Error())
+		}
+	}
+	return hr
 }
 
 // buildRunner 执行编排 runner 构造（L3 编排 + 结果链路的汇聚点）。

@@ -93,6 +93,12 @@ func requiredScope(method, path string) string {
 			return "read"
 		}
 		return "admin"
+	case strings.HasPrefix(path, "/harness-profiles"):
+		// V13.3 HarnessProfile 注册面：读 read，写 admin。
+		if method == http.MethodGet {
+			return "read"
+		}
+		return "admin"
 	case method == http.MethodPost || method == http.MethodDelete:
 		return "ci"
 	case method == http.MethodPut:

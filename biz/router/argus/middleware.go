@@ -558,3 +558,43 @@ func _updatereviewworkflowMw() []app.HandlerFunc {
 func _dryrunreviewworkflowMw() []app.HandlerFunc {
 	return authMw() // 🔒 V13-b Workflow 试跑（admin 档；建 dry-run 任务）
 }
+
+func _harness_profilesMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listharnessprofilesMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _profileidMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _deleteharnessprofileMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _publishharnessprofileMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _rollbackharnessprofileMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listharnessprofileversionsMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _getharnessprofileMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _updateharnessprofileMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _createharnessprofileMw() []app.HandlerFunc {
+	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
+}

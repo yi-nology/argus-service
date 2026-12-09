@@ -25,6 +25,11 @@ type WorkflowStepSummary struct {
 	Status     string
 	Findings   int
 	DurationMS int64
+	// Delegated 该步由外部 Harness 完整委派执行（V13-c）。
+	Delegated bool
+	// TokensUsed 步骤级实际用量（V13-c：配置 max_tokens_per_step 时精确；
+	// Harness 自报用量时取 reported tokens；0 = 未知/未配置）。
+	TokensUsed int
 	Note       string
 }
 

@@ -163,7 +163,9 @@ func autoMigrateModels() []any {
 		// v12.0.0 ReviewBot 注册/版本/绑定（V12-a；bot 配置校验在 internal/bot）。
 		&ReviewBot{}, &ReviewBotVersion{}, &ReviewBotBinding{},
 		// V13-a Review Workflow（工作副本/版本/仓库绑定）。
-		&ReviewWorkflow{}, &ReviewWorkflowVersion{}, &ReviewWorkflowBinding{}}
+		&ReviewWorkflow{}, &ReviewWorkflowVersion{}, &ReviewWorkflowBinding{},
+		// V13.3 HarnessProfile（执行画像工作副本/版本；消费在 runner）。
+		&HarnessProfile{}, &HarnessProfileVersion{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

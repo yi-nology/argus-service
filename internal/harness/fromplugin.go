@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,9 +14,68 @@ import (
 )
 
 const (
-	watchBuffer   = 256
+	// 进程内执行记录/事件历史的保留上限。缺省值面向单实例多任务：终态执行
+	// 保留 10 分钟供 Watch 补读，之后按 TTL 淘汰；事件按条数上限环形裁剪，
+	// 过旧 cursor 订阅时由 Watch 发 EventTruncated 哨兵（不静默丢）。
+	defaultMaxExecutions  = 256
+	defaultMaxEvents      = 4096
+	defaultRetention      = 10 * time.Minute
+	defaultCancelDeadline = 5 * time.Second
+	// defaultTimeoutGrace 超时后的强制收口宽限：插件不响应 ctx 时，Args 仍要
+	// 能在有限时间内拿到终态，而不是无限等待一个已超时的执行体。
+	defaultTimeoutGrace = 2 * time.Second
+
 	fromPluginDoc = "FromPlugin 是进程内兼容包装：不探测外部依赖、不伪造用量；"
 )
+
+// Option PluginHarness 的可选配置（测试用小上限；生产用缺省）。
+type Option func(*PluginHarness)
+
+// WithLimits 设置执行记录数与单执行事件历史上限（<=0 回落缺省）。
+func WithLimits(maxExecutions, maxEvents int) Option {
+	return func(h *PluginHarness) {
+		if maxExecutions > 0 {
+			h.maxExecutions = maxExecutions
+		}
+		if maxEvents > 0 {
+			h.maxEvents = maxEvents
+		}
+	}
+}
+
+// WithRetention 设置终态执行的保留时长（<=0 关闭 TTL 淘汰，仅测试/诊断使用）。
+func WithRetention(d time.Duration) Option {
+	return func(h *PluginHarness) { h.retention = d }
+}
+
+// WithCancelDeadline 设置 Cancel 后等待插件自行退出的宽限；超时强制落
+// cancelled 终态（不依赖插件响应 ctx）。
+func WithCancelDeadline(d time.Duration) Option {
+	return func(h *PluginHarness) {
+		if d > 0 {
+			h.cancelDeadline = d
+		}
+	}
+}
+
+// WithClock 注入时钟（TTL/淘汰的确定性测试；生产 nil = time.Now）。
+// @seam: no-reentry no-blocking panic-caller
+func WithClock(now func() time.Time) Option {
+	return func(h *PluginHarness) {
+		if now != nil {
+			h.now = now
+		}
+	}
+}
+
+// WithTimeoutGrace 设置超时后强制收口的宽限期（测试注入短值；<=0 用缺省）。
+func WithTimeoutGrace(d time.Duration) Option {
+	return func(h *PluginHarness) {
+		if d > 0 {
+			h.timeoutGrace = d
+		}
+	}
+}
 
 // PluginHarness 把现有 plugin.AgentPlugin 包成 Harness（B2 兼容层）。
 //
@@ -27,16 +85,38 @@ const (
 type PluginHarness struct {
 	plugin plugin.AgentPlugin
 
+	maxExecutions  int
+	maxEvents      int
+	retention      time.Duration
+	cancelDeadline time.Duration
+	timeoutGrace   time.Duration
+	now            func() time.Time
+
 	mu    sync.Mutex
 	execs map[string]*execution
 }
 
 // FromPlugin 包装一个 AgentPlugin；p 为 nil 时返回 nil（Registry 拒绝登记）。
-func FromPlugin(p plugin.AgentPlugin) *PluginHarness {
+func FromPlugin(p plugin.AgentPlugin, opts ...Option) *PluginHarness {
 	if p == nil {
 		return nil
 	}
-	return &PluginHarness{plugin: p, execs: make(map[string]*execution)}
+	h := &PluginHarness{
+		plugin:         p,
+		maxExecutions:  defaultMaxExecutions,
+		maxEvents:      defaultMaxEvents,
+		retention:      defaultRetention,
+		cancelDeadline: defaultCancelDeadline,
+		timeoutGrace:   defaultTimeoutGrace,
+		now:            time.Now,
+		execs:          make(map[string]*execution),
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	return h
 }
 
 // Describe 实现 Harness：能力默认 + 可选接口探测。
@@ -70,17 +150,24 @@ func (h *PluginHarness) Describe(context.Context) (Manifest, error) {
 	}, nil
 }
 
-// Health 实现 Harness：进程内包装不探测外部依赖（装配期不可用由 bootstrap
-// 的 Unavailable 面负责）；此处只报告已装配。
-func (h *PluginHarness) Health(context.Context) (Health, error) {
+// Health 实现 Harness：实现 PluginProbe 的插件做真实探测；否则只报告
+// 「已装配」（进程内包装无法替外部依赖背书，也不伪造 OK 语义）。
+func (h *PluginHarness) Health(ctx context.Context) (Health, error) {
 	if h == nil || h.plugin == nil {
 		return Health{}, errors.New("harness: 包装未装配")
 	}
 	m := h.plugin.Manifest()
+	if probe, ok := h.plugin.(PluginProbe); ok {
+		if err := probe.Probe(ctx); err != nil {
+			return Health{OK: false, Version: m.Version, Message: err.Error()}, nil
+		}
+		return Health{OK: true, Version: m.Version, Message: "探测通过"}, nil
+	}
 	return Health{OK: true, Version: m.Version, Message: fromPluginDoc}, nil
 }
 
-// Start 实现 Harness：ExecutionID 幂等；Cancel 先到则终态为 cancelled。
+// Start 实现 Harness：ExecutionID + 请求摘要共同构成幂等键——同 ID 同请求
+// 返回既有 Handle；同 ID 不同请求显式拒绝（不得复用旧执行结果）。
 func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) {
 	if h == nil || h.plugin == nil {
 		return Handle{}, errors.New("harness: 包装未装配")
@@ -97,21 +184,35 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 		return Handle{}, errors.Wrapf(ErrUnsupported,
 			"harness: %s 不支持会话续跑，SessionID 不能非空", manifest.Name)
 	}
+	digest := requestDigest(req)
+	now := h.now()
 
 	h.mu.Lock()
-	if h.execs == nil {
-		h.execs = make(map[string]*execution)
+	if err := h.reserveLocked(now); err != nil {
+		h.mu.Unlock()
+		return Handle{}, err
 	}
 	if ex, ok := h.execs[id]; ok {
+		if ex.digest != digest {
+			h.mu.Unlock()
+			return Handle{}, errors.Wrapf(ErrDuplicate,
+				"harness: 执行 %q 已存在且请求摘要不一致（不接受不同请求复用执行）", id)
+		}
 		h.mu.Unlock()
 		return ex.handle, nil
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+
+	// 执行生命周期与调用方连接解耦：调用方断连由 RunViaHarness 显式 Cancel，
+	// 不能让一次已受理的审查随 HTTP/SSE 连接一起消失。
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	baseCtx, baseCancel := context.WithCancel(context.WithoutCancel(ctx))
+	runCtx, cancel := baseCtx, baseCancel
 	if req.Timeout > 0 {
-		var timeoutCancel context.CancelFunc
-		runCtx, timeoutCancel = context.WithTimeout(runCtx, req.Timeout)
-		base := cancel
-		cancel = func() { timeoutCancel(); base() }
+		timeoutCtx, timeoutCancel := context.WithTimeout(baseCtx, req.Timeout)
+		runCtx = timeoutCtx
+		cancel = func() { timeoutCancel(); baseCancel() }
 	}
 	ex := &execution{
 		handle: Handle{
@@ -119,17 +220,27 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 			AttemptID:   req.AttemptID,
 			SessionID:   req.SessionID,
 		},
-		cancel: cancel,
+		digest:    digest,
+		cancel:    cancel,
+		maxEvents: h.maxEvents,
+		now:       h.now,
 		state: State{
 			Handle:    Handle{ExecutionID: id, AttemptID: req.AttemptID, SessionID: req.SessionID},
 			Status:    "", // 尚未终态
-			StartedAt: time.Now(),
+			StartedAt: now,
 		},
 		notify: make(chan struct{}),
 		done:   make(chan struct{}),
 	}
 	h.execs[id] = ex
 	h.mu.Unlock()
+
+	// 超时强制收口：ctx 超时后若插件仍不退出，宽限期到点落 timeout 终态，
+	// 保证 Result/Watch 的消费者不会被无响应插件永久挂住。
+	if req.Timeout > 0 {
+		ex.armTimer(req.Timeout+h.timeoutGrace, plugin.StatusTimeout,
+			fmt.Errorf("harness: 执行 %q 超时（%s）且未在宽限期内退出", id, req.Timeout))
+	}
 
 	ex.publish(EventStarted, nil)
 	task := req.Task
@@ -138,208 +249,4 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 	}
 	async.GoSafe(func() { h.run(runCtx, ex, task) })
 	return ex.handle, nil
-}
-
-func (h *PluginHarness) run(ctx context.Context, ex *execution, task plugin.Task) {
-	defer func() {
-		if r := recover(); r != nil {
-			ex.complete(plugin.Result{}, fmt.Errorf("插件 panic: %v", r))
-		}
-	}()
-	var res plugin.Result
-	var err error
-	if sp, ok := h.plugin.(StreamingPlugin); ok {
-		res, err = sp.InvokeStream(ctx, task, func(ev Event) { ex.publish(EventOutput, ev.Payload) })
-	} else {
-		res, err = h.plugin.Invoke(ctx, task)
-	}
-	ex.complete(res, err)
-}
-
-// Get 实现 Harness。
-func (h *PluginHarness) Get(_ context.Context, executionID string) (State, error) {
-	ex, err := h.execution(executionID)
-	if err != nil {
-		return State{}, err
-	}
-	ex.mu.Lock()
-	defer ex.mu.Unlock()
-	return ex.state, nil
-}
-
-// Cancel 实现 Harness：完成先到返回 false；Cancel 先到则终态强制 cancelled。
-func (h *PluginHarness) Cancel(_ context.Context, executionID string) (bool, error) {
-	ex, err := h.execution(executionID)
-	if err != nil {
-		return false, err
-	}
-	ex.mu.Lock()
-	if ex.finished {
-		ex.mu.Unlock()
-		return false, nil
-	}
-	ex.canceled = true
-	ex.mu.Unlock()
-	ex.cancel()
-	return true, nil
-}
-
-// Result 实现 Harness：非终态阻塞至终态或 ctx 结束。
-func (h *PluginHarness) Result(ctx context.Context, executionID string) (Result, error) {
-	ex, err := h.execution(executionID)
-	if err != nil {
-		return Result{}, err
-	}
-	select {
-	case <-ex.done:
-	case <-ctx.Done():
-		return Result{}, ctx.Err()
-	}
-	ex.mu.Lock()
-	defer ex.mu.Unlock()
-	return ex.result, nil
-}
-
-// Watch 实现 Harness：cursor 是最后消费的 Seq（空/非法 = 从头），从 cursor+1
-// 重放后转实时；终态且追平后关闭 channel。
-func (h *PluginHarness) Watch(ctx context.Context, executionID, cursor string) (<-chan Event, error) {
-	ex, err := h.execution(executionID)
-	if err != nil {
-		return nil, err
-	}
-	out := make(chan Event, watchBuffer)
-	async.GoSafe(func() {
-		defer close(out)
-		last := parseCursor(cursor)
-		for {
-			ex.mu.Lock()
-			batch := make([]Event, 0, len(ex.events))
-			for _, ev := range ex.events {
-				if ev.Seq > last {
-					batch = append(batch, ev)
-				}
-			}
-			total := int64(len(ex.events))
-			finished := ex.finished
-			notify := ex.notify
-			ex.mu.Unlock()
-
-			for _, ev := range batch {
-				select {
-				case out <- ev:
-					last = ev.Seq
-				case <-ctx.Done():
-					return
-				}
-			}
-			if finished && last >= total {
-				return
-			}
-			select {
-			case <-notify:
-			case <-ctx.Done():
-				return
-			}
-		}
-	})
-	return out, nil
-}
-
-func (h *PluginHarness) execution(executionID string) (*execution, error) {
-	if h == nil {
-		return nil, errors.New("harness: 包装未装配")
-	}
-	id := strings.TrimSpace(executionID)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	ex, ok := h.execs[id]
-	if !ok {
-		return nil, errors.Wrapf(ErrNotFound, "harness: 执行 %q 不存在", id)
-	}
-	return ex, nil
-}
-
-// execution 单次执行的内存记录（进程内包装）。
-type execution struct {
-	handle Handle
-	cancel context.CancelFunc
-
-	mu       sync.Mutex
-	state    State
-	result   Result
-	events   []Event
-	notify   chan struct{}
-	done     chan struct{}
-	finished bool
-	canceled bool
-}
-
-func (ex *execution) complete(res plugin.Result, err error) {
-	ex.mu.Lock()
-	defer ex.mu.Unlock()
-	if ex.finished {
-		return
-	}
-	status := res.Status.OrCompleted()
-	if err != nil {
-		status = plugin.StatusFromError(err)
-	}
-	if ex.canceled {
-		status = plugin.StatusCancelled
-		if err == nil {
-			err = context.Canceled
-		}
-	}
-	result := Result{
-		Status:    status,
-		Findings:  res.Findings,
-		Coverage:  res.Coverage,
-		Artifacts: res.Artifact,
-		Notes:     res.Notes,
-	}
-	if err != nil {
-		result.Error = err.Error()
-	}
-	ex.state.Status = status
-	ex.state.EndedAt = time.Now()
-	ex.state.Error = result.Error
-	ex.result = result
-
-	evType := EventFailed
-	if err == nil && (status == plugin.StatusCompleted || status == plugin.StatusPartial) {
-		evType = EventFinished
-	}
-	ex.appendLocked(evType, nil)
-	ex.finished = true
-	close(ex.done)
-	ex.signalLocked()
-}
-
-func (ex *execution) publish(typ string, payload []byte) {
-	ex.mu.Lock()
-	ex.appendLocked(typ, payload)
-	ex.signalLocked()
-	ex.mu.Unlock()
-}
-
-func (ex *execution) appendLocked(typ string, payload []byte) {
-	ex.events = append(ex.events, Event{
-		Seq:     int64(len(ex.events) + 1),
-		Type:    typ,
-		At:      time.Now(),
-		Payload: payload,
-	})
-}
-
-func (ex *execution) signalLocked() {
-	close(ex.notify)
-	ex.notify = make(chan struct{})
-}
-
-func parseCursor(s string) int64 {
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
 }

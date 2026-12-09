@@ -84,6 +84,17 @@ func (d *Dispatcher) Run(ctx context.Context, task plugin.Task, sel []Selection,
 // RunWithHook 同 Run，逐插件产物落定（成功）时同步触发 hook。
 // hook=nil 与 Run 完全等价；hook 实现方须快速返回（热路径同步调用）。
 func (d *Dispatcher) RunWithHook(ctx context.Context, task plugin.Task, sel []Selection, budget *llm.Budget, hook OutcomeHook) []Outcome {
+	return d.runSelections(ctx, task, sel, budget, hook, d.executeSelection)
+}
+
+// selectionExecutor 单插件执行策略（native AgentPlugin 或 Harness 生命周期）。
+type selectionExecutor func(ctx context.Context, o *Outcome, reg *Registration,
+	task plugin.Task, brk breaker.GenBreaker, gen uint64, gate *syncx.Gate, hook OutcomeHook)
+
+// runSelections 共用 fan-out machinery：预算/熔断双门 + 并发闸门 + 逐插件
+// 执行策略注入（V13.1 抽出，native 与 Harness 两条执行面共享同一治理语义）。
+func (d *Dispatcher) runSelections(ctx context.Context, task plugin.Task, sel []Selection,
+	budget *llm.Budget, hook OutcomeHook, exec selectionExecutor) []Outcome {
 	outcomes := make([]Outcome, len(sel))
 	// 预算随 plugin.Task 注入：插件内 LLM 调用（Reviewer 等）计入任务累计器。
 	task.Budget = budget
@@ -124,7 +135,7 @@ func (d *Dispatcher) RunWithHook(ctx context.Context, task plugin.Task, sel []Se
 		wg.Add(1)
 		async.GoSafe(func() {
 			defer wg.Done()
-			d.executeSelection(ctx, o, reg, task, brk, gen, gate, hook)
+			exec(ctx, o, reg, task, brk, gen, gate, hook)
 		})
 	}
 	wg.Wait()

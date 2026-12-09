@@ -737,3 +737,48 @@ CREATE TABLE IF NOT EXISTS `review_workflow_bindings` (
     UNIQUE KEY `idx_reviewflow_binding` (`tenant_id`, `platform`, `owner`, `repo`, `workflow_id`),
     KEY `idx_reviewflow_binding_wf` (`workflow_id`)
 );
+
+-- ============================================================
+-- harness_profiles —— HarnessProfile 执行画像工作副本（V13.3；发布时快照）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `harness_profiles` (
+    `tenant_id`       VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`              VARCHAR(40)  NOT NULL,
+    `slug`            VARCHAR(64)  NOT NULL,
+    `name`            VARCHAR(128) NOT NULL,
+    `description`     VARCHAR(512) DEFAULT NULL,
+    `status`          VARCHAR(16)  NOT NULL DEFAULT 'draft',
+    `harness`         VARCHAR(128) NOT NULL,
+    `execution_json`  TEXT,
+    `model`           VARCHAR(128) DEFAULT NULL,
+    `schema_version`  VARCHAR(32)  NOT NULL,
+    `current_version` INT          NOT NULL DEFAULT 0,
+    `dirty`           TINYINT(1)   NOT NULL DEFAULT 0,
+    `created_by`      VARCHAR(128) DEFAULT NULL,
+    `updated_by`      VARCHAR(128) DEFAULT NULL,
+    `created_at`      DATETIME     DEFAULT NULL,
+    `updated_at`      DATETIME     DEFAULT NULL,
+    `deleted_at`      DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_hprofile_slug` (`tenant_id`, `slug`),
+    KEY `idx_hprofile_status` (`tenant_id`, `status`),
+    KEY `idx_hprofile_harness` (`harness`),
+    KEY `idx_harness_profiles_deleted_at` (`deleted_at`)
+);
+
+-- ============================================================
+-- harness_profile_versions —— 不可变发布快照（version 从 1 递增）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `harness_profile_versions` (
+    `tenant_id`   VARCHAR(64) NOT NULL DEFAULT 'default',
+    `id`          VARCHAR(40) NOT NULL,
+    `profile_id`  VARCHAR(40) NOT NULL,
+    `version`     INT         NOT NULL,
+    `config_json` LONGTEXT    NOT NULL,
+    `note`        VARCHAR(255) DEFAULT NULL,
+    `created_by`  VARCHAR(128) DEFAULT NULL,
+    `created_at`  DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_hprofile_version` (`profile_id`, `version`),
+    KEY `idx_harness_profile_versions_tenant_id` (`tenant_id`)
+);

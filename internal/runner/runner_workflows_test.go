@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yi-nology/argus/internal/bot"
+	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reviewflow"
 	"github.com/yi-nology/argus/internal/storage"
@@ -96,11 +97,22 @@ func TestResolveReviewWorkflowConditionsAndMutualExclusion(t *testing.T) {
 	bindRunnerWorkflow(t, st, ctx, wf.ID, "cond")
 	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "cond"}
 	_, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
-	if err != nil || plan == nil || len(plan.Orchestration) != 1 || plan.Orchestration[0].ID != "go" {
-		t.Fatalf("condition filter: err=%v plan=%+v", err, plan)
+	if err != nil || plan == nil || len(plan.Orchestration) != 2 {
+		t.Fatalf("condition plan: err=%v plan=%+v", err, plan)
+	}
+	if plan.Orchestration[0].ID != "go" || plan.Orchestration[0].Skipped {
+		t.Fatalf("go 步骤应参与：%+v", plan.Orchestration[0])
+	}
+	if plan.Orchestration[1].ID != "py" || !plan.Orchestration[1].Skipped ||
+		!strings.Contains(plan.Orchestration[1].SkipReason, "when") {
+		t.Fatalf("py 步骤应保留为显式 skipped 节点：%+v", plan.Orchestration[1])
+	}
+	if !strings.Contains(plan.Summary, "跳过 py") {
+		t.Fatalf("摘要应透出跳过原因：%q", plan.Summary)
 	}
 
-	// 全部步骤条件不命中 → 显式空计划（仍标记 WorkflowSlug，不回退旧选择面）
+	// 全部步骤条件不命中 → 仍保留 skipped 计划（不再删成空计划），
+	// 显式标记 WorkflowSlug，不回退旧选择面。
 	wf2 := publishRunnerWorkflow(t, st, ctx, "wf-empty", reviewflow.Config{
 		Name: "WF Empty",
 		Steps: []reviewflow.Step{
@@ -110,7 +122,8 @@ func TestResolveReviewWorkflowConditionsAndMutualExclusion(t *testing.T) {
 	bindRunnerWorkflow(t, st, ctx, wf2.ID, "empty")
 	prEmpty := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "empty"}
 	_, plan, err = r.resolveReviewBots(ctx, nil, prEmpty, botTestDiff(), taskKnobs{})
-	if err != nil || plan == nil || plan.WorkflowSlug != "wf-empty" || len(plan.Orchestration) != 0 {
+	if err != nil || plan == nil || plan.WorkflowSlug != "wf-empty" ||
+		len(plan.Orchestration) != 1 || !plan.Orchestration[0].Skipped {
 		t.Fatalf("empty plan: err=%v plan=%+v", err, plan)
 	}
 
@@ -120,6 +133,35 @@ func TestResolveReviewWorkflowConditionsAndMutualExclusion(t *testing.T) {
 	if _, _, err := r.resolveReviewBots(ctx, nil, prEmpty, botTestDiff(), taskKnobs{}); err == nil ||
 		!strings.Contains(err.Error(), "互斥") {
 		t.Fatalf("mixed binding should fail: %v", err)
+	}
+}
+
+// 条件跳过的上游仍保留依赖边：下游 needs/input_from 不被静默删除。
+func TestResolveReviewWorkflowKeepsRequiredDependency(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	_ = createRunnerBot(t, st, ctx, "dep-a", bot.ExecutionNative, bot.GateAdvisory)
+	wf := publishRunnerWorkflow(t, st, ctx, "wf-dep", reviewflow.Config{
+		Name: "WF Dep",
+		Steps: []reviewflow.Step{
+			{ID: "base", Bot: "dep-a", When: reviewflow.When{Paths: []string{"**/*.py"}}},
+			{ID: "cross", Bot: "dep-a", Mode: reviewflow.ModeCrossReview,
+				Needs: []string{"base"}, InputFrom: []string{"base"}},
+		},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf.ID, "dep")
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "dep"}
+	_, plan, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || len(plan.Orchestration) != 2 {
+		t.Fatalf("resolve: err=%v plan=%+v", err, plan)
+	}
+	base, cross := plan.Orchestration[0], plan.Orchestration[1]
+	if !base.Skipped {
+		t.Fatalf("base 应因 when 未命中而跳过：%+v", base)
+	}
+	if len(cross.Needs) != 1 || cross.Needs[0] != "base" ||
+		len(cross.InputFrom) != 1 || cross.InputFrom[0] != "base" {
+		t.Fatalf("下游依赖边不得被删除：%+v", cross)
 	}
 }
 
@@ -167,11 +209,14 @@ func TestResolveReviewWorkflowDryRunWorkflowOverride(t *testing.T) {
 	if err != nil || plan == nil || plan.WorkflowSlug != "wf-dry" {
 		t.Fatalf("workflow override: err=%v plan=%+v", err, plan)
 	}
-	if len(plan.Orchestration) != 2 { // py（triggers 豁免）+ go-only；js-only 被 when 过滤
+	if len(plan.Orchestration) != 3 { // py（triggers 豁免）+ go-only；js-only 保留为显式 skipped
 		t.Fatalf("steps=%+v", plan.Orchestration)
 	}
 	if plan.Orchestration[0].ID != "py" || plan.Orchestration[1].ID != "go-only" {
 		t.Fatalf("steps order=%+v", plan.Orchestration)
+	}
+	if !plan.Orchestration[2].Skipped || plan.Orchestration[2].ID != "js-only" {
+		t.Fatalf("js-only 应保留为 skipped 节点：%+v", plan.Orchestration[2])
 	}
 	if !strings.Contains(plan.Summary, "workflow:wf-dry@v1") || plan.WorkflowVer != 1 {
 		t.Fatalf("summary=%q ver=%d", plan.Summary, plan.WorkflowVer)
@@ -225,5 +270,95 @@ func TestResolveReviewWorkflowDryRunWorkflowOverride(t *testing.T) {
 		if _, _, err := r.resolveReviewBots(ctx, task, pr, botTestDiff(), taskKnobs{}); err == nil {
 			t.Fatalf("bad override %s should fail", raw)
 		}
+	}
+}
+
+// V13-c：delegated Bot 可作为工作流步骤；步骤预算与委派标记进计划与快照。
+func TestResolveReviewWorkflowDelegatedStepAndBudget(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	createRunnerBot(t, st, ctx, "wf-del", bot.ExecutionDelegated, bot.GateAdvisory)
+	createRunnerBot(t, st, ctx, "wf-native", bot.ExecutionNative, bot.GateAdvisory)
+	wf := publishRunnerWorkflow(t, st, ctx, "wf-v13c", reviewflow.Config{
+		Name: "WF V13c",
+		Steps: []reviewflow.Step{
+			{ID: "del", Bot: "wf-del"},
+			{ID: "nat", Bot: "wf-native", Needs: []string{"del"}},
+		},
+		Limits: reviewflow.Limits{MaxParallel: 2, MaxTokensPerStep: 5000},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf.ID, "v13c")
+	task := storage.NewTask(domain.TaskKindCodeReview, "github", "acme", "v13c", "1")
+	task.HeadSHA = "sha-1"
+	if err := st.CreateTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "v13c", HeadSHA: "sha-1"}
+	_, plan, err := r.resolveReviewBots(ctx, task, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan == nil || len(plan.Orchestration) != 2 {
+		t.Fatalf("resolve: err=%v plan=%+v", err, plan)
+	}
+	if !plan.Orchestration[0].Delegated || plan.Orchestration[1].Delegated {
+		t.Fatalf("delegated 标记失真：%+v", plan.Orchestration)
+	}
+	if plan.StepTokenBudget != 5000 {
+		t.Fatalf("步骤预算未注入：%d", plan.StepTokenBudget)
+	}
+	if !strings.Contains(plan.Summary, "/delegated") {
+		t.Fatalf("摘要应标注 delegated：%q", plan.Summary)
+	}
+
+	// 快照重放保留委派标记与步骤预算。
+	task2, err := st.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, plan2, err := r.resolveReviewBots(ctx, task2, pr, botTestDiff(), taskKnobs{})
+	if err != nil || plan2 == nil {
+		t.Fatalf("replay: err=%v", err)
+	}
+	if !plan2.Orchestration[0].Delegated || plan2.StepTokenBudget != 5000 {
+		t.Fatalf("快照应保留 delegated/预算：%+v budget=%d", plan2.Orchestration, plan2.StepTokenBudget)
+	}
+}
+
+// V13-c：min_impact_risk 风险路由——低于下限跳过，未知风险 fail-open。
+func TestResolveReviewWorkflowImpactRiskRouting(t *testing.T) {
+	r, st := botRunnerService(t)
+	ctx := context.Background()
+	createRunnerBot(t, st, ctx, "wf-risk", bot.ExecutionNative, bot.GateAdvisory)
+	wf := publishRunnerWorkflow(t, st, ctx, "wf-risk-flow", reviewflow.Config{
+		Name: "WF Risk",
+		Steps: []reviewflow.Step{
+			{ID: "high-only", Bot: "wf-risk", When: reviewflow.When{MinImpactRisk: reviewflow.RiskHigh}},
+			{ID: "any-risk", Bot: "wf-risk", When: reviewflow.When{MinImpactRisk: reviewflow.RiskLow}},
+		},
+	})
+	bindRunnerWorkflow(t, st, ctx, wf.ID, "risk")
+	pr := &plugin.PRContext{Platform: "github", Owner: "acme", Repo: "risk"}
+
+	_, planLow, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{}, withImpactRisk("low"))
+	if err != nil || planLow == nil || len(planLow.Orchestration) != 2 {
+		t.Fatalf("low resolve: err=%v plan=%+v", err, planLow)
+	}
+	if !planLow.Orchestration[0].Skipped || planLow.Orchestration[1].Skipped {
+		t.Fatalf("low 风险应跳过 high-only：%+v", planLow.Orchestration)
+	}
+
+	_, planHigh, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{}, withImpactRisk("high"))
+	if err != nil || planHigh == nil {
+		t.Fatalf("high resolve: err=%v", err)
+	}
+	if planHigh.Orchestration[0].Skipped || planHigh.Orchestration[1].Skipped {
+		t.Fatalf("high 风险两步都应参与：%+v", planHigh.Orchestration)
+	}
+
+	// 风险未知：fail-open，两步都参与。
+	_, planUnknown, err := r.resolveReviewBots(ctx, nil, pr, botTestDiff(), taskKnobs{})
+	if err != nil || planUnknown == nil {
+		t.Fatalf("unknown resolve: err=%v", err)
+	}
+	if planUnknown.Orchestration[0].Skipped || planUnknown.Orchestration[1].Skipped {
+		t.Fatalf("风险未知应 fail-open：%+v", planUnknown.Orchestration)
 	}
 }

@@ -23,7 +23,7 @@ import (
 // resolveReviewWorkflow 解析工作流选择；handled=false 表示无绑定（走 V12 路径）。
 // dry-run 的 workflow_override 显式试跑优先于仓库绑定（V13-b）。
 func (r *Runner) resolveReviewWorkflow(ctx context.Context, task *storage.Task, pr *plugin.PRContext,
-	diff *plugin.DiffContext, knobs taskKnobs) (taskKnobs, *reviewBotPlan, bool, error) {
+	diff *plugin.DiffContext, knobs taskKnobs, impactRisk string) (taskKnobs, *reviewBotPlan, bool, error) {
 	if task != nil {
 		arts := storage.DecodeJSONMap(task.ArtifactsJSON)
 		// dry-run Bot 显式覆盖优先（试跑指定 Bot，不读仓库工作流绑定）。
@@ -40,7 +40,7 @@ func (r *Runner) resolveReviewWorkflow(ctx context.Context, task *storage.Task, 
 			}
 			// 显式试跑：豁免仓库绑定/互斥检查与 Bot triggers（同 V12 Bot Dry Run），
 			// 但保留 workflow when 条件——试跑也要能验证条件路由。
-			k, plan, err := r.buildWorkflowPlan(ctx, wf, version, cfg, pr, diff, knobs, true)
+			k, plan, err := r.buildWorkflowPlan(ctx, wf, version, cfg, pr, diff, knobs, true, impactRisk)
 			return k, plan, true, err
 		}
 	}
@@ -64,7 +64,7 @@ func (r *Runner) resolveReviewWorkflow(ctx context.Context, task *storage.Task, 
 	if err != nil {
 		return knobs, nil, true, err
 	}
-	k, plan, err := r.buildWorkflowPlan(ctx, wf, version, cfg, pr, diff, knobs, false)
+	k, plan, err := r.buildWorkflowPlan(ctx, wf, version, cfg, pr, diff, knobs, false, impactRisk)
 	return k, plan, true, err
 }
 
@@ -128,18 +128,17 @@ func (r *Runner) loadPublishedWorkflow(ctx context.Context, workflowID string, v
 // skipBotTriggers=true 仅用于 dry-run 显式试跑：workflow when 仍生效。
 func (r *Runner) buildWorkflowPlan(ctx context.Context, wf *storage.ReviewWorkflow, version int,
 	cfg *reviewflow.Config, pr *plugin.PRContext, diff *plugin.DiffContext, knobs taskKnobs,
-	skipBotTriggers bool) (taskKnobs, *reviewBotPlan, error) {
+	skipBotTriggers bool, impactRisk string) (taskKnobs, *reviewBotPlan, error) {
 	env := r.Dispatcher.NewSelectionEnv(ctx)
 	files, labels := workflowFilesLabels(diff, pr)
 	items := make([]workflowStepItem, 0, len(cfg.Steps))
 	for i := range cfg.Steps {
-		it, ok, err := r.planWorkflowStep(ctx, cfg.Steps[i], files, labels, pr.EventType, env, skipBotTriggers)
+		it, err := r.planWorkflowStep(ctx, cfg.Steps[i], files, labels, pr.EventType, env, skipBotTriggers, impactRisk)
 		if err != nil {
 			return knobs, nil, err
 		}
-		if ok {
-			items = append(items, it)
-		}
+		// 条件未命中的步骤保留为显式 skipped 节点（依赖边不删除，V13.1）。
+		items = append(items, it)
 	}
 	knobs.reviewExecution = "native"
 	knobs.reviewHarness = ""

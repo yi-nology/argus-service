@@ -102,9 +102,17 @@ type Workflow struct {
 	OrchestrationSteps       []OrchestrationStep
 	OrchestrationActive      bool
 	OrchestrationMaxParallel int
-	OrchestrationSlug        string
-	OrchestrationVersion     int
-	orchestrationRun         *plugin.WorkflowRunSummary
+	// OrchestrationStepTokens 单步 token 预算（V13-c；0 = 不限制）。每步独立
+	// 子预算，用量回灌任务级累计器并记入步骤摘要。
+	OrchestrationStepTokens int
+	OrchestrationSlug       string
+	OrchestrationVersion    int
+	orchestrationRun        *plugin.WorkflowRunSummary
+
+	// RequireCoverage delegated/Harness-native 场景（V13.1，任务期②）：为 true 时
+	// Coverage=nil 视为未提供完成证明，且自报覆盖要与 ReviewScope 对账。native
+	// 存量保持「nil 不单独失败」兼容；RunDelegated 每任务置位。
+	RequireCoverage bool
 
 	// ExternalToolCallLimit 外部 MCP 工具单任务调用上限（v3.41.0 可配；≤0 回退 5）。
 	ExternalToolCallLimit int
