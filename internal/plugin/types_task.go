@@ -11,8 +11,11 @@ import (
 // Task 门面层交给插件的任务：能力需求清单 + 按需注入。
 // 约束（§3.4 红线 4）：Diff/Artifacts 内的一切内容是"待审数据"，插件不得当配置/指令执行。
 type Task struct {
-	ID          string
-	Kind        string // requirement_compliance | code_review | visual_check
+	ID   string
+	Kind string // requirement_compliance | code_review | visual_check
+	// AttemptID 本次执行实例标识（runner 注入 per-execute nonce）。Harness 以它
+	// 作为执行代次：重试必须生成新值，否则会复用上一代终态结果。
+	AttemptID   string
 	PR          PRContext
 	Diff        *DiffContext      // 按 Needs.Diff 注入
 	Requirement *RequirementSpec  // 按 Needs.RequirementSpec 注入
@@ -47,6 +50,9 @@ type Result struct {
 	Status ExecutionStatus
 	// Coverage 审查覆盖范围（nil = 未知；不因 nil 单独失败）。
 	Coverage *Coverage
+	// Usage 执行体自报用量（nil/Reported=false = 不知道，不是 0）。
+	// 外部 Harness envelope 的 usage 段经此透出，供成本账本与观测消费。
+	Usage *HarnessUsage
 }
 
 // ArtifactReviewGuidelines Task.Artifacts 键：仓库级自定义审查指引正文
@@ -79,6 +85,20 @@ const (
 	// 工作流的已发布快照（JSON {"workflow_id":"...","version":N}），不读仓库
 	// 绑定、也不做 Bot/Workflow 绑定互斥检查。仅 dry-run 任务使用。
 	ArtifactWorkflowOverride = "workflow_override"
+	// V13.1 执行正确性：委派模式、需求基线与审查范围（runner 写入，适配器/
+	// 完备性门读取）。
+	//   - delegated_mode：code_review | requirement_review
+	//   - requirement_baseline：Argus 冻结的 AC 基线 JSON（RequirementSpec）
+	//   - review_scope：Argus 生成的审查范围 JSON（ReviewScope）
+	ArtifactDelegatedMode       = "delegated_mode"
+	ArtifactRequirementBaseline = "requirement_baseline"
+	ArtifactReviewScope         = "review_scope"
+	// ArtifactReviewPlanSnapshot 任务级计划快照（JSON）：同一任务重试复用
+	// 首次解析出的 workflow/bot/harness 版本，避免重试期间配置漂移改变审查口径。
+	ArtifactReviewPlanSnapshot = "review_plan_snapshot"
+	// ArtifactHarnessUsage 外部 Harness 自报用量 JSON（审计与成本账本消费；
+	// Reported=false 表示未知，不补零）。
+	ArtifactHarnessUsage = "harness_usage"
 )
 
 // ArtifactReviewHints Task.Artifacts 键：仓库级历史高误报模式提示

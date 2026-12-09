@@ -65,13 +65,13 @@ func TestReviewWorkflowCreateAndTrustAnchor(t *testing.T) {
 		reviewflow.Step{ID: "a", Bot: "wf-a"})); status != 200 {
 		t.Fatalf("published bot should pass: %d", status)
 	}
-	// delegated Bot 不能作为步骤
+	// delegated Bot 可作为步骤（V13-c：Harness 委派执行）
 	del := mustCreateReviewBot(t, s, admin, reviewBotBody(t, "wf-del", "codex", bot.RoleGeneral, bot.ExecutionDelegated, bot.GateAdvisory, nil))
 	if _, status := s.PublishReviewBot(admin, del.ID, "v1"); status != 200 {
 		t.Fatalf("publish delegated=%d", status)
 	}
 	if _, status := s.CreateReviewWorkflow(admin, workflowBody(t, "wf-del-use",
-		reviewflow.Step{ID: "a", Bot: "wf-del"})); status != 400 {
+		reviewflow.Step{ID: "a", Bot: "wf-del"})); status != 200 {
 		t.Fatalf("delegated step status=%d", status)
 	}
 }

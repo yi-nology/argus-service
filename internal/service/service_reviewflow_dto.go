@@ -41,8 +41,8 @@ func reviewWorkflowCanonicalJSON(cfg reviewflow.Config) (string, error) {
 }
 
 // reviewWorkflowValidateBots 信任锚：每个步骤引用的 Bot 必须同租户已发布，
-// 且其 harness 生效启用；V13-a 只接受 native Bot（delegated 单 Harness 全量
-// 审查不适合作为步骤，留待后续编排扩展）。
+// 且其 harness 生效启用。V13-c 起允许 delegated Bot 作为步骤（Harness 委派
+// 执行；需求基线/覆盖核验在运行时 fail-closed）。
 func reviewWorkflowValidateBots(s *Service, ctx context.Context, cfg reviewflow.Config) (int, string) {
 	for i := range cfg.Steps {
 		st := cfg.Steps[i]
@@ -66,9 +66,6 @@ func reviewWorkflowValidateBots(s *Service, ctx context.Context, cfg reviewflow.
 			return http.StatusConflict, fmt.Sprintf("step %q 的 Bot %q 配置非法", st.ID, st.Bot)
 		}
 		bcfg.Normalize()
-		if bcfg.EffectiveExecutionMode() != bot.ExecutionNative {
-			return http.StatusBadRequest, fmt.Sprintf("step %q 的 Bot %q 是 delegated 模式，V13-a 工作流只接受 native Bot", st.ID, st.Bot)
-		}
 		if status, msg := reviewBotValidateHarness(s, ctx, bcfg); status != 0 {
 			return status, fmt.Sprintf("step %q 的 Bot %q: %s", st.ID, st.Bot, msg)
 		}

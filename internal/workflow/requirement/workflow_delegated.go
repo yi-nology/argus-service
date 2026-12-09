@@ -40,6 +40,8 @@ func (w *Workflow) RunDelegated(ctx context.Context, task plugin.Task, budget *l
 	harnessName string) (*plugin.WorkflowOutput, error) {
 	start := time.Now()
 	task.Budget = budget
+	// V13.1：delegated 必须提交覆盖证据，且与 Argus 生成的 ReviewScope 对账。
+	w.RequireCoverage = true
 	w.llmFailoverBase = obs.LLMFailoverTotal()
 	rc := w.loadRepoConfig(ctx, task)
 	if task.Artifacts == nil {
@@ -58,12 +60,59 @@ func (w *Workflow) RunDelegated(ctx context.Context, task plugin.Task, budget *l
 		artifactInt(task.Artifacts, plugin.ArtifactBotTimeoutSeconds),
 		artifactInt(task.Artifacts, plugin.ArtifactBotReviewN))
 	selList := []dispatch.Selection{sel}
-	outcomes := w.Dispatcher.Run(ctx, task, selList, budget)
+
+	// V13.1 需求基线：requirement 任务由 Argus 冻结 AC 后才允许委派；Harness
+	// 只能判定，不能定义或改写验收基线（code_review 任务不要求 AC）。
+	mode := delegatedMode(task)
+	task.Artifacts[plugin.ArtifactDelegatedMode] = mode
+	var baseline *plugin.RequirementSpec
+	if mode == DelegatedModeRequirement {
+		baseline = baselineFromTask(task)
+		if baseline == nil {
+			if w.LLM == nil {
+				return nil, fmt.Errorf("delegated: 需求基线解析不可用（LLM 未装配）")
+			}
+			parsed, perr := w.ParseRequirement(ctx, task)
+			if perr != nil {
+				return nil, fmt.Errorf("delegated: 需求基线解析失败: %w", perr)
+			}
+			baseline = parsed
+		}
+		baseline = freezeBaseline(baseline)
+		if baseline == nil || len(baseline.ACs) == 0 {
+			return nil, fmt.Errorf("delegated: requirement_review 缺少 AC 基线（需求源未解析出验收条目，拒绝无基线验收）")
+		}
+		task.Requirement = baseline
+		raw, merr := json.Marshal(baseline)
+		if merr != nil {
+			return nil, fmt.Errorf("delegated: 需求基线序列化失败: %w", merr)
+		}
+		task.Artifacts[plugin.ArtifactRequirementBaseline] = string(raw)
+	}
+	// 审查范围在基线冻结后重建（RequiredACs 才完整），供 prompt 的分母约束
+	// 与 R5 完备性的独立对账共用。
+	if scope := plugin.BuildReviewScope(task); scope != nil {
+		raw, serr := json.Marshal(scope)
+		if serr != nil {
+			return nil, fmt.Errorf("delegated: 审查范围序列化失败: %w", serr)
+		}
+		task.Artifacts[plugin.ArtifactReviewScope] = string(raw)
+	}
+
+	// V13.1：delegated 是 Harness-native 链路——经 Start/Result 生命周期执行
+	// （预算/熔断/并发/超时与 native 同源），不再直接下沉 AgentPlugin.Invoke。
+	outcomes := w.Dispatcher.RunViaHarness(ctx, task, selList, budget)
 
 	spec, report, summary := delegatedEnvelope(outcomes)
-	if task.Requirement != nil && len(task.Requirement.ACs) > 0 {
-		if spec == nil || report == nil {
-			return nil, fmt.Errorf("delegated: AC 任务要求 envelope 同时提供 requirement_spec 与 compliance_report（harness=%s）", harnessName)
+	if mode == DelegatedModeRequirement {
+		if err := verifyBaselineCoverage(baseline, spec, report); err != nil {
+			return nil, fmt.Errorf("delegated: 需求基线核验失败: %w", err)
+		}
+	}
+	// Harness 自报用量落 artifact（审计/成本账本；Reported=false 不补零）。
+	if len(outcomes) == 1 && outcomes[0].Usage != nil {
+		if raw, uerr := json.Marshal(outcomes[0].Usage); uerr == nil {
+			task.Artifacts[plugin.ArtifactHarnessUsage] = string(raw)
 		}
 	}
 	if strings.TrimSpace(summary) == "" {

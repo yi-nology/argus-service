@@ -20,7 +20,14 @@ func executionModeLine(r Report) string {
 	if w := r.Workflow; w != nil {
 		parts := make([]string, 0, len(w.Steps))
 		for _, st := range w.Steps {
-			parts = append(parts, fmt.Sprintf("%s=%s@v%d（%s，%d）", st.ID, st.Bot, st.Version, st.Status, st.Findings))
+			line := fmt.Sprintf("%s=%s@v%d（%s，%d", st.ID, st.Bot, st.Version, st.Status, st.Findings)
+			if st.TokensUsed > 0 {
+				line += fmt.Sprintf("，%d tok", st.TokensUsed)
+			}
+			if st.Delegated {
+				line += "，delegated"
+			}
+			parts = append(parts, line+"）")
 		}
 		lines = append(lines, fmt.Sprintf("> 工作流：%s@v%d（%d 步：%s）",
 			fence.EscapeUntrusted(w.Slug), w.Version, len(w.Steps), fence.EscapeUntrusted(strings.Join(parts, "、"))))

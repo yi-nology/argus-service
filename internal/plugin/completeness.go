@@ -14,6 +14,7 @@ const (
 	CheckReviewerDegraded  = "reviewer_degraded"   // reviewer 自报审查降级（ReAct 落单轮等）
 	CheckExecutionPartial  = "execution_partial"   // 插件执行状态 partial/uncertain（V11 B1）
 	CheckCoverageGap       = "coverage_gap"        // 插件自报覆盖缺口（reviewed < total / truncated，V11 B1）
+	CheckCoverageScope     = "coverage_scope"      // 自报覆盖与 Argus ReviewScope 对账失败（V13.1）
 )
 
 // CompletenessPolicy 词表（ARGUS_COMPLETENESS_POLICY）。

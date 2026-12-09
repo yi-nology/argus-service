@@ -2548,6 +2548,262 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /harness-profiles:
+    post:
+      summary: "HarnessProfileService.CreateHarnessProfile"
+      operationId: "HarnessProfileService_CreateHarnessProfile"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CreateHarnessProfileResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "HarnessProfileService.ListHarnessProfiles"
+      operationId: "HarnessProfileService_ListHarnessProfiles"
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: harness
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListHarnessProfilesResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /harness-profiles/{profileId}:
+    get:
+      summary: "HarnessProfileService.GetHarnessProfile"
+      operationId: "HarnessProfileService_GetHarnessProfile"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GetHarnessProfileResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    put:
+      summary: "HarnessProfileService.UpdateHarnessProfile"
+      operationId: "HarnessProfileService_UpdateHarnessProfile"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UpdateHarnessProfileResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "HarnessProfileService.DeleteHarnessProfile"
+      operationId: "HarnessProfileService_DeleteHarnessProfile"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteHarnessProfileResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /harness-profiles/{profileId}/publish:
+    post:
+      summary: "HarnessProfileService.PublishHarnessProfile"
+      operationId: "HarnessProfileService_PublishHarnessProfile"
+      parameters:
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PublishHarnessProfileResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /harness-profiles/{profileId}/rollback:
+    post:
+      summary: "HarnessProfileService.RollbackHarnessProfile"
+      operationId: "HarnessProfileService_RollbackHarnessProfile"
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/RollbackHarnessProfileResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /harness-profiles/{profileId}/versions:
+    get:
+      summary: "HarnessProfileService.ListHarnessProfileVersions"
+      operationId: "HarnessProfileService_ListHarnessProfileVersions"
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListHarnessProfileVersionsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -3553,6 +3809,46 @@ components:
     FixPushConfirmRequest:
       type: object
     FixPushConfirmResponse:
+      type: object
+    HarnessProfile:
+      type: object
+    HarnessProfileVersion:
+      type: object
+    CreateHarnessProfileResponse:
+      type: object
+      required: [profile]
+      properties:
+        profile:
+          $ref: "#/components/schemas/HarnessProfile"
+    UpdateHarnessProfileResponse:
+      type: object
+      required: [profile]
+      properties:
+        profile:
+          $ref: "#/components/schemas/HarnessProfile"
+    GetHarnessProfileResponse:
+      type: object
+      required: [profile]
+      properties:
+        profile:
+          $ref: "#/components/schemas/HarnessProfile"
+    ListHarnessProfilesRequest:
+      type: object
+    ListHarnessProfilesResponse:
+      type: object
+    DeleteHarnessProfileResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+    PublishHarnessProfileResponse:
+      type: object
+    RollbackHarnessProfileResponse:
+      type: object
+    ListHarnessProfileVersionsRequest:
+      type: object
+    ListHarnessProfileVersionsResponse:
       type: object
     MemberInfo:
       type: object

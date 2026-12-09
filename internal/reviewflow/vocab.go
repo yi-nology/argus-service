@@ -23,6 +23,13 @@ const (
 	EventCRReopened     = "cr.reopened"
 )
 
+// 条件组合模式（when.match）：all（缺省）= 类型间 AND；any = 任一类型命中。
+// 同类型内多个值恒为 OR（与 bot triggers 一致）。
+const (
+	MatchAll = "all"
+	MatchAny = "any"
+)
+
 // ModeKeys 模式词表（有序）。
 func ModeKeys() []string { return []string{ModeReview, ModeCrossReview} }
 
@@ -50,6 +57,20 @@ func EventKeys() []string {
 
 // IsValidEvent 事件词表校验。
 func IsValidEvent(e string) bool { return slices.Contains(EventKeys(), e) }
+
+// MatchKeys 条件组合模式词表（有序）。
+func MatchKeys() []string { return []string{MatchAll, MatchAny} }
+
+// IsValidMatch 条件组合模式校验。
+func IsValidMatch(m string) bool { return slices.Contains(MatchKeys(), m) }
+
+// EffectiveMatch 生效组合模式（空/非法回落 all，保持存量 AND 语义）。
+func (w When) EffectiveMatch() string {
+	if IsValidMatch(w.Match) {
+		return w.Match
+	}
+	return MatchAll
+}
 
 // RiskRank 风险等级序（0=low，1=medium，2=high；非法=-1）。
 func RiskRank(r string) int {

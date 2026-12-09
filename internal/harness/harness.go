@@ -36,6 +36,9 @@ const (
 	EventTool     = "tool"
 	EventFinished = "finished"
 	EventFailed   = "failed"
+	// EventTruncated 事件历史被保留上限裁剪后，Watch 从过期 cursor 订阅时的
+	// 哨兵事件：Payload 为 {"dropped":N}，Seq 是最后一条被丢弃事件的序号。
+	EventTruncated = "truncated"
 )
 
 var (
@@ -45,6 +48,8 @@ var (
 	ErrDuplicate = errors.New("harness: 执行 ID 重复")
 	// ErrUnsupported 请求能力不被该执行体支持。
 	ErrUnsupported = errors.New("harness: 请求能力不被支持")
+	// ErrCapacity 进程内执行记录达到上限且无可淘汰的终态执行。
+	ErrCapacity = errors.New("harness: 执行容量已满")
 )
 
 // Manifest 执行体自述。
@@ -167,4 +172,10 @@ type StreamingPlugin interface {
 // SessionResume=true；非空 SessionID 才会透传给 Task.SessionID。
 type SessionResumer interface {
 	SupportsSessionResume() bool
+}
+
+// PluginProbe 可选健康探测：实现它的插件在 FromPlugin.Health 下被真实探测
+// （二进制/凭证/端点），未实现则只能报告「已装配」——不伪造外部可用性。
+type PluginProbe interface {
+	Probe(ctx context.Context) error
 }

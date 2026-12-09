@@ -62,6 +62,13 @@ const (
 	EventCRReopened     = "cr.reopened"
 )
 
+// 触发器组合模式（match）：any（缺省）= 类型间 OR；all = 类型间 AND。
+// 同类型内多个值恒为 OR（与 workflow When 一致）。
+const (
+	MatchAny = "any"
+	MatchAll = "all"
+)
+
 // StatusKeys 状态词表（有序）。
 func StatusKeys() []string { return []string{StatusDraft, StatusPublished, StatusDisabled} }
 
@@ -106,6 +113,12 @@ func IsValidRole(s string) bool { return slices.Contains(RoleKeys(), s) }
 
 // IsValidEvent 平台事件词表校验。
 func IsValidEvent(s string) bool { return slices.Contains(EventKeys(), s) }
+
+// MatchKeys 触发器组合模式词表（有序）。
+func MatchKeys() []string { return []string{MatchAny, MatchAll} }
+
+// IsValidMatch 触发器组合模式校验。
+func IsValidMatch(s string) bool { return slices.Contains(MatchKeys(), s) }
 
 // SandboxRank 沙箱宽松度序（大 = 更宽松；service 用 min(部署, Bot) 收窄）。
 func SandboxRank(s string) int {

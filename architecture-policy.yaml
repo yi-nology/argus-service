@@ -31,6 +31,12 @@ modules:
     owner: argus
     managed: true
     notes: V11 B2 审查执行体生命周期契约（Describe/Health/Start/Get/Watch/Cancel/Result）+ Registry + FromPlugin 兼容包装；状态词表复用 plugin.ExecutionStatus，不另造判据
+  - id: hprofile
+    roots: [internal/hprofile]
+    requires: [bot]
+    owner: argus
+    managed: true
+    notes: HarnessProfile 执行画像契约（V13.3）——schema v1 严格解析 + 词表复用 bot（执行边界/沙箱/状态）；发布编排与 harness 信任锚在 service/runner
   - id: argusctx
     roots: [internal/argusctx]
     requires: [config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress]
@@ -38,7 +44,7 @@ modules:
     managed: true
   - id: bootstrap
     roots: [internal/bootstrap]
-    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, poller, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
+    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, poller, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
     owner: argus
     managed: true
   - id: bot
@@ -103,7 +109,7 @@ modules:
     managed: true
   - id: dispatch
     roots: [internal/dispatch]
-    requires: [domain, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, learning, plugin, obs]
+    requires: [domain, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, harness, learning, plugin, obs]
     owner: argus
     managed: true
   - id: domain
@@ -334,7 +340,7 @@ modules:
     managed: true
   - id: runner
     roots: [internal/runner]
-    requires: [argusctx, bot, codeowners, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, requirement, reviewflow, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
+    requires: [argusctx, bot, codeowners, config, dispatch, domain, hprofile, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, requirement, reviewflow, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
     owner: argus
     managed: true
   - id: sastscan
@@ -349,7 +355,7 @@ modules:
     managed: true
   - id: service
     roots: [internal/service]
-    requires: [acpxsandbox, argusctx, bot, commentcmd, config, dispatch, domain, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/authx, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/time/rate, health, impactview, memorykernel, obs, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, semsearch, storage, tenant, writing, errcode, learning, osbsandbox]
+    requires: [acpxsandbox, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, semsearch, storage, tenant, writing]
     owner: argus
     managed: true
     notes: 控制面裁决参数直接使用 kernel sideeffect.Resolution（存储契约入参），不引入 kernel controlplane 类型
@@ -360,7 +366,7 @@ modules:
     managed: true
   - id: storage
     roots: [internal/storage]
-    requires: [bot, domain, ext:github.com/glebarez/sqlite, ext:github.com/go-sql-driver/mysql, ext:github.com/jackc/pgx, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/pkg, ext:github.com/oagentkit/goagent-kernel, ext:gorm.io/driver, ext:gorm.io/gorm, learning, progress, reviewflow, tenant, waitctx]
+    requires: [bot, domain, ext:github.com/glebarez/sqlite, ext:github.com/go-sql-driver/mysql, ext:github.com/jackc/pgx, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/pkg, ext:gorm.io/driver, ext:gorm.io/gorm, hprofile, learning, progress, reviewflow, tenant, waitctx]
     owner: argus
     managed: true
   - id: toolpool
@@ -596,6 +602,7 @@ thresholds:
     - internal/gitdeepen
     - internal/goedges
     - internal/harness
+    - internal/hprofile
     - internal/health
     - internal/impactview
     - internal/knowledgefilter

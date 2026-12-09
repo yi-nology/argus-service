@@ -37,6 +37,7 @@ include "repo_info.thrift"
 include "members.thrift"
 include "reviewbot.thrift"
 include "reviewflow.thrift"
+include "hprofile.thrift"
 service TaskService {
     task.CreateTaskResponse CreateTask(1: task.CreateTaskRequest request) (api.post="/tasks")
     task.GetTaskResponse GetTask(1: string taskId (api.path="taskId")) (api.get="/tasks/:taskId")
@@ -421,4 +422,35 @@ service ReviewWorkflowService {
         3: string owner (api.query="owner"),
         4: string repo (api.query="repo"),
         5: string number (api.query="number")) (api.post="/workflows/:workflowId/dry-run")
+}
+
+// HarnessProfileService —— V13.3 HarnessProfile 注册面（配置体走原始 JSON +
+// 服务层 hprofile.ParseConfig 严格校验；读 read / 写 admin；model 为保留位，
+// 非空在服务层拒绝）。
+service HarnessProfileService {
+    hprofile.CreateHarnessProfileResponse CreateHarnessProfile()
+        (api.post="/harness-profiles")
+    hprofile.ListHarnessProfilesResponse ListHarnessProfiles(
+        1: optional string status (api.query="status"),
+        2: optional string harness (api.query="harness"),
+        3: optional string query (api.query="query"),
+        4: optional i32 limit (api.query="limit"),
+        5: optional i32 offset (api.query="offset")) (api.get="/harness-profiles")
+    hprofile.GetHarnessProfileResponse GetHarnessProfile(
+        1: string profileId (api.path="profileId")) (api.get="/harness-profiles/:profileId")
+    hprofile.UpdateHarnessProfileResponse UpdateHarnessProfile(
+        1: string profileId (api.path="profileId")) (api.put="/harness-profiles/:profileId")
+    hprofile.DeleteHarnessProfileResponse DeleteHarnessProfile(
+        1: string profileId (api.path="profileId")) (api.delete="/harness-profiles/:profileId")
+    hprofile.PublishHarnessProfileResponse PublishHarnessProfile(
+        1: string profileId (api.path="profileId"),
+        2: optional string note (api.query="note")) (api.post="/harness-profiles/:profileId/publish")
+    hprofile.RollbackHarnessProfileResponse RollbackHarnessProfile(
+        1: string profileId (api.path="profileId"),
+        2: i32 version (api.query="version"),
+        3: optional string note (api.query="note")) (api.post="/harness-profiles/:profileId/rollback")
+    hprofile.ListHarnessProfileVersionsResponse ListHarnessProfileVersions(
+        1: string profileId (api.path="profileId"),
+        2: optional i32 limit (api.query="limit"),
+        3: optional i32 offset (api.query="offset")) (api.get="/harness-profiles/:profileId/versions")
 }

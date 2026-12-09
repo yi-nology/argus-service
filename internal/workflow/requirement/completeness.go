@@ -23,14 +23,28 @@ import (
 // unverifiableRatioThreshold unverifiable 占比判定阈值（过半 = 大面积不可判定）。
 const unverifiableRatioThreshold = 0.5
 
+// CompletenessOptions 完备性裁判的场景开关（V13.1）：
+//   - RequireCoverage delegated/Harness-native 场景：Coverage=nil 视为未提供
+//     完成证明（native 存量保持「nil 不单独失败」兼容）；
+//   - Scope Argus 生成的审查范围，用于对账自报 coverage 的分母与缺口。
+type CompletenessOptions struct {
+	RequireCoverage bool
+	Scope           *plugin.ReviewScope
+}
+
 // JudgeCompleteness 完备性检查（纯函数，确定性）。
 //   - sel：本轮选中插件（lock 标识来源）；
 //   - outcomes：fan-out（含受限补审后）的最终结果；
 //   - pruned：预算裁剪名单（Dispatcher.PruneByBudget 返回）；
 //   - spec/report：R1/R3 产物（可为 nil——nil 本身是覆盖缺口信号）。
 func JudgeCompleteness(sel []dispatch.Selection, outcomes []dispatch.Outcome, pruned []string,
-	task plugin.Task, spec *plugin.RequirementSpec, report *plugin.ComplianceReport) *plugin.CompletenessReport {
+	task plugin.Task, spec *plugin.RequirementSpec, report *plugin.ComplianceReport,
+	opts ...CompletenessOptions) *plugin.CompletenessReport {
 
+	var opt CompletenessOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	rep := &plugin.CompletenessReport{OK: true}
 	fail := func(check, detail string) {
 		rep.OK = false
@@ -53,8 +67,47 @@ func JudgeCompleteness(sel []dispatch.Selection, outcomes []dispatch.Outcome, pr
 	checkExecutionPartial(outcomes, fail, pass)
 	// 6. 自报覆盖缺口（V11 B1：reviewed < total / truncated）
 	checkCoverageGap(outcomes, fail, pass)
+	// 7. 覆盖证据与 Argus ReviewScope 对账（V13.1，仅 RequireCoverage 场景）
+	if opt.RequireCoverage {
+		checkCoverageScope(outcomes, opt.Scope, fail, pass)
+	}
 
 	return rep
+}
+
+// taskReviewScope 解析任务 artifacts 里的审查范围（缺失/非法 = nil）。
+func taskReviewScope(task plugin.Task) *plugin.ReviewScope {
+	return plugin.ParseReviewScope(task.Artifacts[plugin.ArtifactReviewScope])
+}
+
+// checkCoverageScope 检查 7：覆盖证据必须存在且与审查范围对账。
+// 自报 10/10 但范围 100 个文件、skipped 越界/重复、reviewed+skipped 不闭合
+// 都判失败——覆盖不能只靠执行体自洽。
+func checkCoverageScope(outcomes []dispatch.Outcome, scope *plugin.ReviewScope,
+	fail, pass func(check, detail string)) {
+	var problems []string
+	for _, o := range outcomes {
+		if o.Result == nil {
+			continue // 未产出由 plugins_missing 记
+		}
+		c := o.Result.Coverage
+		if c == nil {
+			problems = append(problems, o.Name+"（未报告覆盖范围）")
+			continue
+		}
+		if scope == nil {
+			continue
+		}
+		if err := scope.VerifyCoverage(c); err != nil {
+			problems = append(problems, fmt.Sprintf("%s（%s）", o.Name, err.Error()))
+		}
+	}
+	if len(problems) > 0 {
+		slices.Sort(problems)
+		fail(plugin.CheckCoverageScope, "覆盖证据未通过范围对账："+strings.Join(problems, "、"))
+		return
+	}
+	pass(plugin.CheckCoverageScope, "")
 }
 
 // checkDiffTruncated 检查 1：diff 超限截断（乐观截断信号，截掉的部分未被审查）。
@@ -79,6 +132,11 @@ func checkPluginsMissing(sel []dispatch.Selection, outcomes []dispatch.Outcome, 
 	var missing, missingLock []string
 	for _, o := range outcomes {
 		if o.SkippedReason == "" && o.Err == nil {
+			continue
+		}
+		if o.ExpectedSkip {
+			// 工作流语义性跳过（条件未命中/required 上游未执行）不是执行体缺失；
+			// 上游真实失败已单独计入，这里不重复制造噪声。
 			continue
 		}
 		reason := o.SkippedReason

@@ -61,6 +61,9 @@ func (c Config) Validate() error {
 	if c.Limits.MaxParallel < 0 || c.Limits.MaxParallel > MaxParallel {
 		return fmt.Errorf("workflow: limits.max_parallel 必须在 [1,%d]（0=缺省 %d）", MaxParallel, DefaultMaxParallel)
 	}
+	if t := c.Limits.MaxTokensPerStep; t != 0 && (t < MinTokensPerStep || t > MaxTokensPerStep) {
+		return fmt.Errorf("workflow: limits.max_tokens_per_step 必须在 [%d,%d]（0=不限制）", MinTokensPerStep, MaxTokensPerStep)
+	}
 	ids := make(map[string]Step, len(c.Steps))
 	for i := range c.Steps {
 		s := c.Steps[i]
@@ -129,6 +132,9 @@ func (s Step) validate() error {
 
 // Validate 条件校验（路径仓内相对 glob、事件词表、标签非空）。
 func (w When) Validate() error {
+	if m := strings.TrimSpace(w.Match); m != "" && !IsValidMatch(m) {
+		return fmt.Errorf("when.match 非法（词表 %v）", MatchKeys())
+	}
 	if len(w.Paths) > MaxPaths {
 		return fmt.Errorf("when.paths 超过 %d 条", MaxPaths)
 	}
@@ -239,6 +245,8 @@ func (c *Config) Normalize() {
 		} else {
 			s.Mode = m // 非法值保留给 Validate 拒绝，不静默回落
 		}
+		// 条件组合模式显式化（空 = all，保持存量 AND 语义）。
+		s.When.Match = s.When.EffectiveMatch()
 	}
 	if c.Limits.MaxParallel == 0 {
 		c.Limits.MaxParallel = DefaultMaxParallel

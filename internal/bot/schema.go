@@ -52,13 +52,28 @@ type Config struct {
 	Triggers      Triggers  `json:"triggers,omitempty"`
 	Execution     Execution `json:"execution,omitempty"`
 	Model         string    `json:"model,omitempty"`
+	// HarnessProfile 引用 HarnessProfile slug（V13.3）：非空时执行画像以
+	// profile 为准（本 Bot execution 整体忽略）；缺失/未发布/harness 不匹配
+	// 在 runner fail-closed。
+	HarnessProfile string `json:"harness_profile,omitempty"`
 }
 
-// Triggers 条件触发（语义与 plugin.Trigger 一致：类型间 AND、类型内 OR）。
+// Triggers 条件触发：同类型内值 OR；类型间由 Match 控制——
+// match=any（缺省）任一类型命中即参与；match=all 每个已配置类型都必须命中。
 type Triggers struct {
 	Paths  []string `json:"paths,omitempty"`
 	Labels []string `json:"labels,omitempty"`
 	Events []string `json:"events,omitempty"`
+	// Match 组合模式（all|any；空 = any，保持存量语义）。
+	Match string `json:"match,omitempty"`
+}
+
+// EffectiveMatch 生效组合模式（空/非法回落 any；非法值已被 Validate 拒绝）。
+func (t Triggers) EffectiveMatch() string {
+	if IsValidMatch(t.Match) {
+		return t.Match
+	}
+	return MatchAny
 }
 
 // Execution 执行画像（Bot 级覆盖；只能收窄部署默认，放宽由 service 裁决）。
@@ -103,6 +118,9 @@ func (c *Config) Normalize() {
 	c.Role = strings.TrimSpace(c.Role)
 	c.Harness = strings.TrimSpace(c.Harness)
 	c.Model = strings.TrimSpace(c.Model)
+	c.HarnessProfile = strings.TrimSpace(c.HarnessProfile)
+	// 触发器组合模式显式化（空 = any，导出/快照里不再留歧义）。
+	c.Triggers.Match = c.Triggers.EffectiveMatch()
 	if c.ExecutionMode == "" {
 		c.ExecutionMode = ExecutionNative
 	}

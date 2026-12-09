@@ -16,6 +16,9 @@ const (
 	MaxParallel = 4
 	// DefaultMaxParallel 缺省并行度。
 	DefaultMaxParallel = 3
+	// 单步 token 预算边界（V13-c；0 = 不限制）。
+	MinTokensPerStep = 100
+	MaxTokensPerStep = 50_000_000
 	// MaxNameBytes / MaxDescriptionBytes 展示字段上限。
 	MaxNameBytes        = 128
 	MaxDescriptionBytes = 512
@@ -52,17 +55,26 @@ type Step struct {
 	When       When     `json:"when,omitempty"`
 }
 
-// When 确定性条件（类型间 AND、同类型值 OR；全空 = 总是参与）。
+// When 确定性条件：同类型值 OR；类型间由 Match 控制——
+// match=all（缺省）每个已配置类型都要命中；match=any 任一类型命中即参与。
+// 全空 = 总是参与。
 type When struct {
-	Paths         []string `json:"paths,omitempty"`
-	Labels        []string `json:"labels,omitempty"`
-	Events        []string `json:"events,omitempty"`
-	MinImpactRisk string   `json:"min_impact_risk,omitempty"` // V13-c：low|medium|high
+	Paths  []string `json:"paths,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	Events []string `json:"events,omitempty"`
+	Match  string   `json:"match,omitempty"` // all|any；空 = all
+	// MinImpactRisk 影响面风险下限（V13-c）：已知风险低于阈值时步骤跳过；
+	// 风险未知（影响面关闭/构建失败）按参与处理（fail-open，避免静默漏审）。
+	MinImpactRisk string `json:"min_impact_risk,omitempty"`
 }
 
-// Limits 执行限制（V13 只暴露并行度；步数上限为常量）。
+// Limits 执行限制（V13-c 增加单步 token 预算；步数上限为常量）。
 type Limits struct {
 	MaxParallel int `json:"max_parallel,omitempty"`
+	// MaxTokensPerStep 单步 token 预算（0 = 不限制；V13-c 步骤级预算）。
+	// 仅对工作流编排生效：每步独立子预算，用尽后该步内后续插件被跳过，
+	// 实际用量回灌任务级累计器并记入步骤摘要。
+	MaxTokensPerStep int `json:"max_tokens_per_step,omitempty"`
 }
 
 // Template 内置模板（静态示例，不含部署相关字段）。

@@ -59,7 +59,9 @@ func TestParseConfigRejects(t *testing.T) {
 	}{
 		{"empty", nil, "配置为空"},
 		{"oversize", []byte(strings.Repeat("a", MaxConfigBytes+1)), "字节上限"},
-		{"unknown field", append(valid[:len(valid)-1], []byte(`,"bogus":1}`)...), "unknown field"},
+		// append 到 valid[:len-1] 会复用底层数组（cap 足够时）——先复制再截断，
+		// 否则后续 trailing 用例读到被改写的 valid。
+		{"unknown field", append(append([]byte{}, valid[:len(valid)-1]...), []byte(`,"bogus":1}`)...), "unknown field"},
 		{"trailing", append(append([]byte{}, valid...), []byte(`{}`)...), "尾随内容"},
 		{"bad schema", mustJSON(t, func() Config { c := validConfig(t); c.SchemaVersion = "v2"; return c }()), "schema_version"},
 	}

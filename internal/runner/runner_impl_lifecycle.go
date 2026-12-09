@@ -98,6 +98,7 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 	ptask := plugin.Task{
 		ID:        task.ID,
 		Kind:      task.Kind,
+		AttemptID: execExecutionID(ctx),
 		PR:        *pr,
 		Diff:      diff,
 		Artifacts: storage.DecodeJSONMap(task.ArtifactsJSON),
@@ -110,6 +111,14 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 	}
 	if ptask.Artifacts == nil {
 		ptask.Artifacts = map[string]string{}
+	}
+	// V13.1：Argus 生成审查范围（diff 基数/文件身份/二进制排除），随任务注入。
+	// 委派链路会在需求基线冻结后重建（补 RequiredACs）；native 链路用于报告/
+	// 后续对账，缺失也不影响存量执行。
+	if scope := plugin.BuildReviewScope(ptask); scope != nil {
+		if raw, serr := json.Marshal(scope); serr == nil {
+			ptask.Artifacts[plugin.ArtifactReviewScope] = string(raw)
+		}
 	}
 	// P3 opt-in（ARGUS_REACT_STREAM）：开启时插件 ReAct 增量交给宿主 SSE；
 	// 关闭时 nil = 旧整段语义（回滚开关）。nil Cfg 安全。

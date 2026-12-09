@@ -15,7 +15,9 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -80,7 +82,44 @@ func aggregateSamples(n, k int, results []plugin.Result, failed []plugin.Executi
 		func(a, b domain.Finding) bool { return linesCompatible(a.Line, b.Line) },
 	)
 
-	out := plugin.Result{Verdict: verdict, Artifact: artifacts, Status: aggregateSampleStatus(results, failed)}
+	out := plugin.Result{
+		Verdict:  verdict,
+		Artifact: artifacts,
+		Status:   aggregateSampleStatus(results, failed),
+		Coverage: aggregateSampleCoverage(results),
+		Usage:    sumSampleUsage(results),
+	}
+	// envelope 产物（需求基线 spec / AC 判定）必须所有成功采样一致：不一致时
+	// 直接剔除，让下游基线核验 fail-closed（不能拿首份采样冒充共识）。
+	for key := range envelopeArtifactKeys {
+		vals := make([]string, 0, len(results))
+		present := false
+		for _, r := range results {
+			v := strings.TrimSpace(r.Artifact[key])
+			if v == "" {
+				if present {
+					vals = nil // 有采样缺该产物 → 视为不一致
+					break
+				}
+				continue
+			}
+			present = true
+			if vals != nil {
+				vals = append(vals, v)
+			}
+		}
+		if !present {
+			continue // 全部采样都没有该产物：按模式可省略
+		}
+		consensus, ok := envelopeConsensus(key, vals)
+		if len(vals) == 0 || !ok {
+			delete(out.Artifact, key)
+			noteOrder = append(noteOrder,
+				fmt.Sprintf("%s best-of-N：%s 在采样间不一致，已剔除", plugin.DegradationMarker, key))
+			continue
+		}
+		out.Artifact[key] = consensus
+	}
 	for _, g := range groups {
 		f := g.Representative
 		for _, it := range g.Items[1:] { // severity 合并（与首见者取高）
@@ -100,6 +139,115 @@ func aggregateSamples(n, k int, results []plugin.Result, failed []plugin.Executi
 			fmt.Sprintf("%s best-of-N：%d/%d 采样成功", plugin.DegradationMarker, k, n))
 	}
 	out.Notes = strings.Join(noteOrder, "\n")
+	return out
+}
+
+// envelopeArtifactKeys 跨采样必须逐字一致的 envelope 产物（V13.1 基线核验
+// 依赖；不一致时不能拿首份采样冒充共识）。
+var envelopeArtifactKeys = map[string]bool{
+	plugin.ArtifactRequirementSpec:  true,
+	plugin.ArtifactComplianceReport: true,
+}
+
+// envelopeConsensus 语义一致性判定（不比较 JSON 排版）：requirement_spec 要求
+// AC 的 id→text 集合完全一致；compliance_report 要求 check 的 id→status 集合
+// 完全一致（evidence/detail 允许采样差异，取首份）。返回首份原文作为代表。
+func envelopeConsensus(key string, vals []string) (string, bool) {
+	if len(vals) == 0 {
+		return "", false
+	}
+	switch key {
+	case plugin.ArtifactRequirementSpec:
+		var first plugin.RequirementSpec
+		if err := json.Unmarshal([]byte(vals[0]), &first); err != nil {
+			return "", false
+		}
+		base := acSet(first.ACs)
+		for _, raw := range vals[1:] {
+			var other plugin.RequirementSpec
+			if err := json.Unmarshal([]byte(raw), &other); err != nil || !mapsEqual(base, acSet(other.ACs)) {
+				return "", false
+			}
+		}
+	case plugin.ArtifactComplianceReport:
+		var first plugin.ComplianceReport
+		if err := json.Unmarshal([]byte(vals[0]), &first); err != nil {
+			return "", false
+		}
+		base := checkSet(first.Checks)
+		for _, raw := range vals[1:] {
+			var other plugin.ComplianceReport
+			if err := json.Unmarshal([]byte(raw), &other); err != nil || !mapsEqual(base, checkSet(other.Checks)) {
+				return "", false
+			}
+		}
+	}
+	return vals[0], true
+}
+
+func acSet(acs []plugin.AcceptanceCriterion) map[string]string {
+	out := make(map[string]string, len(acs))
+	for _, ac := range acs {
+		out[strings.TrimSpace(ac.ID)] = normalizeEnvelopeText(ac.Text)
+	}
+	return out
+}
+
+func checkSet(checks []plugin.ACCheck) map[string]string {
+	out := make(map[string]string, len(checks))
+	for _, c := range checks {
+		out[strings.TrimSpace(c.ID)] = strings.ToLower(strings.TrimSpace(c.Status))
+	}
+	return out
+}
+
+func normalizeEnvelopeText(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+}
+
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// aggregateSampleCoverage 聚合覆盖证据：任一采样未报告 → nil（无法证明所有
+// 采样都覆盖了范围）；否则取分母最大、分子最小、skipped 并集、truncated 任一。
+func aggregateSampleCoverage(results []plugin.Result) *plugin.Coverage {
+	var out *plugin.Coverage
+	for _, r := range results {
+		c := r.Coverage
+		if c == nil {
+			return nil
+		}
+		if out == nil {
+			out = &plugin.Coverage{
+				FilesTotal:    c.FilesTotal,
+				FilesReviewed: c.FilesReviewed,
+				FilesSkipped:  append([]string(nil), c.FilesSkipped...),
+				Truncated:     c.Truncated,
+			}
+			continue
+		}
+		if c.FilesTotal > out.FilesTotal {
+			out.FilesTotal = c.FilesTotal
+		}
+		if c.FilesReviewed < out.FilesReviewed {
+			out.FilesReviewed = c.FilesReviewed
+		}
+		out.Truncated = out.Truncated || c.Truncated
+		for _, p := range c.FilesSkipped {
+			if !slices.Contains(out.FilesSkipped, p) {
+				out.FilesSkipped = append(out.FilesSkipped, p)
+			}
+		}
+	}
 	return out
 }
 

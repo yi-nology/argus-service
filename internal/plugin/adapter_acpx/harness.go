@@ -46,7 +46,8 @@ func parseHarnessEnvelope(text, by string) (plugin.Result, *plugin.HarnessUsage,
 	if !strings.Contains(text, plugin.HarnessSchemaV1) {
 		return plugin.Result{}, nil, false, nil
 	}
-	out, err := plugin.ParseHarnessOutput([]byte(strings.TrimSpace(text)))
+	raw := stripEnvelopeFence(text)
+	out, err := plugin.ParseHarnessOutput([]byte(raw))
 	if err != nil {
 		return plugin.Result{}, nil, true, err
 	}
@@ -56,6 +57,7 @@ func parseHarnessEnvelope(text, by string) (plugin.Result, *plugin.HarnessUsage,
 		Coverage: out.Coverage,
 		Notes:    joinNotes(out.Summary, out.DegradedNote(), out.Notes),
 		Artifact: map[string]string{},
+		Usage:    out.Usage,
 	}
 	if out.RequirementSpec != nil {
 		if raw, err := json.Marshal(out.RequirementSpec); err == nil {
@@ -81,4 +83,22 @@ func joinNotes(parts ...string) string {
 		}
 	}
 	return strings.Join(kept, "\n")
+}
+
+// stripEnvelopeFence 去掉模型常见的 ```json ... ``` 包裹。只处理「整段就是
+// 一个围栏」的形态；有额外前后缀时保持原样交给严格解析（协议违规显式失败，
+// 不做贪婪抽取——避免把别处 JSON 误当 envelope）。
+func stripEnvelopeFence(text string) string {
+	raw := strings.TrimSpace(text)
+	if !strings.HasPrefix(raw, "```") {
+		return raw
+	}
+	if i := strings.IndexByte(raw, '\n'); i >= 0 {
+		raw = raw[i+1:]
+	} else {
+		return strings.TrimSpace(text)
+	}
+	raw = strings.TrimSpace(raw)
+	raw = strings.TrimSuffix(raw, "```")
+	return strings.TrimSpace(raw)
 }
