@@ -120,6 +120,14 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 			ptask.Artifacts[plugin.ArtifactReviewScope] = string(raw)
 		}
 	}
+	// V13.1：attempt 身份落库（best-effort，失败只告警）——统一观测读面
+	// /tasks/:taskId/run 的兜底信号（主判据是 usage_events.AttemptID）。
+	if ptask.AttemptID != "" {
+		if err := r.Store.MergeTaskArtifacts(ctx, task.ID,
+			map[string]string{plugin.ArtifactAttemptID: ptask.AttemptID}); err != nil {
+			r.Log.Warn("argus.runner.attempt_persist_failed", "task", task.ID, "error", err.Error())
+		}
+	}
 	// P3 opt-in（ARGUS_REACT_STREAM）：开启时插件 ReAct 增量交给宿主 SSE；
 	// 关闭时 nil = 旧整段语义（回滚开关）。nil Cfg 安全。
 	ptask.DeltaSink = r.deltaSinkFor(task)

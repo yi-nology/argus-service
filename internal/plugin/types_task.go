@@ -96,6 +96,10 @@ const (
 	// ArtifactReviewPlanSnapshot 任务级计划快照（JSON）：同一任务重试复用
 	// 首次解析出的 workflow/bot/harness 版本，避免重试期间配置漂移改变审查口径。
 	ArtifactReviewPlanSnapshot = "review_plan_snapshot"
+	// ArtifactAttemptID 执行实例 nonce 落库（best-effort）：统一观测读面
+	// （/tasks/:taskId/run）据此透出 attempt 身份；usage_events 的 AttemptID
+	// 是主判据，此键仅兜底（无 LLM 调用的短任务）。
+	ArtifactAttemptID = "attempt_id"
 	// ArtifactHarnessUsage 外部 Harness 自报用量 JSON（审计与成本账本消费；
 	// Reported=false 表示未知，不补零）。
 	ArtifactHarnessUsage = "harness_usage"
