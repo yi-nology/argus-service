@@ -68,12 +68,14 @@ func ListHarnessProfiles(ctx context.Context, c *app.RequestContext) {
 	}
 	if v := c.Query("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			lim := int32(n); req.Limit = &lim
+			lim := int32(n)
+			req.Limit = &lim
 		}
 	}
 	if v := c.Query("offset"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			off := int32(n); req.Offset = &off
+			off := int32(n)
+			req.Offset = &off
 		}
 	}
 	resp, status := Svc.ListHarnessProfiles(ctx, req)
@@ -178,12 +180,14 @@ func ListHarnessProfileVersions(ctx context.Context, c *app.RequestContext) {
 	req := &argus.ListHarnessProfileVersionsRequest{ProfileId: profileID}
 	if v := c.Query("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			lim := int32(n); req.Limit = &lim
+			lim := int32(n)
+			req.Limit = &lim
 		}
 	}
 	if v := c.Query("offset"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			off := int32(n); req.Offset = &off
+			off := int32(n)
+			req.Offset = &off
 		}
 	}
 	resp, status := Svc.ListHarnessProfileVersions(ctx, req)
