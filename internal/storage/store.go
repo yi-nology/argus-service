@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/oagentkit/queue/pglease"
 	"gorm.io/gorm"
 )
 
@@ -30,6 +31,10 @@ type Store struct {
 	inFlightGuardActive bool
 	// secrets 平台凭据静态信封加密器（AES-256-GCM；Open 时按环境变量装载）。
 	secrets *secretBox
+	// pgLease PG 形态租约实现（R3 收编：oagentkit/queue/pglease，DB 时钟 +
+	// fencing token；Open 的 PG 分支装配并 Migrate；nil = 手写 leader_leases
+	// 路径——SQLite/MySQL 保留）。leader_leases 表在 PG 遗留一版只读后退役。
+	pgLease *pglease.PGLeaseStore
 }
 
 // instanceID 本实例唯一身份：RunnerID 优先，未装配时惰性生成进程内唯一 ID
