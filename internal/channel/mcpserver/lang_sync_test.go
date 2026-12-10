@@ -20,7 +20,7 @@ func TestLangDescSync(t *testing.T) {
 		{"get_impact", impactTool().Description,
 			append([]string{"Go"}, codeintel.LangsOf(codeintel.FuncDiffExts)...)},
 		{"get_repo_map", repoMapTool().Description,
-			append([]string{"Go"}, codeintel.LangsOf(codeintel.ScanExts)...)},
+			append([]string{"Go", "Vue", "YAML"}, codeintel.LangsOf(codeintel.ScanExts)...)},
 	}
 	for _, c := range cases {
 		for _, name := range c.want {

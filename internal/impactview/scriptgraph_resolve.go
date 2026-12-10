@@ -109,8 +109,26 @@ func resolveJSRel(relFile, spec string, files map[string]bool) string {
 	if strings.HasPrefix(c, "..") {
 		return ""
 	}
-	for _, cand := range []string{c, c + ".js", c + ".mjs", c + ".cjs", c + ".ts", c + ".tsx", c + ".jsx",
+	for _, cand := range []string{c, c + ".js", c + ".mjs", c + ".cjs", c + ".ts", c + ".tsx", c + ".jsx", c + ".vue",
 		filepath.Join(c, "index.js"), filepath.Join(c, "index.mjs"), filepath.Join(c, "index.ts"), filepath.Join(c, "index.tsx")} {
+		if files[cand] {
+			return cand
+		}
+	}
+	return ""
+}
+
+// resolveYAMLRel YAML 路径引用 → 仓内相对路径（kustomize resources/patches
+// 与任意 "- x.yaml" 清单项；显式 .yaml/.yml 或补扩展候选；越界/URL 不入图）。
+func resolveYAMLRel(relFile, spec string, files map[string]bool) string {
+	if spec == "" || strings.Contains(spec, "://") {
+		return ""
+	}
+	c := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(relFile), spec)))
+	if strings.HasPrefix(c, "..") {
+		return ""
+	}
+	for _, cand := range []string{c, c + ".yaml", c + ".yml"} {
 		if files[cand] {
 			return cand
 		}

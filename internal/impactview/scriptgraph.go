@@ -68,6 +68,15 @@ var (
 	// 路径之后，与 Python 语法相反——首版写反实弹即漏）
 	reJSImport = regexp.MustCompile(`(?:require\(\s*["']([^"']+)["']\s*\)|import[^;\n]*?from[ \t]+["']([^"']+)["']|export[^;\n]*?from[ \t]+["']([^"']+)["'])`)
 	reToken    = regexp.MustCompile(`[a-zA-Z_][a-zA-Z0-9_]*`)
+	// Vue：SFC <script>/<script setup> 块提取（v2026-12-11 语言支持；块内交
+	// parseJSScript 做文件级 import 边）。
+	reVueScript = regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`)
+	// YAML/Helm（v2026-12-11 语言支持第二片）：
+	reHelmDefine  = regexp.MustCompile(`\{\{-?\s*define\s+"([^"]+)"`)
+	reHelmInclude = regexp.MustCompile(`\{\{-?\s*(?:include|template)\s+"([^"]+)"`)
+	// 路径引用：kustomization resources/patches/bases 列表项、patches[].path、
+	// 以及任意 "- x.yaml" 清单项（启发式：显式 .yaml/.yml 才入图）。
+	reYAMLPathRef = regexp.MustCompile(`(?m)^\s*(?:-\s+path:\s*|path:\s*|-\s+)["']?([A-Za-z0-9_./-]+\.ya?ml)["']?\s*$`)
 	// Rust：mod 声明（带分号=文件模块；inline `mod x {` 不产生文件不入图）/
 	// use 路径（crate::/super::/self::，外部 crate 不入图）/ fn 定义
 	reRustMod  = regexp.MustCompile(`(?m)^[ \t]*(?:pub(?:\([\w ]+\))?[ \t]+)?mod[ \t]+([a-zA-Z_]\w*)[ \t]*;`)
