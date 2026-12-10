@@ -109,7 +109,7 @@ func resolveJSRel(relFile, spec string, files map[string]bool) string {
 	if strings.HasPrefix(c, "..") {
 		return ""
 	}
-	for _, cand := range []string{c, c + ".js", c + ".mjs", c + ".cjs", c + ".ts", c + ".tsx", c + ".jsx",
+	for _, cand := range []string{c, c + ".js", c + ".mjs", c + ".cjs", c + ".ts", c + ".tsx", c + ".jsx", c + ".vue",
 		filepath.Join(c, "index.js"), filepath.Join(c, "index.mjs"), filepath.Join(c, "index.ts"), filepath.Join(c, "index.tsx")} {
 		if files[cand] {
 			return cand

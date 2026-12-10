@@ -53,7 +53,7 @@ func scanScriptPaths(dir string) []string {
 			}
 			return nil
 		}
-		if codeintel.HasExt(codeintel.ScanExts, filepath.Ext(path)) {
+		if hasScanExt(filepath.Ext(path)) {
 			if len(paths) >= MaxScriptFiles {
 				return nil
 			}
@@ -64,6 +64,17 @@ func scanScriptPaths(dir string) []string {
 		return nil
 	})
 	return paths
+}
+
+// vueExts 本地扩展面（2026-12-11 语言支持评估）：textx ScanExts 未含 .vue——
+// Vue SFC 是前端仓（kylin-compute-console 等）的主体文件，缺边会让影响面退化
+// 成文件级孤岛。上游化路径：textx langcap 收录 .vue 后删除本地项（lang_sync
+// 测试同步口径）。
+var vueExts = []string{".vue"}
+
+// hasScanExt 词法图层参与判定（codeintel.ScanExts ∪ 本地扩展面）。
+func hasScanExt(ext string) bool {
+	return codeintel.HasExt(codeintel.ScanExts, ext) || codeintel.HasExt(vueExts, ext)
 }
 
 // buildScanIndexes 解析用索引三件套：fileSet（仓内已知文件）、suffixIdx（段
@@ -117,6 +128,8 @@ func parseScriptFile(rel, text string, fileSet map[string]bool, suffixIdx map[st
 		parseCScript(sf, rel, text, fileSet)
 	case ext == ".sql":
 		parseSQLScript(sf, text)
+	case ext == ".vue":
+		parseVueScript(sf, rel, text, fileSet)
 	}
 	return sf
 }
@@ -181,6 +194,17 @@ func parseJSScript(sf *scriptFile, rel, text string, fileSet map[string]bool) {
 		}
 		if p := resolveJSRel(rel, spec, fileSet); p != "" {
 			sf.srcs = appendUnique(sf.srcs, p)
+		}
+	}
+}
+
+// parseVueScript Vue SFC：剥离 <script>/<script setup> 块交给 JS 解析器
+// （文件级相对 import；模板/样式块不参与——模板内的组件引用在 <script> 的
+// import 已覆盖，props/emit 等无文件级语义）。lang="ts" 同块处理。
+func parseVueScript(sf *scriptFile, rel, text string, fileSet map[string]bool) {
+	for _, m := range reVueScript.FindAllStringSubmatch(text, -1) {
+		if len(m) > 1 && strings.TrimSpace(m[1]) != "" {
+			parseJSScript(sf, rel, m[1], fileSet)
 		}
 	}
 }

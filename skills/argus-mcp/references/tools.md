@@ -222,7 +222,7 @@ PR 工作副本**符号图邻接查询**（v5.9.0）：查某符号在 semsearch
 
 ### get_repo_map
 
-整仓目录依赖地图（v5.6.2）：Go 目录=包 import 聚合、多语言 source/import 装载聚合（shell/Python/JavaScript/TypeScript/Rust/Java/Kotlin/C/C++）、SQL 表血缘跨目录聚合。架构梳理/新人上手/评审前掌握仓库地形用。
+整仓目录依赖地图（v5.6.2）：Go 目录=包 import 聚合、多语言 source/import 装载聚合（shell/Python/JavaScript/TypeScript/Vue/Rust/Java/Kotlin/C/C++）、SQL 表血缘跨目录聚合。架构梳理/新人上手/评审前掌握仓库地形用。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
