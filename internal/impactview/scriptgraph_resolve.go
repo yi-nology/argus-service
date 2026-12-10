@@ -118,6 +118,24 @@ func resolveJSRel(relFile, spec string, files map[string]bool) string {
 	return ""
 }
 
+// resolveYAMLRel YAML 路径引用 → 仓内相对路径（kustomize resources/patches
+// 与任意 "- x.yaml" 清单项；显式 .yaml/.yml 或补扩展候选；越界/URL 不入图）。
+func resolveYAMLRel(relFile, spec string, files map[string]bool) string {
+	if spec == "" || strings.Contains(spec, "://") {
+		return ""
+	}
+	c := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(relFile), spec)))
+	if strings.HasPrefix(c, "..") {
+		return ""
+	}
+	for _, cand := range []string{c, c + ".yaml", c + ".yml"} {
+		if files[cand] {
+			return cand
+		}
+	}
+	return ""
+}
+
 // resolveRustMod `mod x;` → x.rs 或 x/mod.rs（相对当前文件目录）。
 func resolveRustMod(relFile, name string, files map[string]bool) string {
 	if name == "" {

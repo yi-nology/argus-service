@@ -72,9 +72,18 @@ func scanScriptPaths(dir string) []string {
 // 测试同步口径）。
 var vueExts = []string{".vue"}
 
+// yamlExts 本地扩展面第二片（2026-12-11）：YAML/Helm 图层——deploy-kit 类
+// 仓库的主体是 chart/kustomize YAML，缺层图面零边（2026-12-04 非 Go 仓实证
+// 的低信息图面同病）。上游化路径同 vueExts。
+// .tpl：Helm 命名模板 helper（templates/_helpers.tpl）形态——define/include
+// 的主战场，漏了它名字边整批失效。
+var yamlExts = []string{".yaml", ".yml", ".tpl"}
+
 // hasScanExt 词法图层参与判定（codeintel.ScanExts ∪ 本地扩展面）。
 func hasScanExt(ext string) bool {
-	return codeintel.HasExt(codeintel.ScanExts, ext) || codeintel.HasExt(vueExts, ext)
+	return codeintel.HasExt(codeintel.ScanExts, ext) ||
+		codeintel.HasExt(vueExts, ext) ||
+		codeintel.HasExt(yamlExts, ext)
 }
 
 // buildScanIndexes 解析用索引三件套：fileSet（仓内已知文件）、suffixIdx（段
@@ -130,6 +139,8 @@ func parseScriptFile(rel, text string, fileSet map[string]bool, suffixIdx map[st
 		parseSQLScript(sf, text)
 	case ext == ".vue":
 		parseVueScript(sf, rel, text, fileSet)
+	case ext == ".yaml" || ext == ".yml" || ext == ".tpl":
+		parseYAMLScript(sf, rel, text, fileSet)
 	}
 	return sf
 }
@@ -205,6 +216,38 @@ func parseVueScript(sf *scriptFile, rel, text string, fileSet map[string]bool) {
 	for _, m := range reVueScript.FindAllStringSubmatch(text, -1) {
 		if len(m) > 1 && strings.TrimSpace(m[1]) != "" {
 			parseJSScript(sf, rel, m[1], fileSet)
+		}
+	}
+}
+
+// parseYAMLScript YAML/Helm 词法面（2026-12-11 语言支持第二片）：
+//   - Helm define "<name>" → defs；include/template "<name>" → 完整名入
+//     tokens——caller 边机制（tokens∩defs）原样复用，无图面改动；
+//   - kustomization resources/patches/bases 列表项与 patches[].path 的
+//     显式 .yaml/.yml 引用 → srcs（source 反向闭包，改动被引用文件可见）。
+func parseYAMLScript(sf *scriptFile, rel, text string, fileSet map[string]bool) {
+	for _, m := range reHelmDefine.FindAllStringSubmatch(text, MaxDefsPerFile) {
+		if m[1] != "" {
+			sf.defs = appendUnique(sf.defs, m[1])
+		}
+	}
+	var inc []string
+	for _, m := range reHelmInclude.FindAllStringSubmatch(text, -1) {
+		if m[1] != "" {
+			inc = appendUnique(inc, m[1])
+		}
+	}
+	if len(inc) > 0 {
+		if sf.tokens == nil {
+			sf.tokens = map[string]bool{}
+		}
+		for _, name := range inc {
+			sf.tokens[name] = true
+		}
+	}
+	for _, m := range reYAMLPathRef.FindAllStringSubmatch(text, -1) {
+		if p := resolveYAMLRel(rel, m[1], fileSet); p != "" {
+			sf.srcs = appendUnique(sf.srcs, p)
 		}
 	}
 }
