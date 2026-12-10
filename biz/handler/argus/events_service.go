@@ -152,8 +152,12 @@ func Events(ctx context.Context, c *app.RequestContext) {
 
 // sseReplayStart 计算回放起点与是否回放。
 func sseReplayStart(ctx context.Context, store *storage.Store, cursor uint64) (uint64, bool) {
-	if store == nil {
-		return cursor, false // 无 outbox 面：live-only
+	if store == nil || cursor == 0 {
+		// 无 outbox 面 / 首次连接：不回放历史，游标从 0 起接受实时帧。
+		// 不能收敛到「当前最大 ID」：订阅已先建立，若在订阅与取基线之间落库
+		// 的事件被 fanout 实时发布，其 ID ≤ 基线会被 Cursor 永久跳过。
+		// fanout 只发布启动基线之后的新行，不存在「历史回灌」问题。
+		return 0, false
 	}
 	maxID, err := store.MaxOutboxID(tenant.WithoutScope(ctx))
 	if err != nil || maxID <= 0 {
@@ -161,9 +165,8 @@ func sseReplayStart(ctx context.Context, store *storage.Store, cursor uint64) (u
 		// Cursor 因历史游标高于新事件 ID 而永久跳帧）。
 		return 0, false
 	}
-	max := uint64(maxID)
-	if cursor == 0 || cursor > max {
-		return max, false // 首次连接 / 越界游标：从现在开始
+	if cursor > uint64(maxID) {
+		return uint64(maxID), false // 越界游标（outbox 重建/跨环境）：收敛到现在
 	}
 	return cursor, true
 }

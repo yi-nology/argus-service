@@ -103,8 +103,10 @@ TouchHeartbeatsFor`）。池、选主、两阶段排水、scoped 心跳均来自
 - `/events`：`pkgsse.ParseCursor` 解析 `Last-Event-ID`（非法 400）；订阅先于
   回放；`pkgsse.ReplaySinceCtx` 回放状态事件（delta 跳过，按 token 授权面
   过滤）；实时状态帧经 `Cursor.Accept` 去重后以 `SendRaw(id, type, data)` 写出。
-  首次连接无游标 = 收敛到当前最大 outbox ID（不回放历史）；越界游标同收敛
-  （防实时帧因 ID 低于游标被永久跳过）；单连接回放上限 2000 条。
+  首次连接无游标 = 不回放历史、游标从 0 起接受实时帧（订阅先于取基线，
+  收敛到最大 ID 会跳过窗口内新事件；fanout 只发布启动基线之后的新行）；
+  越界游标收敛到当前最大 ID（防实时帧因 ID 低于游标被永久跳过）；单连接
+  回放上限 2000 条。
 - 落库失败/无 Store 的场景退化为直接 Bus 广播（无 OutboxID、无游标，
   live-only；观测面不因存储失败而哑掉）。
 - 前端共享 SSE 客户端解析 `id:` 帧并在重连时回传 `Last-Event-ID`。

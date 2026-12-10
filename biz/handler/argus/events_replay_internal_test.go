@@ -42,9 +42,10 @@ func TestSSEReplayStartAndWindow(t *testing.T) {
 		t.Fatalf("outbox 行 ID 应单调递增: id1=%d id3=%d", id1, id3)
 	}
 
-	// 首次连接（无游标）：收敛到当前最大 ID，不回放历史。
-	if after, replay := sseReplayStart(ctx, store, 0); replay || after != id3 {
-		t.Fatalf("无游标应从现在开始: after=%d replay=%v want %d,false", after, replay, id3)
+	// 首次连接（无游标）：不回放历史，游标从 0 起接受实时帧（订阅先于取基线，
+	// 收敛到最大 ID 会跳过窗口内新事件）。
+	if after, replay := sseReplayStart(ctx, store, 0); replay || after != 0 {
+		t.Fatalf("无游标应 live-only: after=%d replay=%v want 0,false", after, replay)
 	}
 	// 合法游标：从游标处回放。
 	if after, replay := sseReplayStart(ctx, store, id1); !replay || after != id1 {
@@ -54,8 +55,8 @@ func TestSSEReplayStartAndWindow(t *testing.T) {
 	if after, replay := sseReplayStart(ctx, store, id3+99); replay || after != id3 {
 		t.Fatalf("越界游标应收敛: after=%d replay=%v want %d,false", after, replay, id3)
 	}
-	// 无 outbox 面：live-only。
-	if after, replay := sseReplayStart(ctx, nil, 7); replay || after != 7 {
+	// 无 outbox 面：live-only，游标保持调用方值（无上界可钳）。
+	if after, replay := sseReplayStart(ctx, nil, 7); replay || after != 0 {
 		t.Fatalf("nil store 应 live-only: after=%d replay=%v", after, replay)
 	}
 
