@@ -40,9 +40,6 @@ func buildModelKnowledgeStack(ctx context.Context, cfg *config.Config, log logx.
 	sys.Models = models
 	sys.Knowledge = buildKnowledge(ctx, cfg, log)
 	sys.Bus = oagentprogress.NewBus[progress.Event]()
-	// v6.12 P1：实例级事件去重环（同实例 at-most-once）——Bus 广播与 outbox
-	// 回灌双源经共享环去重；Service 与 Runner 注入同一实例。
-	sys.EventSeen = progress.NewDedup(0)
 	// 租户出站附加白名单（#96）：profile 的 outbound_allow_extra 注册进出站守卫。
 	for tid, prof := range cfg.TenantProfiles {
 		if len(prof.OutboundAllowExtra) > 0 {
@@ -231,7 +228,6 @@ func buildRunner(cfg *config.Config, log logx.Logger, store *storage.Store, sdk 
 		WC:            sys.WC,            // OCR delegate 委托前置（ARGUS_OCR_BIN 启用）
 		TenantWCPools: sys.TenantWCPools, // #81 租户工作副本池（凭证/目录按租户分桶）
 		Bus:           sys.Bus,
-		EventSeen:     sys.EventSeen, // v6.12 P1：共享去重环（同实例 at-most-once）
 		Notify:        sys.Notify,
 		Knowledge:     sys.Knowledge,
 		// Limiter 仅作用于非降级路径的阶段覆盖 Client（历史行为，原样保留）

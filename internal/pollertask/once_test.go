@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
@@ -65,26 +64,6 @@ func newPoller(t *testing.T, plat *listFakePR, store *storage.Store, bus *oagent
 	}
 }
 
-// subscribeEvents 先订阅（Bus 只投递发布时已在册的消费者，发布后订阅收不到）。
-func subscribeEvents(t *testing.T, bus *oagentprogress.Bus[progress.Event]) (<-chan progress.Event, func()) {
-	t.Helper()
-	ch, stop := bus.Subscribe(context.Background())
-	return ch, stop
-}
-
-// collectEvents 非阻塞排空事件通道。
-func collectEvents(ch <-chan progress.Event) []progress.Event {
-	var out []progress.Event
-	for {
-		select {
-		case ev := <-ch:
-			out = append(out, ev)
-		case <-time.After(50 * time.Millisecond):
-			return out
-		}
-	}
-}
-
 func pendingTasks(t *testing.T, store *storage.Store) []storage.Task {
 	t.Helper()
 	tasks, err := store.ListTasks(context.Background(), storage.StatusPending, 200)
@@ -94,15 +73,13 @@ func pendingTasks(t *testing.T, store *storage.Store) []storage.Task {
 	return tasks
 }
 
-// TestPollOnce_DiscoverAndDedup 发现 → 落库 pending + 广播；同 SHA 二扫幂等跳过。
+// TestPollOnce_DiscoverAndDedup 发现 → 落库 pending + 落 outbox；同 SHA 二扫幂等跳过。
 func TestPollOnce_DiscoverAndDedup(t *testing.T) {
 	plat := &listFakePR{pages: [][]*model.ChangeRequest{
 		{cr("7", "sha-7", model.CRStateOpened, false)},
 	}}
 	store := newTestStore(t)
 	bus := oagentprogress.NewBus[progress.Event]()
-	evCh, stopEv := subscribeEvents(t, bus)
-	defer stopEv()
 	p := newPoller(t, plat, store, bus, false)
 	ctx := context.Background()
 
@@ -116,18 +93,24 @@ func TestPollOnce_DiscoverAndDedup(t *testing.T) {
 		tk.HeadSHA != "sha-7" || tk.Number != "7" || tk.EventType != "" {
 		t.Errorf("任务字段失真: %+v", tk)
 	}
-	evs := collectEvents(evCh)
-	if len(evs) != 1 || evs[0].Type != progress.EventTaskCreated || evs[0].TaskID != tk.ID {
-		t.Fatalf("应广播一条 task.created 且指向新任务: %+v", evs)
+	// R5：task.created 只落 outbox（实例 fanout 单序发布），不再本地直发。
+	rows, err := store.ListOutboxEvents(tenant.WithoutScope(ctx), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Event.Type != progress.EventTaskCreated || rows[0].Event.TaskID != tk.ID {
+		t.Fatalf("应落一条 task.created 且指向新任务: %+v", rows)
 	}
 
-	// 二扫：同 SHA 在飞 → 幂等，不叠加任务、不重复广播。
+	// 二扫：同 SHA 在飞 → 幂等，不叠加任务、不重复落事件。
 	p.pollOnce(ctx)
 	if tasks = pendingTasks(t, store); len(tasks) != 1 {
 		t.Fatalf("同 SHA 二扫不应叠加任务, got %d", len(tasks))
 	}
-	if evs := collectEvents(evCh); len(evs) != 0 {
-		t.Errorf("幂等跳过不应广播: %+v", evs)
+	if rows, err = store.ListOutboxEvents(tenant.WithoutScope(ctx), 0, 10); err != nil {
+		t.Fatal(err)
+	} else if len(rows) != 1 {
+		t.Errorf("幂等跳过不应追加事件: %+v", rows)
 	}
 }
 

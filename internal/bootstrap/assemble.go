@@ -50,7 +50,6 @@ type System struct {
 	Skills        skill.Provider
 	Knowledge     rag.KnowledgeService
 	Bus           *oagentprogress.Bus[progress.Event]
-	EventSeen     *progress.Dedup  // v6.12 P1：实例级事件去重环（Service/Runner 共享）
 	Notify        *notify.Notifier // nil = 未配置 octopus
 
 	Registry            *dispatch.Registry
@@ -159,8 +158,7 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 	sys.Service = &service.Service{
 		Cfg: cfg, Store: store, SDK: sdk, Registry: reg,
 		Knowledge: sys.Knowledge, Log: log, Bus: sys.Bus,
-		EventSeen: sys.EventSeen, // v6.12 P1：共享去重环（同实例 at-most-once）
-		Model:     models.React, QAModel: models.QA,
+		Model: models.React, QAModel: models.QA,
 		LLM:         models.Generate, // diff 预审单轮写作（v3.123.0）
 		RouterModel: models.Router,
 		WC:          sys.WC,        // testgen 沙箱验证（ARGUS_TESTGEN_VERIFY_CMD 启用；nil 安全）

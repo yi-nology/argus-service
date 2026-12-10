@@ -1,20 +1,23 @@
-// service_eventfanout_test.go —— 跨副本事件 fanout 回归（P1-05，#10）：
-// 实例 A 发布（Bus+outbox 双写）→ 实例 B 的 fanout 环回灌 → B 的本地 Bus 订阅者
-// 收到。进程内 Bus 行为不回退（A 的订阅者即时收到）。
+// service_eventfanout_test.go —— 跨副本事件 fanout 回归（P1-05，#10 / R5）：
+// 状态事件只落 outbox，实例 fanout 单序发布；agent.delta 本地即时、跨实例
+// 回灌按 instance_id 跳过本实例行（不再需要 EventSeen 去重环）。
 package service
 
 import (
 	"context"
-	"github.com/yi-nology/argus/internal/tenant"
 	"testing"
 	"time"
 
 	oagentprogress "github.com/oagentkit/runtime/progress"
+
+	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
-// TestOutboxFanoutCrossInstance 双 Service（各自 Bus、同一 outbox 表）模拟双副本。
+// TestOutboxFanoutCrossInstance 双 Service（各自 Bus、同一 outbox 表）模拟双副本：
+// A 发布状态事件 → A/B 的 fanout 各自按行 ID 单序送达本地 Bus，且各仅一份。
 func TestOutboxFanoutCrossInstance(t *testing.T) {
 	dsn := "file://" + t.TempDir() + "/fanout.db"
 	storeA, err := storage.Open(dsn)
@@ -43,20 +46,23 @@ func TestOutboxFanoutCrossInstance(t *testing.T) {
 	chA, cancelA := busA.Subscribe(ctx)
 	defer cancelA()
 
-	// A 发布：本地即时 + 落 outbox
+	// A 发布：只落 outbox（fanout 单序发布，SignalWake 唤醒本实例环）
 	svcA.publishProgress(progress.Event{
 		Type: progress.EventTaskCreated, TaskID: "t-x", Platform: "gitea",
 		Owner: "o", Repo: "r", Number: "9",
 	})
 
-	// A 订阅者即时收到（进程内快路径不回退）
+	// A 订阅者经本实例 fanout 收到（SignalWake 路径；行 ID 已装配为游标）
 	select {
 	case ev := <-chA:
 		if ev.TaskID != "t-x" {
 			t.Fatalf("A 本地事件载荷失真: %+v", ev)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("进程内 Bus 快路径未送达")
+		if ev.OutboxID == 0 {
+			t.Fatalf("状态事件必须携带 OutboxID（SSE 游标）: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("本实例 fanout 未送达（SignalWake/单序发布失效）")
 	}
 
 	// B 订阅者经 fanout 收到（跨实例，≤500ms 轮询 + 余量）
@@ -69,19 +75,19 @@ func TestOutboxFanoutCrossInstance(t *testing.T) {
 		t.Fatal("跨实例事件 3s 未送达（fanout 失效）")
 	}
 
-	// 双源去重：A 的事件在 B 落地一次（若 fanout 未去重，B 会收到两份——
-	// A 本地广播不含跨实例路径，此处断言 fanout 去重形态：继续等 1s 无重复）
+	// 单序单发：继续等 1s，两个实例都不应再收到同一行
 	time.Sleep(1200 * time.Millisecond)
-	select {
-	case ev := <-chB:
-		t.Fatalf("跨实例事件重复投递（去重失效）: %+v", ev)
-	default:
+	for name, ch := range map[string]<-chan progress.Event{"A": chA, "B": chB} {
+		select {
+		case ev := <-ch:
+			t.Fatalf("%s 收到重复投递: %+v", name, ev)
+		default:
+		}
 	}
 }
 
-// TestOutboxFanoutSameInstanceNoDup v6.12 P1 回归：同实例 at-most-once——本地发布
-// 已登记共享去重环，fanout 回灌同 ID 必须跳过。评估实锤的形态：publishProgress
-// 先 Bus 广播 + 落 outbox，500ms 后 fanout 回读同 ID 事件再次 Publish。
+// TestOutboxFanoutSameInstanceNoDup R5 回归：状态事件不再本地直发——同实例
+// 订阅者只经 fanout 收到一份（EventSeen 去重环已删除）。
 func TestOutboxFanoutSameInstanceNoDup(t *testing.T) {
 	dsn := "file://" + t.TempDir() + "/sameinst.db"
 	store, err := storage.Open(dsn)
@@ -91,8 +97,7 @@ func TestOutboxFanoutSameInstanceNoDup(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	bus := oagentprogress.NewBus[progress.Event]()
-	svc := &Service{Bus: bus, Store: store, Cfg: nil, Log: testLogger{},
-		EventSeen: progress.NewDedup(0)} // v6.12：共享环注入（修复点）
+	svc := &Service{Bus: bus, Store: store, Cfg: nil, Log: testLogger{}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -101,27 +106,86 @@ func TestOutboxFanoutSameInstanceNoDup(t *testing.T) {
 	ch, cancelSub := bus.Subscribe(ctx)
 	defer cancelSub()
 
-	// 本地发布：Bus 广播 + outbox 落库（同实例双写）
 	svc.publishProgress(progress.Event{
 		Type: progress.EventTaskCreated, TaskID: "t-dup", Platform: "gitea",
 		Owner: "o", Repo: "r", Number: "1",
 	})
 
-	// 第 1 份：进程内快路径
 	select {
 	case ev := <-ch:
 		if ev.TaskID != "t-dup" {
 			t.Fatalf("本地事件载荷失真: %+v", ev)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("进程内 Bus 快路径未送达")
+	case <-time.After(3 * time.Second):
+		t.Fatal("本实例 fanout 未送达")
 	}
 
-	// 关键断言：fanout 回灌同 ID 必须被共享环拦截（at-most-once）——等 ≥1 轮询周期
+	// 等 ≥1 轮询周期：单序发布只写一次，不得回灌重复
 	time.Sleep(1200 * time.Millisecond)
 	select {
 	case ev := <-ch:
-		t.Fatalf("同实例事件重复投递（EventSeen 共享环失效）: %+v", ev)
+		t.Fatalf("同实例事件重复投递: %+v", ev)
+	default:
+	}
+}
+
+// TestOutboxFanoutDeltaSkipsOwnInstance delta 快路径：本实例本地即时且 fanout
+// 按 instance_id 跳过自己的行；跨实例照常回灌一份。
+func TestOutboxFanoutDeltaSkipsOwnInstance(t *testing.T) {
+	dsn := "file://" + t.TempDir() + "/delta.db"
+	storeA, err := storage.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storeA.Close() })
+	storeB, err := storage.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storeB.Close() })
+
+	busA, busB := oagentprogress.NewBus[progress.Event](), oagentprogress.NewBus[progress.Event]()
+	svcA := &Service{Bus: busA, Store: storeA, Cfg: nil, Log: testLogger{}}
+	svcB := &Service{Bus: busB, Store: storeB, Cfg: nil, Log: testLogger{}}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	svcA.StartOutboxFanout(ctx)
+	svcB.StartOutboxFanout(ctx)
+
+	chA, cancelA := busA.Subscribe(ctx)
+	defer cancelA()
+	chB, cancelB := busB.Subscribe(ctx)
+	defer cancelB()
+
+	svcA.publishQADeltaTenant(context.Background(), "gitea", "o", "r", "1",
+		plugin.AgentDelta{Phase: "text", Text: "你", Iteration: 1})
+
+	// A：本地快路径即时送达（不等 fanout）
+	select {
+	case ev := <-chA:
+		if ev.Type != progress.EventAgentDelta || ev.Delta != "你" {
+			t.Fatalf("本地 delta 载荷失真: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("本地 delta 快路径未送达")
+	}
+
+	// B：跨实例 fanout 送达
+	select {
+	case ev := <-chB:
+		if ev.Type != progress.EventAgentDelta || ev.Delta != "你" {
+			t.Fatalf("跨实例 delta 载荷失真: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("跨实例 delta 未送达")
+	}
+
+	// A 等 ≥1 轮询周期：自己的 delta 行必须被 instance_id 跳过，不重复
+	time.Sleep(1200 * time.Millisecond)
+	select {
+	case ev := <-chA:
+		t.Fatalf("本实例 delta 重复投递（instance_id 跳行失效）: %+v", ev)
 	default:
 	}
 }

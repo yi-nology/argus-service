@@ -18,17 +18,26 @@ func TestOutboxAppendListPrune(t *testing.T) {
 	if maxID, err := s.MaxOutboxID(ctx); err != nil || maxID != 0 {
 		t.Fatalf("空表基线应 0: maxID=%d err=%v", maxID, err)
 	}
+	var lastID uint64
 	for i := range 3 {
 		ev := progress.Event{ID: progress.NewEventID(), Type: progress.EventTaskCreated,
 			TaskID: "t1", Platform: "gitea", Owner: "o", Repo: "r", Number: "1"}
 		_ = i
-		if err := s.AppendOutboxEvent(ctx, ev); err != nil {
+		id, err := s.AppendOutboxEvent(ctx, ev)
+		if err != nil {
 			t.Fatalf("AppendOutboxEvent: %v", err)
 		}
+		if id <= lastID {
+			t.Fatalf("AppendOutboxEvent 返回行 ID 应单调递增: %d → %d", lastID, id)
+		}
+		lastID = id
 	}
 	rows, err := s.ListOutboxEvents(ctx, 0, 2)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("分页 limit=2 应取 2 行: n=%d err=%v", len(rows), err)
+	}
+	if rows[0].InstanceID == "" || rows[0].InstanceID != s.InstanceID() {
+		t.Fatalf("outbox 行应带本实例身份: %q vs %q", rows[0].InstanceID, s.InstanceID())
 	}
 	rows2, err := s.ListOutboxEvents(ctx, rows[1].ID, 200)
 	if err != nil || len(rows2) != 1 {
@@ -56,7 +65,7 @@ func TestPruneDeltaOutboxEvents(t *testing.T) {
 	mk := func(typ string) {
 		ev := progress.Event{ID: progress.NewEventID(), Type: typ,
 			TaskID: "t1", Platform: "gitea", Owner: "o", Repo: "r"}
-		if err := s.AppendOutboxEvent(ctx, ev); err != nil {
+		if _, err := s.AppendOutboxEvent(ctx, ev); err != nil {
 			t.Fatalf("AppendOutboxEvent(%s): %v", typ, err)
 		}
 	}
@@ -209,7 +218,7 @@ func TestListOutboxEventsTenantScopeContract(t *testing.T) {
 	base := context.Background()
 	for _, tid := range []string{"default", "acme", "beta"} {
 		ev := progress.Event{ID: "ev-" + tid, Type: progress.EventTaskCreated, Tenant: tid}
-		if err := s.AppendOutboxEvent(tenant.NewContext(base, tid), ev); err != nil {
+		if _, err := s.AppendOutboxEvent(tenant.NewContext(base, tid), ev); err != nil {
 			t.Fatalf("append %s: %v", tid, err)
 		}
 	}

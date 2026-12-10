@@ -10,15 +10,13 @@ import (
 )
 
 // publishCreated 广播 task.created（nil Bus 安全）+ 落 outbox（P1-05，#10 跨实例
-// 分发：他实例 fanout 环回灌本地 Bus）。
+// 分发：所有实例的 fanout 环按行 ID 单序回灌各自本地 Bus）。
 func (s *Service) publishCreated(t *storage.Task) { publishCreated(s, t) }
 
-// publishProgress 进程内快路径广播 + outbox 兜跨实例（P1-05，#10）：本实例
-// SSE 客户端走 Bus（实时），他实例的 fanout 环轮询 outbox 回灌其本地 Bus——
-// 双源经 Event.ID 去重（v6.12 P1：本地发布侧 Bus.Publish 前登记实例级
-// EventSeen 环，fanout 回灌命中环即跳过——同实例 at-most-once，修复评估实锤
-// 的「同实例收到两次」竞窗）。outbox 追加失败只计数+告警（观测面数据，
-// at-least-once 尽力而为，不阻断任务主流程）。
+// publishProgress 状态事件只落 outbox（R5 收编）：实例 fanout 环按 outbox ID
+// 单序发布到本地 Bus——SSE 游标回放（Last-Event-ID）要求每个连接的事件 ID
+// 严格递增；落库后的 SignalWake 保持本地毫秒级送达。落库失败降级为直接 Bus
+// 广播（live-only，无游标；观测面不因存储失败而哑掉）。
 func (s *Service) publishProgress(ev progress.Event) { publishProgress(s, ev) }
 
 // publishCommentReplied 广播 comment.replied（v3.50.0）：Q&A/意图路由回帖的终态

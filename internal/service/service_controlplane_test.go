@@ -17,6 +17,7 @@ import (
 	"github.com/yi-nology/argus/internal/config"
 	argusprogress "github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 func newControlPlaneSvc(t *testing.T) (*Service, *storage.Store) {
@@ -329,10 +330,6 @@ func TestControlPlaneCancelTask(t *testing.T) {
 func TestControlPlaneCancelPublishesFinishedEvent(t *testing.T) {
 	svc, st := newControlPlaneSvc(t)
 	svc.Bus = oagentprogress.NewBus[argusprogress.Event]()
-	subCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	ch, unsub := svc.Bus.Subscribe(subCtx)
-	defer unsub()
 
 	task := storage.NewTask("code_review", "gitea", "o", "r", "7")
 	if err := st.CreateTask(context.Background(), task); err != nil {
@@ -341,13 +338,17 @@ func TestControlPlaneCancelPublishesFinishedEvent(t *testing.T) {
 	if _, code := svc.CancelTask(adminCtx(), &argus.ControlPlaneCancelTaskRequest{TaskID: task.ID}); code != http.StatusOK {
 		t.Fatalf("cancel code=%d", code)
 	}
-	select {
-	case ev := <-ch:
-		if ev.Type != argusprogress.EventTaskFinished || ev.TaskID != task.ID ||
-			ev.Status != storage.StatusFailed {
-			t.Fatalf("终态事件不符: %+v", ev)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("未收到 task.finished 事件")
+	// R5：终态事件落 outbox（实例 fanout 单序发布），不再是本地 Bus 直发。
+	rows, err := st.ListOutboxEvents(tenant.WithoutScope(context.Background()), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("应落 1 条 task.finished: %+v", rows)
+	}
+	ev := rows[0].Event
+	if ev.Type != argusprogress.EventTaskFinished || ev.TaskID != task.ID ||
+		ev.Status != storage.StatusFailed {
+		t.Fatalf("终态事件不符: %+v", rows)
 	}
 }

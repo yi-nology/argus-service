@@ -1,7 +1,8 @@
 # 深重构设计稿：执行面/事件面/租约面向 oekit+oagentkit 上游收编（破坏性）
 
 日期：2026-12-10
-状态：Phase 1 ✅ 已上线（0e044f5）；Phase 2：R3 实施中（R2/R7 评估不成立）
+状态：Phase 1 ✅ 已上线（0e044f5）；Phase 2 ✅（R3，2a6245b；R2/R7 评估不成立）；
+      Phase 3 ✅ 本地实施（R4 此前已收编，R5 本轮收编；分支 feat/phase3-sse-cursor）
 输入：https://oekit.github.io/llms.txt 、https://oagentkit.github.io/llms.txt
       （2026-12-10 抓取，能力面以当日上游为准）
 原则：用户已拍板「可破坏性重构」。凡 argus 手写面与上游组件语义重叠 ≥60%
@@ -15,8 +16,8 @@
 | R1 | `internal/poller`（手写轮询循环 + 退避 + 停止语义） | oekit **timertask**（分片定时任务 + 可靠投递（租约+Ack）+ local cron） | 高 | Phase 1（本批） |
 | R2 | `internal/storage/event_outbox`（手写 outbox 表+投递循环） | oagentkit queue **outbox**（DB 即队列） | 高（PG 形态）/中（SQLite） | Phase 2 |
 | R3 | `leader_leases` + 迁移/选主租约（三方言手写） | oagentkit queue **pglease/sqllease** | 高（PG）；MySQL/SQLite 保留手写 | Phase 2 |
-| R4 | `internal/worker`（手写任务 worker 池） | oagentkit queue **worker** | 中 | Phase 3 |
-| R5 | SSE 进度扇出（progress.Bus + EventSeen 去重 + 单飞） | oekit **pkg/sse**（游标回放）+ **pkg/subhub**（快照订阅表） | 中 | Phase 3 |
+| R4 | `internal/worker`（TaskQueue 适配器；池本身已是上游） | oagentkit queue **worker** | 高 | ✅ 已完成（1f6cbc1 起：Pool/LeaderElector/心跳均由 `oagentkit/queue/worker` 提供，本包只剩 `storage.Store→TaskQueue` 适配） |
+| R5 | SSE 进度扇出（progress.Bus + EventSeen 去重 + 本地直发） | oekit **pkg/sse**（游标回放） | 中 | Phase 3 ✅（本轮；`pkg/subhub` 评估不适用，见 §四） |
 | R6 | `internal/harness` PluginHarness 事件/执行记录（V13.1 加固后的手写生命周期） | oagentkit runtime **progress**（有损广播）+ hookx | 中低（V13.1 刚加固，语义已对齐上游形态） | 暂缓——评估后如 runtime 提供等价执行记录再收 |
 | R7 | 手写 cron（pg-backup cronjob 等） | oekit timertask **local cron** | 中 | Phase 2 附带 |
 
@@ -76,8 +77,50 @@ ack + 退避 + 死信，成功即删行），argus `event_outbox` 是**多实例
 形态可按 R7 原案实施（timertask local cron）。
 
 ## 四、Phase 3：SSE/worker 收编
-- R5：progress SSE 游标回放切 oekit pkg/sse（替代 EventSeen 手写去重环）；
-- R4：internal/worker 并入 oagentkit queue worker。
+
+### R4：✅ 此前已收编（实态核对，无代码变更）
+`internal/worker` 不是手写 worker 池，只是 `storage.Store → oagentkit/queue/worker.TaskQueue`
+的适配器（`ClaimNextPending/TouchRunningHeartbeats/ResetRunningToPending/
+TouchHeartbeatsFor`）。池、选主、两阶段排水、scoped 心跳均来自
+`oagentkit/queue/worker`（bootstrap `startWorkerPool/startWorkerLifecycle`）。
+设计稿原「手写池」前提已过时，本轮只更正口径。
+
+### R5：✅ 本轮收编（破坏性，EventSeen 删除）
+**目标**：SSE 实时帧带单调 `id:`，断线重连按 `Last-Event-ID` 回放 outbox
+窗口；手写 `internal/progress.Dedup`（EventSeen 去重环）删除。
+
+**形态**：
+- 事件 ID = `event_outbox.id`（每实例单调递增）。`progress.Event.OutboxID`
+  `json:"-"`——线上 JSON 契约逐字不变。
+- 状态事件（task.created/running/stage/finished、comment.replied）**只落
+  outbox**，本实例 fanout 环按行 ID 单序发布到 Bus（本地毫秒级送达由落库后
+  `progress.SignalWake` 唤醒，不等 500ms ticker）。单序是 `Cursor.Accept`
+  正确性的前提：双写（本地直发 + fanout 回灌）会产生乱序 ID，导致实时帧
+  被游标跳过。
+- `agent.delta` 保持发布点本地直发（流式增量不能等轮询）；outbox 行带
+  `instance_id`，本实例 fanout 跳过自己的 delta 行，跨实例照常回灌。单序 +
+  实例归属跳行取代 EventSeen，`internal/progress/dedup.go` 删除。
+- `/events`：`pkgsse.ParseCursor` 解析 `Last-Event-ID`（非法 400）；订阅先于
+  回放；`pkgsse.ReplaySinceCtx` 回放状态事件（delta 跳过，按 token 授权面
+  过滤）；实时状态帧经 `Cursor.Accept` 去重后以 `SendRaw(id, type, data)` 写出。
+  首次连接无游标 = 不回放历史、游标从 0 起接受实时帧（订阅先于取基线，
+  收敛到最大 ID 会跳过窗口内新事件；fanout 只发布启动基线之后的新行）；
+  越界游标收敛到当前最大 ID（防实时帧因 ID 低于游标被永久跳过）；单连接
+  回放上限 2000 条。
+- 落库失败/无 Store 的场景退化为直接 Bus 广播（无 OutboxID、无游标，
+  live-only；观测面不因存储失败而哑掉）。
+- 前端共享 SSE 客户端解析 `id:` 帧并在重连时回传 `Last-Event-ID`。
+
+**subhub 评估（不适用）**：`oekit/pkg/subhub` 是「快照式回调订阅表」
+（copy-on-write 名单、句柄注销、通知在锁外，供 netguard/pii/guardset 一类的
+派生视图重算）。argus SSE 需要的是「按连接背压的有损广播 + 游标回放」：
+`progress.Bus` 已是 `oagentkit/runtime/progress.Bus`（channel 扇出、满则丢弃
+可观测），游标/回放由 `pkg/sse` 承担。两者语义正交，引入 subhub 只会多一层
+回调注册，不减少手写面，故不收编。
+
+**验收**：storage 行 ID/实例归属；fanout 单序单发（同实例不重复、跨实例送达、
+delta 跳行）；SSE 回放窗口（基线/合法游标/越界/nil store/delta 过滤/授权
+过滤）；全量 test/race/arch/lint/cover/docs-check 门禁。
 
 ## 五、全局门禁（每相位不变）
 `go test -p4 ./...` 全量、改动包 `-race`、`make arch`（阈值只降不升）、

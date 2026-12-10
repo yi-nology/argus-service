@@ -31,25 +31,35 @@ type OutboxEvent struct {
 	// 仓库归属：全局运维事件、local 形态的进度事件）。强上 NOT NULL 会逼出
 	// 假坐标（空串/- 占位串）破坏按仓过滤语义；「可空 + 本约定」即契约。
 	// 消费方按仓过滤时天然排除空行（Where 命中条件），无需特判。
-	TenantID  string    `gorm:"column:tenant_id;size:64;not null;default:default;index"`
-	Platform  string    `gorm:"column:platform;size:16"`
-	Owner     string    `gorm:"column:owner;size:128"`
-	Repo      string    `gorm:"column:repo;size:128"`
-	Type      string    `gorm:"column:type;size:32"`
-	CreatedAt time.Time `gorm:"column:created_at;index"`
+	TenantID string `gorm:"column:tenant_id;size:64;not null;default:default;index"`
+	Platform string `gorm:"column:platform;size:16"`
+	Owner    string `gorm:"column:owner;size:128"`
+	Repo     string `gorm:"column:repo;size:128"`
+	Type     string `gorm:"column:type;size:32"`
+	// InstanceID 发布实例身份（R5 收编）：fanout 环跳过本实例已走本地快路径
+	// 的 agent.delta 行（状态事件仍由 fanout 单序发布，不跳——游标回放要求
+	// 每实例的 SSE 写出严格按 outbox ID 递增）；历史行空串 = 未知来源，按
+	// 跨实例处理（滚动升级窗口可能重复一次，可接受）。
+	InstanceID string    `gorm:"column:instance_id;size:64;index"`
+	CreatedAt  time.Time `gorm:"column:created_at;index"`
 }
 
 func (OutboxEvent) TableName() string { return "event_outbox" }
 
 // AppendOutboxEvent 落一条事件（best-effort：失败由调用方告警，不阻断主流程）。
-func (s *Store) AppendOutboxEvent(ctx context.Context, ev progress.Event) error {
+// 返回单调行 ID（R5：SSE `id:` 游标 / Last-Event-ID 回放锚点；0 = 未落库）。
+func (s *Store) AppendOutboxEvent(ctx context.Context, ev progress.Event) (uint64, error) {
 	return appendOutboxEvent(s, ctx, ev)
 }
 
+// InstanceID 本实例身份（R5：fanout 判定本实例 delta 行——本地快路径已送达）。
+func (s *Store) InstanceID() string { return s.instanceID() }
+
 // OutboxRow fanout 轮询行：游标 ID + 事件载荷。
 type OutboxRow struct {
-	ID    int64
-	Event progress.Event
+	ID         int64
+	InstanceID string
+	Event      progress.Event
 }
 
 // ListOutboxEvents 游标分页拉取（id > afterID，按 id 升序，limit 收口）。
