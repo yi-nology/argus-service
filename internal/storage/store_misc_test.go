@@ -75,11 +75,8 @@ func TestLeaderLeaseAtomicity(t *testing.T) {
 	if ok, err := s.TryAcquire(ctx, "poller", "A", time.Minute); err != nil || ok {
 		t.Fatalf("非持有者释放后仍应拒绝: %v %v", ok, err)
 	}
-	// 过期换主：直改 expires_at 模拟失联
-	if err := s.db.Model(&LeaderLease{}).Where("lease_key = ?", "poller").
-		Update("expires_at", time.Now().UTC().Add(-time.Second)).Error; err != nil {
-		t.Fatal(err)
-	}
+	// 过期换主：直改 expires_at 模拟失联（方言分流——PG 走 agentkit_lease）
+	expireLease(t, s, "poller")
 	if ok, err := s.TryAcquire(ctx, "poller", "A", time.Minute); err != nil || !ok {
 		t.Fatalf("过期后应换主: %v %v", ok, err)
 	}

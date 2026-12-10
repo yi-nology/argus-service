@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
+	"github.com/oagentkit/queue/pglease"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -29,6 +30,14 @@ func Open(dsn string) (*Store, error) {
 		sqlDB, _ := db.DB()
 		sqlDB.SetConnMaxLifetime(time.Hour)
 		s.db, s.dialect = db, DialectPostgres
+		// R3 收编：PG 形态租约切 oagentkit/queue/pglease（DB 时钟 + fencing
+		// token 单调代际，agentkit_lease 表）；装配期建表失败 fail-fast——
+		// 租约面坏了，多副本控制面（迁移锁/选主/ensure 单飞）失去互斥保护。
+		pgl := pglease.NewPGLeaseStore(sqlDB)
+		if err := migratePGLease(pgl); err != nil {
+			return nil, fmt.Errorf("storage: 初始化 pglease 失败: %w", err)
+		}
+		s.pgLease = pgl
 	} else if strings.HasPrefix(strings.ToLower(dsn), "mysql://") || strings.Contains(dsn, "@tcp(") {
 		// mysql:// 是便利前缀（go-sql-driver 不认识），大小写不敏感剥离
 		if len(dsn) >= 8 && strings.EqualFold(dsn[:8], "mysql://") {
@@ -215,3 +224,20 @@ var longtextColumns = map[string][]string{
 }
 
 func (s *Store) upgradeMySQLLongText() error { return upgradeMySQLLongText(s) }
+
+// migratePGLease pglease 建表（agentkit_lease）。并发首启（多副本同时 Open）
+// 时 PG 的 CREATE TABLE IF NOT EXISTS 仍可能撞 pg_type 唯一键（SQLSTATE
+// 23505，PG 已知竞态）——按幂等 DDL 语义重试收敛；非重复键错误立即透传。
+func migratePGLease(pgl *pglease.PGLeaseStore) error {
+	var err error
+	for i := 0; i < 5; i++ {
+		if err = pgl.Migrate(context.Background()); err == nil {
+			return nil
+		}
+		if !isDuplicateKeyErr(err) {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
+}
