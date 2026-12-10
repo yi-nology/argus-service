@@ -195,11 +195,9 @@ func TestEnsureMigrationAppliedFencing(t *testing.T) {
 	}()
 	time.Sleep(300 * time.Millisecond) // A 拿锁进入 fn（阻塞在 select）
 
-	// 模拟租约过期被第三实例抢走：直接改表 holder（不等 5min TTL）
-	if err := sb.db.Exec("UPDATE leader_leases SET holder = ? WHERE lease_key = ?",
-		sb.instanceID()+":migration:"+ver, key).Error; err != nil {
-		t.Fatal(err)
-	}
+	// 模拟租约过期被第三实例抢走：直接改租约行 holder（不等 5min TTL；
+	// 方言分流——PG 走 pglease 的 agentkit_lease 表）
+	forceLeaseHolder(t, sb, key, sb.instanceID()+":migration:"+ver)
 
 	got := <-resCh
 	if got.err == nil {

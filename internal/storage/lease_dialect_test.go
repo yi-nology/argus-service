@@ -41,3 +41,34 @@ func TestLeaseTryAcquireRelease(t *testing.T) {
 		}
 	}
 }
+
+// forceLeaseHolder 方言分流直改租约 holder（模拟他实例夺锁；不触 expires——
+// 夺锁方已续约的形态）。PG 走 pglease 表 agentkit_lease（列 key），其余走
+// leader_leases（列 lease_key）。
+func forceLeaseHolder(t *testing.T, s *Store, key, holder string) {
+	t.Helper()
+	var err error
+	if s.dialect == DialectPostgres {
+		err = s.db.Exec("UPDATE agentkit_lease SET holder = ? WHERE key = ?", holder, key).Error
+	} else {
+		err = s.db.Exec("UPDATE leader_leases SET holder = ? WHERE lease_key = ?", holder, key).Error
+	}
+	if err != nil {
+		t.Fatalf("直改租约 holder: %v", err)
+	}
+}
+
+// expireLease 方言分流把租约过期时间置到过去（模拟持有者失联）。
+func expireLease(t *testing.T, s *Store, key string) {
+	t.Helper()
+	past := time.Now().UTC().Add(-time.Second)
+	var err error
+	if s.dialect == DialectPostgres {
+		err = s.db.Exec("UPDATE agentkit_lease SET expires_at = ? WHERE key = ?", past, key).Error
+	} else {
+		err = s.db.Exec("UPDATE leader_leases SET expires_at = ? WHERE lease_key = ?", past, key).Error
+	}
+	if err != nil {
+		t.Fatalf("直改租约过期时间: %v", err)
+	}
+}
