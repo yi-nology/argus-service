@@ -440,6 +440,7 @@ dependency_direction:
     - github.com/oekit/metrics
     - github.com/oekit/middleware
     - github.com/oekit/pkg
+    - github.com/oekit/timertask
     - github.com/oekit/tracing
     - github.com/prometheus/client_golang
     - github.com/prometheus/client_model
