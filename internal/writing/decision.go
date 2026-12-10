@@ -50,7 +50,7 @@ func (s *Service) DecisionBrief(ctx context.Context, in DecisionInput) (string, 
 	b.WriteString("|---|---|---|\n")
 	b.WriteString("（描述未声称任何功能时，本节输出一行「描述未包含功能性声称，逐项对照不适用」）\n")
 	b.WriteString("### 风险摘要\n（按严重度聚合的主题行，每行一条：`- [severity] 主题 — 一句影响`）\n")
-	b.WriteString("### 必做清单\n（合入/上线前必须完成的动作；无则输出一行「（无阻断项）」）\n\n")
+	b.WriteString("### 必做清单\n（合入/上线前必须完成的动作；存在任何 medium 及以上未解决意见时必须逐条列出对应动作；仅当无任何未解决意见时才输出一行「（无阻断项）」）\n\n")
 	b.WriteString(plugin.DataFence(ctx, "MR 标题与描述（数据）",
 		strings.TrimSpace(in.Title+"\n"+in.Description)))
 	b.WriteString("\n\n")

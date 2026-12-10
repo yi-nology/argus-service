@@ -18,21 +18,57 @@ func TestDecisionConclusion(t *testing.T) {
 		verdict  string
 		critical int
 		high     int
+		total    int
 		want     string
 	}{
-		{"request_changes", 0, 0, DecisionNoGo},
-		{"request_changes", 0, 3, DecisionNoGo},
-		{"approve", 1, 0, DecisionNoGo}, // critical 意见即使 approve 也必须 No-Go
-		{"comment", 2, 0, DecisionNoGo}, // critical 意见强制 No-Go
-		{"approve", 0, 0, DecisionGo},
-		{"approve", 0, 1, DecisionCondGo},
-		{"comment", 0, 0, DecisionCondGo},
-		{"", 0, 0, DecisionCondGo},
+		{"request_changes", 0, 0, 0, DecisionNoGo},
+		{"request_changes", 0, 3, 3, DecisionNoGo},
+		{"approve", 1, 0, 1, DecisionNoGo}, // critical 意见即使 approve 也必须 No-Go
+		{"comment", 2, 0, 2, DecisionNoGo}, // critical 意见强制 No-Go
+		{"approve", 0, 0, 0, DecisionGo},
+		{"approve", 0, 1, 1, DecisionCondGo},
+		{"comment", 0, 0, 3, DecisionCondGo}, // comment 有意见 → 有条件 Go（须完成必做清单）
+		{"comment", 0, 0, 0, DecisionGo},     // comment 零意见 → Go（有条件 Go 要求清单存在，零意见无可列）
+		{"", 0, 0, 0, DecisionCondGo},
 	}
 	for _, c := range cases {
-		if got := decisionConclusion(c.verdict, c.critical, c.high); got != c.want {
-			t.Fatalf("decisionConclusion(%q,%d,%d)=%q want %q", c.verdict, c.critical, c.high, got, c.want)
+		if got := decisionConclusion(c.verdict, c.critical, c.high, c.total); got != c.want {
+			t.Fatalf("decisionConclusion(%q,%d,%d,%d)=%q want %q", c.verdict, c.critical, c.high, c.total, got, c.want)
 		}
+	}
+}
+
+// TestEnsureDecisionChecklist 清单兜底：占位/空且存在意见 → 规则派生且按
+// severity 降序；已有实质清单/无该节/无意见 → 原样。
+func TestEnsureDecisionChecklist(t *testing.T) {
+	fs := []domain.Finding{
+		{Severity: "low", File: "a.go", Line: 1, Comment: "低危项"},
+		{Severity: "medium", File: "b.go", Line: 2, Comment: "中危项"},
+		{Severity: "high", File: "c.go", Line: 3, Comment: "高危项"},
+	}
+	// 占位 → 派生（high 在前）
+	brief := "### 声称 ↔ 实际对照\n…\n### 风险摘要\n…\n### 必做清单\n（无阻断项）\n"
+	got := ensureDecisionChecklist(brief, fs)
+	if !strings.Contains(got, "按意见规则派生") || strings.Contains(got, "（无阻断项）") {
+		t.Fatalf("占位清单应被规则派生替换: %q", got)
+	}
+	hi, mid := strings.Index(got, "高危项"), strings.Index(got, "中危项")
+	if hi < 0 || mid < 0 || hi > mid {
+		t.Fatalf("派生清单应按 severity 降序（high 先于 medium）: %q", got)
+	}
+	// 已有实质清单 → 原样
+	real := "### 必做清单\n- 修复网关信任边界\n"
+	if got := ensureDecisionChecklist(real, fs); got != real {
+		t.Fatalf("实质清单不应被改写: %q", got)
+	}
+	// 无意见 → 原样（即便占位）
+	if got := ensureDecisionChecklist(brief, nil); got != brief {
+		t.Fatalf("无意见时占位保留: %q", got)
+	}
+	// 无该节 → 原样
+	noSec := "### 风险摘要\n- [medium] x\n"
+	if got := ensureDecisionChecklist(noSec, fs); got != noSec {
+		t.Fatalf("无必做清单节应原样: %q", got)
 	}
 }
 
