@@ -39,7 +39,6 @@
     "github.com/yi-nology/argus/internal/plugin/adapter_builtin": 0.9041916167664671,
     "github.com/yi-nology/argus/internal/plugin/adapter_cli": 0.9736842105263158,
     "github.com/yi-nology/argus/internal/plugin/adapter_remote": 0.8480392156862745,
-    "github.com/yi-nology/argus/internal/poller": 0.7446808510638298,
     "github.com/yi-nology/argus/internal/poster": 0.8788927335640139,
     "github.com/yi-nology/argus/internal/progress": 0.72,
     "github.com/yi-nology/argus/internal/qa": 0.9119170984455959,
@@ -58,6 +57,7 @@
     "github.com/yi-nology/argus/internal/toolpool": 0.8571428571428571,
     "github.com/yi-nology/argus/internal/worker": 1,
     "github.com/yi-nology/argus/internal/workflow/requirement": 0.6891798759476223,
-    "github.com/yi-nology/argus/internal/writing": 0.776595744680851
+    "github.com/yi-nology/argus/internal/writing": 0.776595744680851,
+    "github.com/yi-nology/argus/internal/pollertask": 0.906
   }
 }
