@@ -25,6 +25,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/progress"
+	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/tenant"
 )
 
@@ -75,7 +76,7 @@ func Events(ctx context.Context, c *app.RequestContext) {
 	//   - 游标越界（outbox 被重建/跨环境游标）：收敛到现在，防止实时帧因
 	//     ID 低于游标被 Cursor 永久跳过；
 	//   - 合法历史游标：按 Last-Event-ID 回放缺口。
-	after, replay := sseReplayStart(ctx, cursor)
+	after, replay := sseReplayStart(ctx, Svc.Store, cursor)
 
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no") // Nginx 反代不缓冲（Content-Type/Cache-Control 由 sse.Writer 设置）
@@ -87,7 +88,7 @@ func Events(ctx context.Context, c *app.RequestContext) {
 	// 订阅已先于回放建立（上方 Subscribe）：缝隙归零，重叠帧由 Cursor 幂等跳帧。
 	cur := pkgsse.NewCursor(after)
 	if replay {
-		backlog, replayCur := pkgsse.ReplaySinceCtx(ctx, after, sseReplayOutbox(ctx))
+		backlog, replayCur := pkgsse.ReplaySinceCtx(ctx, after, sseReplayOutbox(ctx, Svc.Store, Svc.AuthorizeEvent))
 		cur = replayCur
 		for _, e := range backlog {
 			if err := s.SendRaw(strconv.FormatUint(e.ID, 10), e.Type, []byte(e.Data)); err != nil {
@@ -150,11 +151,11 @@ func Events(ctx context.Context, c *app.RequestContext) {
 }
 
 // sseReplayStart 计算回放起点与是否回放。
-func sseReplayStart(ctx context.Context, cursor uint64) (uint64, bool) {
-	if Svc.Store == nil {
+func sseReplayStart(ctx context.Context, store *storage.Store, cursor uint64) (uint64, bool) {
+	if store == nil {
 		return cursor, false // 无 outbox 面：live-only
 	}
-	maxID, err := Svc.Store.MaxOutboxID(tenant.WithoutScope(ctx))
+	maxID, err := store.MaxOutboxID(tenant.WithoutScope(ctx))
 	if err != nil || maxID <= 0 {
 		// 取基线失败/空 outbox：游标归零（宁可接受全部实时帧，也不让
 		// Cursor 因历史游标高于新事件 ID 而永久跳帧）。
@@ -170,18 +171,19 @@ func sseReplayStart(ctx context.Context, cursor uint64) (uint64, bool) {
 // sseReplayOutbox 游标回放取数面：按 outbox ID 升序分页，过滤 agent.delta
 // （流式增量无回放价值）与当前 token 无权可见的事件；每事件转 pkgsse.Event
 // （ID=行号、Data=事件 JSON），去重/乱序防守交给 ReplaySinceCtx。
-func sseReplayOutbox(reqCtx context.Context) pkgsse.ReplayFuncCtx {
+func sseReplayOutbox(reqCtx context.Context, store *storage.Store,
+	authz func(context.Context, string, string, string, string) bool) pkgsse.ReplayFuncCtx {
 	return func(ctx context.Context, after uint64) []pkgsse.Event {
-		if Svc.Store == nil {
+		if store == nil {
 			return nil
 		}
 		// 回放是跨租户取数面（SSE 客户端可能属于任何租户），按消费者过滤在
-		// AuthorizeEvent，不在取数面（与 fanout 的 WithoutScope 同口径）。
+		// authz，不在取数面（与 fanout 的 WithoutScope 同口径）。
 		readCtx := tenant.WithoutScope(ctx)
 		out := make([]pkgsse.Event, 0, sseReplayPageSize)
 		afterID := int64(after)
 		for pages := 0; pages < sseReplayMaxEvents/sseReplayPageSize+1; pages++ {
-			rows, err := Svc.Store.ListOutboxEvents(readCtx, afterID, sseReplayPageSize)
+			rows, err := store.ListOutboxEvents(readCtx, afterID, sseReplayPageSize)
 			if err != nil {
 				break
 			}
@@ -190,7 +192,7 @@ func sseReplayOutbox(reqCtx context.Context) pkgsse.ReplayFuncCtx {
 				if r.Event.Type == progress.EventAgentDelta {
 					continue
 				}
-				if !Svc.AuthorizeEvent(reqCtx, r.Event.Platform, r.Event.Owner, r.Event.Repo, r.Event.Tenant) {
+				if !authz(reqCtx, r.Event.Platform, r.Event.Owner, r.Event.Repo, r.Event.Tenant) {
 					continue
 				}
 				payload, merr := json.Marshal(r.Event)

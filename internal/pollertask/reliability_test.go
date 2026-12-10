@@ -7,14 +7,15 @@ import (
 	"testing"
 	"time"
 
-	oagentprogress "github.com/oagentkit/runtime/progress"
 	"github.com/oekit/logx"
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
 
+	oagentprogress "github.com/oagentkit/runtime/progress"
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 type counting404Provider struct {
@@ -56,7 +57,8 @@ func TestPollerThreeStrikeActuallySkipsDuringCooldown(t *testing.T) {
 }
 
 // TestPollerMergesDynamicTargetsAndTenantEvent 验证静态+动态仓库去重合并、
-// MaxPages 可配、以及 publishCreated 事件携带正确租户归属。
+// MaxPages 可配、以及 task.created 落 outbox 时携带正确租户归属（R5：事件由
+// 实例 fanout 单序发布，poll 侧只落 outbox）。
 func TestPollerMergesDynamicTargetsAndTenantEvent(t *testing.T) {
 	store := newTestStore(t)
 	ctx := context.Background()
@@ -69,9 +71,6 @@ func TestPollerMergesDynamicTargetsAndTenantEvent(t *testing.T) {
 	plat := &listFakePR{
 		pages: [][]*model.ChangeRequest{{cr("7", "sha7", model.CRStateOpened, false)}},
 	}
-	bus := oagentprogress.NewBus[progress.Event]()
-	ch, unsub := subscribeEvents(t, bus)
-	defer unsub()
 
 	p := &Runner{
 		SDK:      argusctx.NewSDKCtxStubbed(nil, map[string]provider.Provider{"gitea": plat}),
@@ -79,7 +78,7 @@ func TestPollerMergesDynamicTargetsAndTenantEvent(t *testing.T) {
 		Targets:  []Target{{Platform: "gitea", Owner: "org", Repo: "static"}},
 		MaxPages: 4,
 		Log:      logx.Nop(),
-		Bus:      bus,
+		Bus:      oagentprogress.NewBus[progress.Event](),
 		DynamicTargets: func(context.Context) []Target {
 			return []Target{
 				{Platform: "gitea", Owner: "org", Repo: "static"}, // 与静态重复，应去重
@@ -92,18 +91,20 @@ func TestPollerMergesDynamicTargetsAndTenantEvent(t *testing.T) {
 	if len(plat.got) != 2 {
 		t.Fatalf("静态+动态去重后应恰好查 2 个仓，got %d (%+v)", len(plat.got), plat.got)
 	}
+	rows, err := store.ListOutboxEvents(tenant.WithoutScope(ctx), 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("应落 2 条 task.created，got %d (%+v)", len(rows), rows)
+	}
 	var seenTenantX bool
-	for range 2 {
-		select {
-		case ev := <-ch:
-			if ev.Repo == "dyn" && ev.Tenant == "tenant-x" {
-				seenTenantX = true
-			}
-		case <-time.After(time.Second):
-			t.Fatal("等待 task.created 事件超时")
+	for _, r := range rows {
+		if r.Event.Repo == "dyn" && r.Event.Tenant == "tenant-x" {
+			seenTenantX = true
 		}
 	}
 	if !seenTenantX {
-		t.Fatal("poller.publishCreated 未携带租户 tenant-x")
+		t.Fatal("poller.publishCreated 落 outbox 未携带租户 tenant-x")
 	}
 }

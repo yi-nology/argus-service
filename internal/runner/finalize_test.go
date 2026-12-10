@@ -15,6 +15,7 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 	"github.com/yi-nology/argus/internal/webhookout"
 	"github.com/yi-nology/argus/internal/worker"
 )
@@ -94,6 +95,23 @@ func TestFinishTaskFencedSkipsAnnounceAndMetrics(t *testing.T) {
 	}
 }
 
+// finishedOutbox 已落 outbox 的 task.finished 事件（R5：公告只落 outbox，
+// 由实例 fanout 单序发布到 Bus）。
+func finishedOutbox(t *testing.T, store *storage.Store) []progress.Event {
+	t.Helper()
+	rows, err := store.ListOutboxEvents(tenant.WithoutScope(context.Background()), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []progress.Event
+	for _, r := range rows {
+		if r.Event.Type == progress.EventTaskFinished {
+			out = append(out, r.Event)
+		}
+	}
+	return out
+}
+
 // TestFinishTaskWritesAnnouncesAndReports 正常路径：落库 → 公告 → 指标（顺序由
 // 漏斗单源保证），调用方通过返回值继续旁路。
 func TestFinishTaskWritesAnnouncesAndReports(t *testing.T) {
@@ -122,9 +140,6 @@ func TestFinishTaskWritesAnnouncesAndReports(t *testing.T) {
 	}
 	t.Cleanup(func() { plugin.HookTaskTotal = oldHook })
 
-	ch, cancelSub := bus.Subscribe(context.Background())
-	defer cancelSub()
-
 	fenced, ferr := finishTask(r, context.Background(), terminalWrite{
 		Task: task, Cause: causeDone, Verdict: "approve", Report: "body",
 		ResultJSON: `{}`, Tokens: 12, Announce: true,
@@ -136,13 +151,12 @@ func TestFinishTaskWritesAnnouncesAndReports(t *testing.T) {
 		t.Fatal("已 claim 的任务不应被 fenced")
 	}
 
-	select {
-	case ev := <-ch:
-		if ev.Type != progress.EventTaskFinished || ev.Status != storage.StatusDone || ev.Verdict != "approve" {
-			t.Fatalf("公告事件不符: %+v", ev)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("正常终态应公告 finished 事件")
+	finished := finishedOutbox(t, store)
+	if len(finished) != 1 {
+		t.Fatalf("正常终态应落一条 finished 事件: %+v", finished)
+	}
+	if ev := finished[0]; ev.Status != storage.StatusDone || ev.Verdict != "approve" {
+		t.Fatalf("公告事件不符: %+v", ev)
 	}
 
 	if len(metrics) != 1 || metrics[0] != "gitea/code_review/done" {
@@ -158,8 +172,8 @@ func TestFinishTaskWritesAnnouncesAndReports(t *testing.T) {
 }
 
 // TestFinishTaskAfterWriteOrder 双钩子顺序：AfterWrite（fenced 判定前）→
-// AfterWriteLive（仅未 fenced）→ 公告 → 指标。两个钩子执行时 Bus 均尚无终态
-// 事件；指标钩子执行时事件已广播。
+// AfterWriteLive（仅未 fenced）→ 公告 → 指标。两个钩子执行时 outbox 均尚无
+// 终态事件；指标钩子执行时事件已落 outbox（R5：公告只落 outbox）。
 func TestFinishTaskAfterWriteOrder(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "finalize-order.db"))
 	if err != nil {
@@ -179,20 +193,14 @@ func TestFinishTaskAfterWriteOrder(t *testing.T) {
 		t.Fatalf("claim: ok=%v err=%v", ok, err)
 	}
 
-	ch, cancelSub := bus.Subscribe(context.Background())
-	defer cancelSub()
-
 	var order []string
 	oldHook := plugin.HookTaskTotal
 	plugin.HookTaskTotal = func(_, platform, kind, status string) {
-		select {
-		case ev := <-ch:
-			if ev.Type != progress.EventTaskFinished || ev.Status != storage.StatusDone {
-				t.Errorf("公告事件不符: %+v", ev)
-			}
+		finished := finishedOutbox(t, store)
+		if len(finished) != 1 || finished[0].Status != storage.StatusDone {
+			t.Errorf("指标钩子执行时应已公告终态事件: %+v", finished)
+		} else {
 			order = append(order, "announce")
-		default:
-			t.Error("指标钩子执行时应已公告终态事件")
 		}
 		order = append(order, "metric")
 	}
@@ -202,18 +210,14 @@ func TestFinishTaskAfterWriteOrder(t *testing.T) {
 		Task: task, Cause: causeDone, Verdict: "approve", Tokens: 1, Announce: true,
 		AfterWrite: func() {
 			order = append(order, "after-write")
-			select {
-			case ev := <-ch:
-				t.Errorf("AfterWrite 时公告已发生: %+v", ev)
-			default:
+			if finished := finishedOutbox(t, store); len(finished) != 0 {
+				t.Errorf("AfterWrite 时公告已发生: %+v", finished)
 			}
 		},
 		AfterWriteLive: func() {
 			order = append(order, "after-live")
-			select {
-			case ev := <-ch:
-				t.Errorf("AfterWriteLive 时公告已发生: %+v", ev)
-			default:
+			if finished := finishedOutbox(t, store); len(finished) != 0 {
+				t.Errorf("AfterWriteLive 时公告已发生: %+v", finished)
 			}
 		},
 	})

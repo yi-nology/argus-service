@@ -221,9 +221,11 @@ CREATE TABLE IF NOT EXISTS `event_outbox` (
     `owner`      VARCHAR(128) DEFAULT NULL,
     `repo`       VARCHAR(128) DEFAULT NULL,
     `type`       VARCHAR(32)  DEFAULT NULL,
+    `instance_id` VARCHAR(64) DEFAULT NULL,
     `created_at` DATETIME(3)  DEFAULT NULL,
     PRIMARY KEY (`id`),
     INDEX `idx_event_outbox_event_id` (`event_id`),
+    INDEX `idx_event_outbox_instance_id` (`instance_id`),
     INDEX `idx_event_outbox_created_at` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
