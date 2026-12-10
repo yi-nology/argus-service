@@ -31,11 +31,11 @@ type OutboxEvent struct {
 	// 仓库归属：全局运维事件、local 形态的进度事件）。强上 NOT NULL 会逼出
 	// 假坐标（空串/- 占位串）破坏按仓过滤语义；「可空 + 本约定」即契约。
 	// 消费方按仓过滤时天然排除空行（Where 命中条件），无需特判。
-	TenantID  string    `gorm:"column:tenant_id;size:64;not null;default:default;index"`
-	Platform  string    `gorm:"column:platform;size:16"`
-	Owner     string    `gorm:"column:owner;size:128"`
-	Repo      string    `gorm:"column:repo;size:128"`
-	Type      string    `gorm:"column:type;size:32"`
+	TenantID string `gorm:"column:tenant_id;size:64;not null;default:default;index"`
+	Platform string `gorm:"column:platform;size:16"`
+	Owner    string `gorm:"column:owner;size:128"`
+	Repo     string `gorm:"column:repo;size:128"`
+	Type     string `gorm:"column:type;size:32"`
 	// InstanceID 发布实例身份（R5 收编）：fanout 环跳过本实例已走本地快路径
 	// 的 agent.delta 行（状态事件仍由 fanout 单序发布，不跳——游标回放要求
 	// 每实例的 SSE 写出严格按 outbox ID 递增）；历史行空串 = 未知来源，按

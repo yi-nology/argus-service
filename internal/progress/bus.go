@@ -72,8 +72,11 @@ func SignalWake() {
 // NewEventID 事件唯一标识（P1-05）：uuid 失败退化为时间戳纳秒（唯一性弱化但
 // 不阻塞事件面）。UUIDv4 走 oekit/pkg/stringx 单源（v0.55.0 UUIDv4Err 错误
 // 返回变体：本契约是「失败退化」而非 panic，与 webhook.NewEventID 同形态）。
+// uuidFn 测试缝：crypto/rand 失败在单测中不可注入，经包级函数变量模拟。
+var uuidFn = stringx.UUIDv4Err
+
 func NewEventID() string {
-	if id, err := stringx.UUIDv4Err(); err == nil {
+	if id, err := uuidFn(); err == nil {
 		return id
 	}
 	return fmt.Sprintf("ev-%d", time.Now().UnixNano())

@@ -105,6 +105,36 @@ func TestPollerMergesDynamicTargetsAndTenantEvent(t *testing.T) {
 		}
 	}
 	if !seenTenantX {
-		t.Fatal("poller.publishCreated 落 outbox 未携带租户 tenant-x")
+		t.Fatal("poller.publishCreated 落 outbox 落库未携带租户 tenant-x")
+	}
+}
+
+// TestPublishCreatedGuards publishCreated 守卫与降级面（R5 棘轮回补）：
+// nil 任务直返不解引用；outbox 落库失败 → 观测计数 + 本地 Bus 降级发布，
+// 实时面不因观测面存储失败而中断（与 service.publishCreated 同契约）。
+func TestPublishCreatedGuards(t *testing.T) {
+	store := newTestStore(t)
+	bus := oagentprogress.NewBus[progress.Event]()
+	p := &Runner{Store: store, Bus: bus, Log: logx.Nop()}
+
+	// nil 任务直返：存活即证明守卫生效
+	p.publishCreated(nil)
+
+	ch, cancel := bus.Subscribe(context.Background())
+	defer cancel()
+
+	// 关库强制 AppendOutboxEvent 失败 → 降级路径
+	_ = store.Close()
+	p.publishCreated(&storage.Task{
+		ID: "t-degrade", TenantID: "tn", Platform: "gitea", Owner: "o", Repo: "r", Number: "7",
+	})
+
+	select {
+	case ev := <-ch:
+		if ev.TaskID != "t-degrade" {
+			t.Fatalf("降级发布应携带任务号，got %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("outbox 落库失败应降级本地 Bus 发布")
 	}
 }
