@@ -1,4 +1,4 @@
 d53642bf265ea1b00d601bfe3849211a59d1e43bb5233efcc34159ef57caeeee  skills/argus-mcp/SKILL.md
-028396b93ac739a64e87a46b1e4aefe2ab2e8a592745d7f7d3af3c19f9299ea8  skills/argus-mcp/references/tools.md
+10f1521f9212aa215f2962e9cf4db201244d7c362e7926847ceb82324794d5bf  skills/argus-mcp/references/tools.md
 24a88335ddbe9de23d6df437e486878bf5ce9e1ee760e8a5d24cf5d95105b1d8  skills/argus-triage/SKILL.md
 c47cf84dcc4923ad1e6943c7d002b071413dfa57d2ab564cc5360f439acca20b  skills/argus-precommit/SKILL.md
