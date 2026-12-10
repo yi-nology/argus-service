@@ -14,7 +14,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/obs"
-	"github.com/yi-nology/argus/internal/poller"
+	"github.com/yi-nology/argus/internal/pollertask"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
@@ -40,6 +40,10 @@ const ensurePerRepoTimeout = 20 * time.Second
 // ensureLeaseTTL 多副本 ensure 单飞租约的 ttl（v5.4.8）：与整体上界同量级，
 // 跑完即 Release；实例崩溃时租约自然过期，不阻塞他副本补位。
 const ensureLeaseTTL = 2 * time.Minute
+
+// webhookEnsureSweepInterval 周期巡检间隔（timertask cron 条目，仅轮询形态环境
+// 挂载）：secret 轮换/事件集漂移的周期自愈面，与启动期一次性 ensure 并存。
+const webhookEnsureSweepInterval = 6 * time.Hour
 
 // webhookEvents 平台原生默认事件词表。SDK 后端对 Events 的映射各不相同：
 // gitea/forgejo 原样透传（试点脚本 pull_request_only+issue_comment 实弹验证）；
@@ -98,7 +102,7 @@ const (
 // ensureWebhooksTenant 逐仓幂等确保（并发上界 ensureConcurrencyLimit）。
 // targets 复用 poller 的仓库清单（既有任务源事实标准）；无 token/secret/事件
 // 词表的组合跳过并告警。单仓失败不中断整轮（与串行语义一致：只计数）。
-func ensureWebhooksTenant(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, targets []poller.Target, resolve tenantProfileResolve) ensureSummary {
+func ensureWebhooksTenant(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, targets []pollertask.Target, resolve tenantProfileResolve) ensureSummary {
 	ctx, cancel := context.WithTimeout(ctx, ensureOverallTimeout)
 	defer cancel()
 	var (
@@ -131,7 +135,7 @@ const ensureConcurrencyLimit = 4
 
 // ensureOneTarget 单仓 ensure：跳过分支只留日志/指标；成功按 outcome 累加
 // sum（并发安全：mu 由编排层传入）。
-func ensureOneTarget(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, t poller.Target, resolve tenantProfileResolve, mu *sync.Mutex, sum *ensureSummary) {
+func ensureOneTarget(ctx context.Context, sdk webhookSDK, cfg *config.Config, log logx.Logger, t pollertask.Target, resolve tenantProfileResolve, mu *sync.Mutex, sum *ensureSummary) {
 	p, err := sdk.Provider(t.Platform)
 	if err != nil {
 		log.Warn("argus.webhook_ensure.platform_unavailable", "platform", t.Platform, "error", err.Error())

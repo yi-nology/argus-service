@@ -44,7 +44,7 @@ modules:
     managed: true
   - id: bootstrap
     roots: [internal/bootstrap]
-    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, poller, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
+    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
     owner: argus
     managed: true
   - id: bot
@@ -289,9 +289,9 @@ modules:
     requires: [domain, ext:github.com/mark3labs/mcp-go, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/logx, outbound, plugin, tenant, waitctx]
     owner: argus
     managed: true
-  - id: poller
-    roots: [internal/poller]
-    requires: [argusctx, domain, ext:github.com/oagentkit/runtime, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, obs, progress, storage, tenant]
+  - id: pollertask
+    roots: [internal/pollertask]
+    requires: [argusctx, domain, ext:github.com/oagentkit/runtime, ext:github.com/oekit/logx, ext:github.com/oekit/timertask, ext:github.com/yi-nology/go-git-platform, obs, progress, storage, tenant]
     owner: argus
     managed: true
   - id: poster
@@ -440,6 +440,7 @@ dependency_direction:
     - github.com/oekit/metrics
     - github.com/oekit/middleware
     - github.com/oekit/pkg
+    - github.com/oekit/timertask
     - github.com/oekit/tracing
     - github.com/prometheus/client_golang
     - github.com/prometheus/client_model
@@ -625,7 +626,7 @@ thresholds:
     - internal/plugin/adapter_builtin
     - internal/plugin/adapter_cli
     - internal/plugin/adapter_remote
-    - internal/poller
+    - internal/pollertask
     - internal/poster
     - internal/progress
     - internal/qa

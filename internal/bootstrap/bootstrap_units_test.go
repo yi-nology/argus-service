@@ -21,7 +21,7 @@ import (
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/plugin"
-	"github.com/yi-nology/argus/internal/poller"
+	"github.com/yi-nology/argus/internal/pollertask"
 	"github.com/yi-nology/argus/internal/runner"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -200,12 +200,12 @@ func TestEnsureWebhooksAtStartupGates(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	ctx := context.Background()
-	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
+	targets := []pollertask.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
 
 	cases := []struct {
 		name    string
 		cfg     *config.Config
-		targets []poller.Target
+		targets []pollertask.Target
 	}{
 		{"feature_off", &config.Config{}, targets},
 		{"public_url_missing", &config.Config{EnsureWebhook: true}, targets},

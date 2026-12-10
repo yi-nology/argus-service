@@ -1,19 +1,28 @@
-// Package poller 轮询兜底任务源（v3.0.1 试点改造）：
-// 平台→Argus 入站不可达（NAT/VPN/egress 受限，真实试点环境实测如此）时，
-// 以出站轮询发现 PR 的创建与 head 变化，落库为任务——与 webhook 任务同语义。
-// 去重复用 CreateTaskForWebhook 的同 SHA 双查（last_head_sha + in-flight），天然幂等。
-package poller
+// Package pollertask 轮询兜底任务源（Phase 1：poller→oekit timertask 收编）。
+//
+// 业务语义与旧 internal/poller 完全一致：平台→Argus 入站不可达（NAT/VPN/
+// egress 受限）时，以出站轮询发现 PR 的创建与 head 变化，落库为任务——
+// 与 webhook 任务同语义。去重复用 CreateTaskForWebhook 的同 SHA 双查
+// （last_head_sha + in-flight），天然幂等。
+//
+// 调度面（ticker 循环/错过触发点补偿）由 oekit timertask/local cron 调度
+// 器接管（破坏性变更：poller.Start/Stop 删除，装配改 Register(scheduler)）；
+// 本包只保留租户反查/分页/404 三振冷却/dedup 建任务/SSE 广播等业务语义。
+// POLL_INTERVAL<=0 总闸语义不变：调用方不启动调度器（等价旧实现不拉
+// ticker）；POLL_REPOS 清单语义不变。
+package pollertask
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
 
-	"github.com/oekit/concurrency/async"
 	"github.com/oekit/logx"
+	"github.com/oekit/timertask/local"
 
 	oagentprogress "github.com/oagentkit/runtime/progress"
 	"github.com/yi-nology/argus/internal/argusctx"
@@ -31,12 +40,11 @@ type Target struct {
 	Repo     string
 }
 
-// Poller 轮询器。
-type Poller struct {
-	SDK      *argusctx.SDKCtx
-	Store    *storage.Store
-	Targets  []Target
-	Interval time.Duration
+// Runner 轮询器（timertask 调度面 + 手写业务语义）。
+type Runner struct {
+	SDK     *argusctx.SDKCtx
+	Store   *storage.Store
+	Targets []Target
 	// SkipDraft 与 webhook 路径的 ARGUS_SKIP_DRAFT 同源（main 装配时传 cfg.SkipDraft），
 	// 两条任务源对 draft 的行为保持一致。
 	SkipDraft bool
@@ -62,6 +70,24 @@ type Poller struct {
 	missStreak map[string]*repoMiss
 }
 
+// Register 把轮询周期挂到 timertask local cron 调度器（@every 间隔语义与旧
+// ticker 一致；错过触发点按调度器缺省 CatchUpSkip 只跑最近一次——状态收敛
+// 型任务口径）。调用方负责按 POLL_INTERVAL>0 总闸决定是否创建并启动调度器。
+// 非正间隔直接拒绝（@every 经 time.ParseDuration 接受负数——注册期
+// fail-closed 好过启动后静默哑火）。
+func (r *Runner) Register(sched *local.Scheduler, interval time.Duration) error {
+	if interval <= 0 {
+		return fmt.Errorf("pollertask: interval 必须为正（得到 %s）", interval)
+	}
+	return sched.Schedule("@every "+interval.String(), func(ctx context.Context, _ time.Time) error {
+		if r.IsLeader != nil && !r.IsLeader() {
+			return nil // 非 leader 实例：跳过本轮（选主器日志已记录角色）
+		}
+		r.pollOnce(ctx)
+		return nil
+	})
+}
+
 const (
 	defaultPollerMaxPages = 5
 	pollerMissCooldown    = time.Hour
@@ -74,21 +100,21 @@ type repoMiss struct {
 	pausedUntil time.Time
 }
 
-func (p *Poller) now() time.Time {
+func (p *Runner) now() time.Time {
 	if p.Now != nil {
 		return p.Now()
 	}
 	return time.Now()
 }
 
-func (p *Poller) maxPages() int {
+func (p *Runner) maxPages() int {
 	if p.MaxPages > 0 {
 		return p.MaxPages
 	}
 	return defaultPollerMaxPages
 }
 
-func (p *Poller) effectiveTargets(ctx context.Context) []Target {
+func (p *Runner) effectiveTargets(ctx context.Context) []Target {
 	seen := make(map[string]struct{}, len(p.Targets))
 	out := make([]Target, 0, len(p.Targets))
 	add := func(t Target) {
@@ -142,30 +168,7 @@ func ParseTargets(raw string) ([]Target, []string) {
 	return targets, errs
 }
 
-// Start 启动轮询循环；ctx 取消时退出。
-func (p *Poller) Start(ctx context.Context) {
-	async.GoSafe(func() {
-		ticker := time.NewTicker(p.Interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if p.IsLeader != nil && !p.IsLeader() {
-					continue // 非 leader 实例：跳过本轮（选主器日志已记录角色）
-				}
-				p.pollOnce(ctx)
-			}
-		}
-	})
-	p.Log.Info("argus.poller.started",
-		"interval", p.Interval.String(),
-		"repos", len(p.Targets),
-		"hint", "轮询兜底：平台入站 webhook 不可达时的任务来源")
-}
-
-func (p *Poller) pollOnce(ctx context.Context) {
+func (p *Runner) pollOnce(ctx context.Context) {
 	now := p.now()
 	maxPages := p.maxPages()
 	for _, t := range p.effectiveTargets(ctx) {
@@ -290,7 +293,7 @@ func (p *Poller) pollOnce(ctx context.Context) {
 
 // publishCreated 广播 task.created（nil Bus 安全；与 service.publishCreated
 // 同一事件契约，此前内联手写同一段）。
-func (p *Poller) publishCreated(t *storage.Task) {
+func (p *Runner) publishCreated(t *storage.Task) {
 	if p.Bus == nil || t == nil {
 		return
 	}

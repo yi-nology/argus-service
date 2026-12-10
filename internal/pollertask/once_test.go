@@ -1,4 +1,4 @@
-package poller
+package pollertask
 
 import (
 	"context"
@@ -53,13 +53,12 @@ func newTestStore(t *testing.T) *storage.Store {
 	return store
 }
 
-func newPoller(t *testing.T, plat *listFakePR, store *storage.Store, bus *oagentprogress.Bus[progress.Event], skipDraft bool) *Poller {
+func newPoller(t *testing.T, plat *listFakePR, store *storage.Store, bus *oagentprogress.Bus[progress.Event], skipDraft bool) *Runner {
 	t.Helper()
-	return &Poller{
+	return &Runner{
 		SDK:       argusctx.NewSDKCtxStubbed(nil, map[string]provider.Provider{"gitea": plat}),
 		Store:     store,
 		Targets:   []Target{{Platform: "gitea", Owner: "o", Repo: "r"}},
-		Interval:  time.Hour, // 不真正起 loop；测试直调 pollOnce
 		SkipDraft: skipDraft,
 		Log:       logx.Nop(),
 		Bus:       bus,
