@@ -22,10 +22,9 @@ func (r *Runner) publishStage(task *storage.Task, stage string) {
 	publishStage(r, task, stage)
 }
 
-// publishOutbox 进程内 Bus + outbox 双写（与 service.publishProgress 同语义：
-// 本实例实时、跨实例 fanout 回灌；追加失败计数+告警不阻断）。
-// v6.12 P1：本地发布前登记 EventSeen 环——fanout 回灌同 ID 跳过，同实例
-// at-most-once（评估实锤的「同实例收到两次」竞窗修复；nil 时退回旧语义）。
+// publishOutbox 状态事件只落 outbox（R5）：实例 fanout 环按 outbox ID 单序
+// 发布到本地 Bus——SSE 游标回放要求事件 ID 严格递增；落库失败降级为直接
+// Bus 广播（live-only，无游标）。
 func (r *Runner) publishOutbox(ev progress.Event) {
 	publishOutbox(r, ev)
 }

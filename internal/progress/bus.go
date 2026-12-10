@@ -48,6 +48,25 @@ type Event struct {
 	Delta          string `json:"delta,omitempty"`           // 增量合并片段 / 快照全文（reset 空）
 	Seq            int    `json:"seq,omitempty"`             // >0 同 Phase 同轮序号；0 = 权威快照
 	Final          bool   `json:"final,omitempty"`           // 权威快照或收口残尾
+
+	// OutboxID 事件在 event_outbox 的单调行号（R5 收编：SSE `id:` 游标 /
+	// Last-Event-ID 回放锚点）。json:"-"：线上事件 JSON 逐字不变，仅
+	// fanout→SSE 进程内传递；0 = 未落库（live-only / 落库失败降级）。
+	OutboxID uint64 `json:"-"`
+}
+
+// Wake 扇出唤醒信号（R5）：发布点落库后非阻塞 Signal，fanout 环立即拉取
+// 一轮——状态事件走 outbox 单序发布（游标回放要求），又不牺牲本地毫秒级
+// 送达。缓冲 1 合并突发；信号丢失等价于等下一个 ticker，不丢事件（事实在
+// outbox 表里）。进程级单例与「每实例一个 fanout 环」的部署形态一致。
+var Wake = make(chan struct{}, 1)
+
+// SignalWake 非阻塞唤醒 fanout 环（并发安全，合并语义）。
+func SignalWake() {
+	select {
+	case Wake <- struct{}{}:
+	default:
+	}
 }
 
 // NewEventID 事件唯一标识（P1-05）：uuid 失败退化为时间戳纳秒（唯一性弱化但

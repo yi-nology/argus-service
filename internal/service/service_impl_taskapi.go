@@ -313,23 +313,27 @@ func publishCreated(s *Service, t *storage.Task) {
 	})
 }
 
-// publishProgress 的包级实现（转发壳见原文件）。
+// publishProgress 的包级实现（R5 收编）：状态事件**只落 outbox**，由实例
+// fanout 环按 outbox ID 单序发布到 Bus——SSE 游标回放（Last-Event-ID）要求
+// 写出顺序严格递增，双写（本地直发 + fanout 回灌）会破坏该不变量。本地
+// 毫秒级送达由落库后的 SignalWake 保持。Store 缺失或落库失败时退化为直接
+// Bus 广播（无游标，live-only；观测面不因落库失败而哑掉）。
 func publishProgress(s *Service, ev progress.Event) {
 	ev.ID = progress.NewEventID()
-	if s.EventSeen != nil {
-		s.EventSeen.Add(ev.ID) // 本地发布登记：fanout 回灌同 ID 跳过
-	}
-	s.Bus.Publish(ev)
 	if s.Store == nil {
+		s.Bus.Publish(ev)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	ctx = tenant.NewContext(ctx, ev.Tenant) // 事件自带租户（#110：指标按租户归因）
-	if err := s.Store.AppendOutboxEvent(ctx, ev); err != nil {
+	if _, err := s.Store.AppendOutboxEvent(ctx, ev); err != nil {
 		obs.IncrEventDropped(ctx, "outbox_failed")
 		s.log().Warn("argus.events.outbox_append_failed", "event", ev.ID, "type", ev.Type, "error", err.Error())
+		s.Bus.Publish(ev) // 降级：本地实时面不因观测面存储失败而中断
+		return
 	}
+	progress.SignalWake()
 }
 
 // publishCommentReplied 的包级实现（转发壳见原文件）。
@@ -343,12 +347,15 @@ func publishCommentReplied(s *Service, status, platform, owner, repo, number str
 	})
 }
 
-// publishQADelta 的包级实现（转发壳见原文件）：
-//   - DeltaFanout 开（默认，#67）：与可靠事件同管道——本地 Bus 即时 + Outbox
-//     跨实例 fanout 回灌（EventSeen 登记，同实例 at-most-once）。双副本下任务
-//     在 Pod A 执行、SSE 客户端连 Pod B 也能收到增量。
+// publishQADelta 的包级实现（R5 收编）：
+//   - DeltaFanout 开（默认，#67）：本地 Bus 即时（流式增量不等 fanout）+ outbox
+//     供他实例 fanout 回灌；本实例 fanout 按 InstanceID 跳过自己的 delta 行
+//     （避免与本地快路径重复），因此不再需要手写去重环。
 //   - DeltaFanout 关（ARGUS_DELTA_FANOUT=0 回滚）：旧 live-only——只发本地 Bus，
-//     不写 outbox、不登记 EventSeen（行为与 v7.4.x 逐字一致）。
+//     不写 outbox。
+//
+// delta 不带 OutboxID：流式帧不参与 SSE 游标（重连回放只补状态事件，增量
+// 文本过时无回放价值）。
 func publishQADelta(s *Service, ctx context.Context, platform, owner, repo, number string, d plugin.AgentDelta) {
 	if s.Bus == nil {
 		return
@@ -363,5 +370,18 @@ func publishQADelta(s *Service, ctx context.Context, platform, owner, repo, numb
 		s.Bus.Publish(ev)
 		return
 	}
-	s.publishProgress(ev)
+	ev.ID = progress.NewEventID()
+	s.Bus.Publish(ev) // 本地即时（含无 Store 的测试/裸机形态）
+	if s.Store == nil {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	writeCtx = tenant.NewContext(writeCtx, ev.Tenant)
+	if _, err := s.Store.AppendOutboxEvent(writeCtx, ev); err != nil {
+		obs.IncrEventDropped(writeCtx, "outbox_failed")
+		s.log().Warn("argus.events.outbox_append_failed", "event", ev.ID, "type", ev.Type, "error", err.Error())
+		return
+	}
+	progress.SignalWake()
 }

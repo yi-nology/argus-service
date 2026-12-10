@@ -34,8 +34,8 @@ func TestBuildModelKnowledgeStackEmptyAndNotify(t *testing.T) {
 	if sys.Models == nil || sys.Models.React != nil {
 		t.Fatalf("无 LLM 配置应得到空模型栈: %+v", sys.Models)
 	}
-	if sys.Bus == nil || sys.EventSeen == nil {
-		t.Fatal("进度总线/去重环必须装配")
+	if sys.Bus == nil {
+		t.Fatal("进度总线必须装配")
 	}
 	if sys.Notify != nil {
 		t.Fatal("未配置 octopus 时 Notify 应为 nil")

@@ -291,8 +291,9 @@ func (p *Runner) pollOnce(ctx context.Context) {
 	}
 }
 
-// publishCreated 广播 task.created（nil Bus 安全；与 service.publishCreated
-// 同一事件契约，此前内联手写同一段）。
+// publishCreated 广播 task.created（R5 收编：只落 outbox，由实例 fanout 环
+// 单序发布；SignalWake 保持本地毫秒级送达。nil Bus 安全；与
+// service.publishCreated 同一事件契约）。
 func (p *Runner) publishCreated(t *storage.Task) {
 	if p.Bus == nil || t == nil {
 		return
@@ -302,10 +303,12 @@ func (p *Runner) publishCreated(t *storage.Task) {
 		Owner: t.Owner, Repo: t.Repo, Number: t.Number,
 	}
 	ev.ID = progress.NewEventID()
-	p.Bus.Publish(ev)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := p.Store.AppendOutboxEvent(ctx, ev); err != nil {
+	if _, err := p.Store.AppendOutboxEvent(ctx, ev); err != nil {
 		obs.IncrEventDropped(ctx, "outbox_failed")
+		p.Bus.Publish(ev) // 降级：本地实时面不因观测面存储失败而中断
+		return
 	}
+	progress.SignalWake()
 }

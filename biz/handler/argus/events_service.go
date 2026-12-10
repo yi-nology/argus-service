@@ -2,22 +2,43 @@
 // 数据源 = oagentprogress.Bus[Event]（service 发布 created，runner 发布 running/finished）。
 // 流式写入走 ekit hertz.NewStream（底层 hertzsse.Writer：自动设头、逐事件 flush、
 // 断连时写失败返回 error 自然退出，消灭 io.Pipe + 手拼帧 + 专用 goroutine）。
+//
+// R5 收编（2026-12-11）：游标回放内核改用 oekit/pkg/sse——
+//   - 事件 ID = event_outbox 单调行号（OutboxID），实时帧写 SSE `id:`；
+//   - 重连带 Last-Event-ID 时按游标回放 outbox 窗口（状态事件；agent.delta
+//     流式增量不回放）；
+//   - 游标判定/去重/回放全走 pkgsse.ParseCursor / ReplaySinceCtx / Cursor，
+//     不再手写去重环（EventSeen 已删除）。
 package argus
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 	hertzsse "github.com/oekit/hertz/sse"
 	mw "github.com/oekit/middleware"
+	pkgsse "github.com/oekit/pkg/sse"
 
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/progress"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
-const sseKeepalive = 15 * time.Second
+// sseKeepalive 心跳间隔单源 oekit/pkg/sse（15s：低于常见反代 30~60s 空闲读超时）。
+const sseKeepalive = pkgsse.DefaultHeartbeat
+
+// sseReplayPageSize / sseReplayMaxEvents 断线回放窗口：分页 200 行/批，单次
+// 连接最多回放 2000 条状态事件（≈ 数 MB JSON）。超出部分由后续实时帧继续，
+// 客户端游标不倒退；更老的历史不再补，避免长连接建立时被一次昂贵的全量
+// 回放拖死。
+const (
+	sseReplayPageSize  = 200
+	sseReplayMaxEvents = 2000
+)
 
 // Events SSE 流：task.created / task.running / task.finished（JSON in data:）。
 // @router /events [GET]
@@ -29,6 +50,14 @@ func Events(ctx context.Context, c *app.RequestContext) {
 		mw.ErrorResp(c, consts.StatusServiceUnavailable, "event bus not ready")
 		return
 	}
+	// 游标判定单源 pkgsse（空=0=无游标；非法=400 fail-closed，静默按 0 全量
+	// 回放会放大成一次昂贵的误回放）。
+	cursor, ok := pkgsse.ParseCursor(string(c.GetHeader("Last-Event-ID")))
+	if !ok {
+		mw.ErrorResp(c, consts.StatusBadRequest, "Last-Event-ID 必须是无符号整数")
+		return
+	}
+
 	ch, cancel := Svc.Bus.Subscribe(ctx)
 	defer cancel()
 	obs.AddSSEConnections(1)
@@ -41,12 +70,31 @@ func Events(ctx context.Context, c *app.RequestContext) {
 		}
 	}()
 
+	// 回放起点：
+	//   - 无游标（首次连接）：从现在开始，不回放历史（SSE 实时面语义）；
+	//   - 游标越界（outbox 被重建/跨环境游标）：收敛到现在，防止实时帧因
+	//     ID 低于游标被 Cursor 永久跳过；
+	//   - 合法历史游标：按 Last-Event-ID 回放缺口。
+	after, replay := sseReplayStart(ctx, cursor)
+
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no") // Nginx 反代不缓冲（Content-Type/Cache-Control 由 sse.Writer 设置）
 
 	s := hertzsse.NewStream(c)
 	defer func() { _ = s.Close() }() // 关闭错误对客户端不可见（连接已在断开路径上）
 	_ = s.KeepAlive()                // 连接即注释行探测（SSE 规范：冒号开头为注释，客户端忽略）
+
+	// 订阅已先于回放建立（上方 Subscribe）：缝隙归零，重叠帧由 Cursor 幂等跳帧。
+	cur := pkgsse.NewCursor(after)
+	if replay {
+		backlog, replayCur := pkgsse.ReplaySinceCtx(ctx, after, sseReplayOutbox(ctx))
+		cur = replayCur
+		for _, e := range backlog {
+			if err := s.SendRaw(strconv.FormatUint(e.ID, 10), e.Type, []byte(e.Data)); err != nil {
+				return // 写失败=客户端断开
+			}
+		}
+	}
 
 	keepalive := time.NewTicker(sseKeepalive)
 	defer keepalive.Stop()
@@ -68,12 +116,96 @@ func Events(ctx context.Context, c *app.RequestContext) {
 			}
 			// #67：agent.delta 的 reasoning 相位按授权面过滤（默认仅 admin 档
 			// 可订阅内部推理增量；普通只读 token 收不到）。
-			if ev.Type == progress.EventAgentDelta && !Svc.AuthorizeDeltaPhase(ctx, ev.AgentPhase) {
+			if ev.Type == progress.EventAgentDelta {
+				if !Svc.AuthorizeDeltaPhase(ctx, ev.AgentPhase) {
+					continue
+				}
+				// 流式增量 live-only：不写 id、不推进游标（重连不回放）。
+				if err := s.Send(ev.Type, ev); err != nil {
+					return
+				}
 				continue
 			}
-			if err := s.Send(ev.Type, ev); err != nil {
+			// 落库失败的降级事件无 OutboxID：仍下发但不产生游标（下次重连
+			// 从更早的合法游标回放，不会因它跳过后续事件）。
+			if ev.OutboxID == 0 {
+				if err := s.Send(ev.Type, ev); err != nil {
+					return
+				}
+				continue
+			}
+			frame := pkgsse.Event{ID: ev.OutboxID, Type: ev.Type}
+			if !cur.Accept(frame) {
+				continue // 订阅/回放重叠或乱序：同 ID 只写一次
+			}
+			payload, merr := json.Marshal(ev)
+			if merr != nil {
+				continue
+			}
+			if err := s.SendRaw(strconv.FormatUint(frame.ID, 10), ev.Type, payload); err != nil {
 				return
 			}
 		}
+	}
+}
+
+// sseReplayStart 计算回放起点与是否回放。
+func sseReplayStart(ctx context.Context, cursor uint64) (uint64, bool) {
+	if Svc.Store == nil {
+		return cursor, false // 无 outbox 面：live-only
+	}
+	maxID, err := Svc.Store.MaxOutboxID(tenant.WithoutScope(ctx))
+	if err != nil || maxID <= 0 {
+		// 取基线失败/空 outbox：游标归零（宁可接受全部实时帧，也不让
+		// Cursor 因历史游标高于新事件 ID 而永久跳帧）。
+		return 0, false
+	}
+	max := uint64(maxID)
+	if cursor == 0 || cursor > max {
+		return max, false // 首次连接 / 越界游标：从现在开始
+	}
+	return cursor, true
+}
+
+// sseReplayOutbox 游标回放取数面：按 outbox ID 升序分页，过滤 agent.delta
+// （流式增量无回放价值）与当前 token 无权可见的事件；每事件转 pkgsse.Event
+// （ID=行号、Data=事件 JSON），去重/乱序防守交给 ReplaySinceCtx。
+func sseReplayOutbox(reqCtx context.Context) pkgsse.ReplayFuncCtx {
+	return func(ctx context.Context, after uint64) []pkgsse.Event {
+		if Svc.Store == nil {
+			return nil
+		}
+		// 回放是跨租户取数面（SSE 客户端可能属于任何租户），按消费者过滤在
+		// AuthorizeEvent，不在取数面（与 fanout 的 WithoutScope 同口径）。
+		readCtx := tenant.WithoutScope(ctx)
+		out := make([]pkgsse.Event, 0, sseReplayPageSize)
+		afterID := int64(after)
+		for pages := 0; pages < sseReplayMaxEvents/sseReplayPageSize+1; pages++ {
+			rows, err := Svc.Store.ListOutboxEvents(readCtx, afterID, sseReplayPageSize)
+			if err != nil {
+				break
+			}
+			for _, r := range rows {
+				afterID = r.ID
+				if r.Event.Type == progress.EventAgentDelta {
+					continue
+				}
+				if !Svc.AuthorizeEvent(reqCtx, r.Event.Platform, r.Event.Owner, r.Event.Repo, r.Event.Tenant) {
+					continue
+				}
+				payload, merr := json.Marshal(r.Event)
+				if merr != nil {
+					continue
+				}
+				out = append(out, pkgsse.Event{ID: uint64(r.ID), Type: r.Event.Type, Data: string(payload)})
+				if len(out) >= sseReplayMaxEvents {
+					return out
+				}
+			}
+			if len(rows) < sseReplayPageSize {
+				break
+			}
+		}
+		return out
 	}
 }

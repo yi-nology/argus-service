@@ -44,30 +44,34 @@ func publishStage(r *Runner, task *storage.Task, stage string) {
 	})
 }
 
-// publishOutbox 的包级实现（转发壳见原文件）。
+// publishOutbox 的包级实现（R5 收编）：状态事件只落 outbox，由实例 fanout 环
+// 按 outbox ID 单序发布（SSE 游标回放要求严格递增）；SignalWake 保持本地
+// 毫秒级送达。Store 缺失/落库失败退化为直接 Bus 广播（无游标，live-only）。
 func publishOutbox(r *Runner, ev progress.Event) {
 	ev.ID = progress.NewEventID()
-	if r.EventSeen != nil {
-		r.EventSeen.Add(ev.ID)
-	}
-	r.Bus.Publish(ev)
 	if r.Store == nil {
-		return // 打桩场景无 outbox 面（本地 Bus 已送达）
+		r.Bus.Publish(ev) // 打桩场景无 outbox 面
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	ctx = tenant.NewContext(ctx, ev.Tenant) // 事件自带租户（#110：指标按租户归因）
-	if err := r.Store.AppendOutboxEvent(ctx, ev); err != nil {
+	if _, err := r.Store.AppendOutboxEvent(ctx, ev); err != nil {
 		obs.IncrEventDropped(ctx, "outbox_failed")
 		r.Log.Warn("argus.events.outbox_append_failed", "event", ev.ID, "type", ev.Type, "error", err.Error())
+		r.Bus.Publish(ev) // 降级：本地实时面不因观测面存储失败而中断
+		return
 	}
+	progress.SignalWake()
 }
 
-// publishDelta 的包级实现（转发壳见原文件）：
-//   - DeltaFanout 开（默认，#67）：与可靠事件同管道——本地 Bus 即时 + Outbox
-//     跨实例 fanout 回灌（EventSeen 登记，同实例 at-most-once）。
-//   - DeltaFanout 关（ARGUS_DELTA_FANOUT=0 回滚）：旧 live-only——只发本地 Bus，
-//     不落 outbox、不登记 EventSeen（事件无 ID，行为与 v7.4.x 逐字一致）。
+// publishDelta 的包级实现（R5 收编）：
+//   - DeltaFanout 开（默认，#67）：本地 Bus 即时（流式增量不等 fanout）+ outbox
+//     供他实例回灌；本实例 fanout 按 InstanceID 跳过自己的 delta 行，因此不再
+//     需要手写去重环。
+//   - DeltaFanout 关（ARGUS_DELTA_FANOUT=0 回滚）：旧 live-only——只发本地 Bus。
+//
+// delta 不带 OutboxID：流式帧不参与 SSE 游标（重连回放只补状态事件）。
 func publishDelta(r *Runner, task *storage.Task, d plugin.AgentDelta) {
 	if r.Bus == nil || task == nil {
 		return
@@ -82,7 +86,20 @@ func publishDelta(r *Runner, task *storage.Task, d plugin.AgentDelta) {
 		r.Bus.Publish(ev)
 		return
 	}
-	r.publishOutbox(ev)
+	ev.ID = progress.NewEventID()
+	r.Bus.Publish(ev) // 本地即时（含无 Store 的测试/裸机形态）
+	if r.Store == nil {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	writeCtx = tenant.NewContext(writeCtx, ev.Tenant)
+	if _, err := r.Store.AppendOutboxEvent(writeCtx, ev); err != nil {
+		obs.IncrEventDropped(writeCtx, "outbox_failed")
+		r.Log.Warn("argus.events.outbox_append_failed", "event", ev.ID, "type", ev.Type, "error", err.Error())
+		return
+	}
+	progress.SignalWake()
 }
 
 // postStartMarker 的包级实现（转发壳见原文件）。

@@ -84,22 +84,26 @@ func pruneCommentDeliveries(s *Store, ctx context.Context, cutoff time.Time) (to
 }
 
 // appendOutboxEvent 的包级实现（转发壳见原文件）。
-func appendOutboxEvent(s *Store, ctx context.Context, ev progress.Event) error {
+func appendOutboxEvent(s *Store, ctx context.Context, ev progress.Event) (uint64, error) {
 	// #109：归属列带事件租户（Event.Tenant #105 起流转；旧事件空 = default
 	// 回填语义与全库一致）。
 	row := OutboxEvent{
 		Name: ev.ID, TenantID: tenant.Normalize(ev.Tenant),
 		Platform: ev.Platform, Owner: ev.Owner, Repo: ev.Repo,
-		Type: ev.Type, CreatedAt: time.Now(),
+		Type: ev.Type, InstanceID: s.instanceID(), CreatedAt: time.Now(),
 	}
 	b, err := json.Marshal(ev)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	row.Body = string(b)
-	return s.withWrite(func() error {
+	if err := s.withWrite(func() error {
 		return s.db.WithContext(ctx).Create(&row).Error
-	})
+	}); err != nil {
+		return 0, err
+	}
+	// R5：行 ID 即 SSE 游标（Last-Event-ID）；Create 回填自增主键。
+	return uint64(row.ID), nil
 }
 
 // listOutboxEvents 的包级实现（转发壳见原文件）。
@@ -119,7 +123,7 @@ func listOutboxEvents(s *Store, ctx context.Context, afterID int64, limit int) (
 		if err := jsonUnmarshal([]byte(r.Body), &ev); err != nil {
 			continue // 坏行跳过（fanout 不断流）
 		}
-		out = append(out, OutboxRow{ID: r.ID, Event: ev})
+		out = append(out, OutboxRow{ID: r.ID, InstanceID: r.InstanceID, Event: ev})
 	}
 	return out, nil
 }
