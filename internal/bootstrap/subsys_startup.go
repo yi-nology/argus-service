@@ -10,10 +10,11 @@ import (
 
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/logx"
+	"github.com/oekit/timertask/local"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/health"
 	"github.com/yi-nology/argus/internal/memorykernel"
-	"github.com/yi-nology/argus/internal/poller"
+	"github.com/yi-nology/argus/internal/pollertask"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/tenant"
 )
@@ -81,12 +82,12 @@ func startHealthReportTicker(wm *oekitbootstrap.WorkerManager, store *storage.St
 	log.Info("argus.health.enabled", "interval", cfg.HealthReportInterval.String())
 }
 
-// resolvePollTargets 任务源仓库清单（poller 与 webhook ensure 共用一次解析）。
-func resolvePollTargets(cfg *config.Config, log logx.Logger) []poller.Target {
+// resolvePollTargets 任务源仓库清单（轮询与 webhook ensure 共用一次解析）。
+func resolvePollTargets(cfg *config.Config, log logx.Logger) []pollertask.Target {
 	if cfg.PollRepos == "" {
 		return nil
 	}
-	targets, bad := poller.ParseTargets(cfg.PollRepos)
+	targets, bad := pollertask.ParseTargets(cfg.PollRepos)
 	for _, b := range bad {
 		log.Warn("argus.poller.bad_target", "item", b, "format", "platform:owner/repo")
 	}
@@ -97,7 +98,7 @@ func resolvePollTargets(cfg *config.Config, log logx.Logger) []poller.Target {
 // 不延迟就绪，失败只告警——webhook 是主任务源，poller 兜底仍在。secret 每次
 // 启动重断言（平台侧 write-only 不可比对，轮换自愈靠这里）。
 func ensureWebhooksAtStartup(store *storage.Store, sys *System, cfg *config.Config,
-	log logx.Logger, targets []poller.Target) {
+	log logx.Logger, targets []pollertask.Target) {
 	if !cfg.EnsureWebhook {
 		return
 	}
@@ -108,52 +109,84 @@ func ensureWebhooksAtStartup(store *storage.Store, sys *System, cfg *config.Conf
 	if len(targets) == 0 {
 		return
 	}
-	// 单飞门控（v5.4.8 多副本）：leader_leases 租约互斥——多副本同启时只有
-	// 一个实例刷 48+ 仓 hook API（幂等但翻倍浪费，并发 PUT 同仓 hook 有平台侧
-	// 竞态面）。拿不到 = 他副本正在 ensure：本次启动跳过（hook 已被他副本校准
-	// 过；secret 轮换自愈由持有者重启时覆盖）。holder 用 hostname（pod 名天然
-	// 唯一），ttl 与整体上界同量级。
-	holder, _ := os.Hostname()
-	if ok, lerr := store.TryAcquire(context.Background(), "webhook_ensure", holder, ensureLeaseTTL); lerr != nil {
-		log.Warn("argus.webhook_ensure.lease_failed", "error", lerr.Error(), "hint", "锁面故障照常跑（幂等）")
-		async.GoSafe(func() {
-			ensureWebhooksTenant(context.Background(), sys.SDK, cfg, log, targets, tenantResolver(cfg, sys.Store))
-		})
-	} else if !ok {
-		log.Info("argus.webhook_ensure.skipped_lease", "holder_hint", "他副本持有 ensure 租约，本次启动跳过")
-	} else {
-		async.GoSafe(func() {
-			ensureWebhooksTenant(context.Background(), sys.SDK, cfg, log, targets, tenantResolver(cfg, sys.Store))
-			_ = store.Release(context.Background(), "webhook_ensure", holder)
-		})
-	}
+	async.GoSafe(func() {
+		runWebhookEnsureLeased(context.Background(), store, sys, cfg, log, targets)
+	})
 }
 
-// startPoller 轮询兜底任务源（v3.0.1 改造：平台入站 webhook 不可达环境）。
-// 合并静态 ARGUS_POLL_REPOS 与管理面动态登记的 tenant_repos 清单。
-func startPoller(ctx context.Context, sys *System, store *storage.Store, cfg *config.Config,
-	targets []poller.Target, log logx.Logger, pollElector *oagentworker.LeaderElector) {
+// runWebhookEnsureLeased webhook 巡检（启动期与 timertask 周期 cron 共用）：
+// 多副本单飞租约下跑 ensureWebhooksTenant（v5.4.8）——多副本同启/同 tick 时
+// 只有一个实例刷 48+ 仓 hook API（幂等但翻倍浪费，并发 PUT 同仓 hook 有平台
+// 侧竞态面）。拿不到 = 他副本正在 ensure：本次跳过（secret 轮换自愈由持租约
+// 侧或下一周期覆盖）。锁面故障照常跑（幂等）。holder 用 hostname（pod 名天然
+// 唯一），ttl 与整体上界同量级。
+func runWebhookEnsureLeased(ctx context.Context, store *storage.Store, sys *System, cfg *config.Config,
+	log logx.Logger, targets []pollertask.Target) {
+	holder, _ := os.Hostname()
+	ok, lerr := store.TryAcquire(ctx, "webhook_ensure", holder, ensureLeaseTTL)
+	if lerr != nil {
+		log.Warn("argus.webhook_ensure.lease_failed", "error", lerr.Error(), "hint", "锁面故障照常跑（幂等）")
+		ensureWebhooksTenant(ctx, sys.SDK, cfg, log, targets, tenantResolver(cfg, sys.Store))
+		return
+	}
+	if !ok {
+		log.Info("argus.webhook_ensure.skipped_lease", "holder_hint", "他副本持有 ensure 租约，本次跳过")
+		return
+	}
+	defer func() { _ = store.Release(ctx, "webhook_ensure", holder) }()
+	ensureWebhooksTenant(ctx, sys.SDK, cfg, log, targets, tenantResolver(cfg, sys.Store))
+}
+
+// startPollTask 轮询兜底任务源（Phase 1：timertask local cron 调度面）。
+// 合并静态 ARGUS_POLL_REPOS 与管理面动态登记的 tenant_repos 清单；
+// POLL_INTERVAL<=0 总闸 = 调度器不创建不启动（等价旧实现不拉 ticker）。
+func startPollTask(ctx context.Context, sys *System, store *storage.Store, cfg *config.Config,
+	targets []pollertask.Target, log logx.Logger, pollElector *oagentworker.LeaderElector) {
 	if cfg.PollInterval <= 0 {
 		return
 	}
-	pl := &poller.Poller{
+	sched, err := local.New(local.Config{})
+	if err != nil {
+		log.Warn("argus.polltask.scheduler_init_failed", "error", err.Error())
+		return
+	}
+	pt := &pollertask.Runner{
 		SDK: sys.SDK, Store: store, Targets: targets,
-		Interval: cfg.PollInterval, SkipDraft: cfg.SkipDraft, Log: log, Bus: sys.Bus,
+		SkipDraft: cfg.SkipDraft, Log: log, Bus: sys.Bus,
 		IsLeader: pollElector.IsLeader,
-		DynamicTargets: func(c context.Context) []poller.Target {
+		DynamicTargets: func(c context.Context) []pollertask.Target {
 			rows, err := store.ListTenantRepos(c)
 			if err != nil {
 				return nil
 			}
-			out := make([]poller.Target, 0, len(rows))
+			out := make([]pollertask.Target, 0, len(rows))
 			for _, r := range rows {
-				out = append(out, poller.Target{Platform: r.Platform, Owner: r.Owner, Repo: r.Repo})
+				out = append(out, pollertask.Target{Platform: r.Platform, Owner: r.Owner, Repo: r.Repo})
 			}
 			return out
 		},
 	}
 	if sys.Service != nil {
-		pl.Allowed = sys.Service.PlatformAllowedForTenant
+		pt.Allowed = sys.Service.PlatformAllowedForTenant
 	}
-	pl.Start(ctx)
+	if err := pt.Register(sched, cfg.PollInterval); err != nil {
+		log.Warn("argus.polltask.schedule_failed", "error", err.Error())
+		return
+	}
+	// webhook ensure 巡检并入同一调度面（设计稿 §2.2）：仅轮询形态环境（调度器
+	// 启动时）生效——webhook 直连环境（POLL_INTERVAL=0）保持启动期一次性 ensure
+	// 不变，不给 48+ 仓增加无谓 API 往返。
+	if cfg.EnsureWebhook && cfg.PublicURL != "" && len(targets) > 0 {
+		if err := sched.Schedule("@every "+webhookEnsureSweepInterval.String(), func(c context.Context, _ time.Time) error {
+			runWebhookEnsureLeased(c, store, sys, cfg, log, targets)
+			return nil
+		}); err != nil {
+			log.Warn("argus.polltask.ensure_schedule_failed", "error", err.Error())
+		}
+	}
+	async.GoSafe(func() { _ = sched.Start(ctx) })
+	log.Info("argus.polltask.started",
+		"interval", cfg.PollInterval.String(),
+		"repos", len(targets),
+		"hint", "轮询兜底（timertask local cron）：平台入站 webhook 不可达时的任务来源")
 }

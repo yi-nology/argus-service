@@ -6,21 +6,30 @@ import (
 	"time"
 
 	"github.com/oekit/logx"
+	"github.com/oekit/timertask/local"
 
-	"github.com/yi-nology/argus/internal/poller"
+	"github.com/yi-nology/argus/internal/pollertask"
 )
 
-// v3.0.1 试点改造回归：轮询兜底任务源——发现 PR、同 SHA 幂等、执行后 last_head_sha 拦截。
+// TestScenario12_PollerDedup 轮询兜底任务源回归（Phase 1：timertask local
+// cron 调度面）——发现 PR、同 SHA 幂等、执行后 last_head_sha 拦截。
 func TestScenario12_PollerDedup(t *testing.T) {
 	s := newStack(t, stackOpts{workers: 1})
-	pl := &poller.Poller{
+	pl := &pollertask.Runner{
 		SDK: s.sdk, Store: s.store,
-		Targets:  []poller.Target{{Platform: "gitea", Owner: "acme", Repo: "app"}},
-		Interval: 80 * time.Millisecond, Log: testNopLogger{},
+		Targets: []pollertask.Target{{Platform: "gitea", Owner: "acme", Repo: "app"}},
+		Log:     testNopLogger{},
+	}
+	sched, err := local.New(local.Config{})
+	if err != nil {
+		t.Fatalf("local.New: %v", err)
+	}
+	if err := pl.Register(sched, 80*time.Millisecond); err != nil {
+		t.Fatalf("Register: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pl.Start(ctx)
+	go func() { _ = sched.Start(ctx) }()
 
 	// 等第一个任务被轮询发现并执行完
 	deadline := time.Now().Add(20 * time.Second)

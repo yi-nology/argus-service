@@ -72,7 +72,7 @@ func StartSubsystems(app *oekitbootstrap.App, cfg *config.Config, log logx.Logge
 	startHealthReportTicker(wm, store, sys, cfg, log, instanceID)
 	targets := resolvePollTargets(cfg, log)
 	ensureWebhooksAtStartup(store, sys, cfg, log, targets)
-	startPoller(ctx, sys, store, cfg, targets, log, pollElector)
+	startPollTask(ctx, sys, store, cfg, targets, log, pollElector)
 }
 
 // setupPIIPolicy 出站 PII 脱敏策略装配（v6.16.0，gak pii 全局原子策略）。

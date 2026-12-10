@@ -11,7 +11,7 @@ import (
 	"github.com/yi-nology/go-git-platform/provider"
 
 	"github.com/yi-nology/argus/internal/config"
-	"github.com/yi-nology/argus/internal/poller"
+	"github.com/yi-nology/argus/internal/pollertask"
 )
 
 // hookFake 只实现 WebhookManager 三方法（EnsureWebhook 的消费面）；未覆盖方法借
@@ -68,7 +68,7 @@ func TestEnsureWebhooksCreatesAndPatchesSecret(t *testing.T) {
 			"gitea": {Token: "t", Secret: "s1"},
 		},
 	}
-	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
+	targets := []pollertask.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
 	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets, nil)
 
 	if f.createN != 1 {
@@ -97,7 +97,7 @@ func TestEnsureWebhooksMatchRotatesSecret(t *testing.T) {
 			"gitea": {Token: "t", Secret: "rotated"},
 		},
 	}
-	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
+	targets := []pollertask.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
 	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets, nil)
 
 	if f.createN != 0 {
@@ -124,7 +124,7 @@ func TestEnsureWebhooksConflictNotFailed(t *testing.T) {
 			"gitea": {Token: "t", Secret: "s1"},
 		},
 	}
-	targets := []poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
+	targets := []pollertask.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}
 	sum := ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(), targets, nil)
 
 	if f.createN != 0 || f.updateN != 1 {
@@ -149,7 +149,7 @@ func TestEnsureWebhooksSkipsNoSecret(t *testing.T) {
 		},
 	}
 	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
-		[]poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}, nil)
+		[]pollertask.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}, nil)
 	if f.createN != 0 || f.updateN != 0 {
 		t.Fatalf("缺 secret 应跳过，got create=%d update=%d", f.createN, f.updateN)
 	}

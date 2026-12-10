@@ -39,6 +39,7 @@ require (
 	github.com/oekit/metrics v0.4.3
 	github.com/oekit/middleware v0.27.2
 	github.com/oekit/pkg v0.71.0
+	github.com/oekit/timertask v0.6.3
 	github.com/oekit/tracing v0.5.1
 	github.com/oekit/tracing/gormotel v0.1.0
 	github.com/prometheus/client_golang v1.25.0

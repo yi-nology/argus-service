@@ -1,4 +1,4 @@
-package poller
+package pollertask
 
 import (
 	"context"
@@ -33,7 +33,7 @@ func TestPollerThreeStrikeActuallySkipsDuringCooldown(t *testing.T) {
 	store := newTestStore(t)
 	plat := &counting404Provider{}
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
-	p := &Poller{
+	p := &Runner{
 		SDK:     argusctx.NewSDKCtxStubbed(nil, map[string]provider.Provider{"gitea": plat}),
 		Store:   store,
 		Targets: []Target{{Platform: "gitea", Owner: "o", Repo: "gone"}},
@@ -73,7 +73,7 @@ func TestPollerMergesDynamicTargetsAndTenantEvent(t *testing.T) {
 	ch, unsub := subscribeEvents(t, bus)
 	defer unsub()
 
-	p := &Poller{
+	p := &Runner{
 		SDK:      argusctx.NewSDKCtxStubbed(nil, map[string]provider.Provider{"gitea": plat}),
 		Store:    store,
 		Targets:  []Target{{Platform: "gitea", Owner: "org", Repo: "static"}},

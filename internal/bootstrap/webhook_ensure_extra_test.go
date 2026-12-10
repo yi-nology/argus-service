@@ -12,7 +12,7 @@ import (
 	"github.com/yi-nology/go-git-platform/model"
 
 	"github.com/yi-nology/argus/internal/config"
-	"github.com/yi-nology/argus/internal/poller"
+	"github.com/yi-nology/argus/internal/pollertask"
 )
 
 func TestEnsureWebhooksSkipsAndFailsBranches(t *testing.T) {
@@ -25,7 +25,7 @@ func TestEnsureWebhooksSkipsAndFailsBranches(t *testing.T) {
 			"custom": {Token: "t", Secret: "s"},
 		},
 	}
-	targets := []poller.Target{
+	targets := []pollertask.Target{
 		{Platform: "missing-platform", Owner: "o", Repo: "r"}, // provider 不可用
 		{Platform: "gitea", Owner: "o", Repo: "r"},            // 缺 token
 		{Platform: "custom", Owner: "o", Repo: "r"},           // 无事件词表
@@ -57,7 +57,7 @@ func TestEnsureWebhooksNonConflictFailureCounted(t *testing.T) {
 		Platforms: map[string]config.PlatformConfig{"gitea": {Token: "t", Secret: "s"}},
 	}
 	sum := ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
-		[]poller.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}, nil)
+		[]pollertask.Target{{Platform: "gitea", Owner: "o", Repo: "r"}}, nil)
 	if sum.failed != 1 || sum.conflict != 0 {
 		t.Fatalf("非冲突失败应计 failed 不计 conflict: %+v", sum)
 	}
@@ -82,7 +82,7 @@ func TestEnsureWebhooksContinuesAfterFailure(t *testing.T) {
 		},
 	}
 	sum := ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f, "github": okFake},
-		cfg, logx.Nop(), []poller.Target{
+		cfg, logx.Nop(), []pollertask.Target{
 			{Platform: "gitea", Owner: "o", Repo: "r1"},
 			{Platform: "github", Owner: "o", Repo: "r2"},
 		}, nil)
@@ -100,7 +100,7 @@ func TestEnsureWebhooksTenantDestinationMapped(t *testing.T) {
 	resolve := tenantDestResolver(cfg)
 	f := &hookFake{}
 	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
-		[]poller.Target{{Platform: "gitea", Owner: "mapped", Repo: "r"}}, resolve)
+		[]pollertask.Target{{Platform: "gitea", Owner: "mapped", Repo: "r"}}, resolve)
 	if f.created.URL != "http://tenant-a-hook:8899/webhook/gitea" || f.created.Secret != "tenant-sec" {
 		t.Fatalf("映射仓应用租户基址+密钥: %+v", f.created)
 	}
@@ -112,7 +112,7 @@ func TestEnsureWebhooksTenantDestinationPlain(t *testing.T) {
 	resolve := tenantDestResolver(cfg)
 	f := &hookFake{}
 	ensureWebhooksTenant(context.Background(), stubSDK{"gitea": f}, cfg, logx.Nop(),
-		[]poller.Target{{Platform: "gitea", Owner: "plain", Repo: "r"}}, resolve)
+		[]pollertask.Target{{Platform: "gitea", Owner: "plain", Repo: "r"}}, resolve)
 	if f.created.URL != "http://global:8899/webhook/gitea" || f.created.Secret != "global-sec" {
 		t.Fatalf("未映射仓应回落全局: %+v", f.created)
 	}
