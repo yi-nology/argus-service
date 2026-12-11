@@ -10,12 +10,22 @@ import (
 	"time"
 
 	"github.com/yi-nology/argus/internal/domain"
+	"github.com/yi-nology/argus/internal/severity"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
-// severityRank 级别降序权重（critical 最高）。未知级别按最低处理（宁静默
-// 不误报高档——渲染面另有 unknown 计数）。
-var severityRank = map[string]int{"critical": 4, "high": 3, "medium": 2, "low": 1}
+// severityRank 权重走 internal/severity 单源（#16 后半批次 1：此前本包手写
+// map 与 reposettings 词表、evalq 表序三处漂移风险——词表/序/地板判定同源）。
+var severityRank = func() func(string) int {
+	legacy := func(sev string) int {
+		r := severity.Rank(sev)
+		if r < 0 {
+			return 0 // 未知级别按最低处理（宁静默不误报高档），与原 map miss→0 逐字兼容
+		}
+		return r + 1 // 词表 index 0 起 → 旧 map 1 起
+	}
+	return legacy
+}()
 
 // replyFilterStats 回复面过滤统计（v8.4.1）：报告尾注要如实告知静默了多少条、
 // 为什么静默——v8.4.0 只落日志不落报告，「保留计数」的承诺在默认 standard
@@ -37,10 +47,10 @@ func filterFindingsForReply(in []domain.Finding, cap int, floor string) ([]domai
 	var st replyFilterStats
 	out := in
 	if floor != "" {
-		minRank := severityRank[floor]
+		minRank := severityRank(floor)
 		kept := make([]domain.Finding, 0, len(in))
 		for _, f := range in {
-			if severityRank[f.Severity] >= minRank {
+			if severityRank(f.Severity) >= minRank {
 				kept = append(kept, f)
 			} else {
 				st.Floor++
@@ -53,7 +63,7 @@ func filterFindingsForReply(in []domain.Finding, cap int, floor string) ([]domai
 		copy(sorted, out)
 		// 稳定排序：severity 降序，同级保原序
 		sort.SliceStable(sorted, func(i, j int) bool {
-			return severityRank[sorted[i].Severity] > severityRank[sorted[j].Severity]
+			return severityRank(sorted[i].Severity) > severityRank(sorted[j].Severity)
 		})
 		st.Cap = len(out) - cap
 		out = sorted[:cap]
