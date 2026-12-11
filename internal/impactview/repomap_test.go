@@ -64,6 +64,19 @@ func TestRepoMapShellSourceCrossDir(t *testing.T) {
 	}
 }
 
+// TestRepoMapYAMLPathRefSourceAggregates YAML/Helm 路径引用（kustomize
+// resources/patches）按 RelSource 聚合（文件装载语义，2026-12-11 校准——
+// 此前误记 RelImport）。
+func TestRepoMapYAMLPathRefSourceAggregates(t *testing.T) {
+	dir := t.TempDir()
+	rmWrite(t, dir, "base/base.yaml", "apiVersion: v1\nkind: ConfigMap\n")
+	rmWrite(t, dir, "overlays/prod/kustomization.yaml", "resources:\n- ../../base/base.yaml\n")
+	s := BuildRepoMap(dir, 5*time.Second)
+	if edgeOf(s, RelSource) == 0 {
+		t.Fatalf("kustomize 路径引用应按 RelSource 聚合: %+v", s.Edges)
+	}
+}
+
 func TestRepoMapSQLLineageAggregates(t *testing.T) {
 	dir := t.TempDir()
 	rmWrite(t, dir, "sql/01.sql", "CREATE TABLE iam_tenant (id int);\n")

@@ -132,8 +132,9 @@ func appendGoImportGraph(b *repoMapBuilder, dir string) {
 	}
 }
 
-// appendScriptGraphEdges source/import 装载（文件对→目录对聚合：shell 走
-// RelSource，py/js/ts/rust/jvm/c-family 走 RelImport）+ SQL 表血缘目录对边。
+// appendScriptGraphEdges source/import 装载（文件对→目录对聚合：shell 与
+// YAML/Helm 路径引用走 RelSource，py/js/ts/rust/jvm/c-family/Vue 走
+// RelImport）+ SQL 表血缘目录对边。
 func appendScriptGraphEdges(b *repoMapBuilder, dir string, deadline time.Time) {
 	sg := scanScripts(dir, deadline)
 	if sg == nil {
@@ -144,7 +145,11 @@ func appendScriptGraphEdges(b *repoMapBuilder, dir string, deadline time.Time) {
 		td := relDir(target)
 		for _, f := range files {
 			rel := RelImport
-			if codeintel.HasExt(codeintel.ShellExts, strings.ToLower(filepath.Ext(f))) {
+			ext := strings.ToLower(filepath.Ext(f))
+			if codeintel.HasExt(codeintel.ShellExts, ext) || codeintel.HasExt(yamlExts, ext) {
+				// shell source 与 YAML/Helm 路径引用同为「文件装载」语义：
+				// kustomize resources/patches 引用记 RelSource（2026-12-11 实弹
+				// 校准——此前误记 RelImport）。
 				rel = RelSource
 			}
 			if b.addEdge(rel, relDir(f), td) {
