@@ -2804,6 +2804,362 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /review-policies:
+    post:
+      summary: "ReviewPolicyService.CreateReviewPolicy"
+      operationId: "ReviewPolicyService_CreateReviewPolicy"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CreateReviewPolicyResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "ReviewPolicyService.ListReviewPolicies"
+      operationId: "ReviewPolicyService_ListReviewPolicies"
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewPoliciesResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /review-policies/{policyId}:
+    get:
+      summary: "ReviewPolicyService.GetReviewPolicy"
+      operationId: "ReviewPolicyService_GetReviewPolicy"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GetReviewPolicyResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    put:
+      summary: "ReviewPolicyService.UpdateReviewPolicy"
+      operationId: "ReviewPolicyService_UpdateReviewPolicy"
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UpdateReviewPolicyResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "ReviewPolicyService.DeleteReviewPolicy"
+      operationId: "ReviewPolicyService_DeleteReviewPolicy"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteReviewPolicyResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /review-policies/{policyId}/publish:
+    post:
+      summary: "ReviewPolicyService.PublishReviewPolicy"
+      operationId: "ReviewPolicyService_PublishReviewPolicy"
+      parameters:
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PublishReviewPolicyResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /review-policies/{policyId}/rollback:
+    post:
+      summary: "ReviewPolicyService.RollbackReviewPolicy"
+      operationId: "ReviewPolicyService_RollbackReviewPolicy"
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/RollbackReviewPolicyResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /review-policies/{policyId}/versions:
+    get:
+      summary: "ReviewPolicyService.ListReviewPolicyVersions"
+      operationId: "ReviewPolicyService_ListReviewPolicyVersions"
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewPolicyVersionsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /repo-policy-binding:
+    put:
+      summary: "ReviewPolicyService.UpsertReviewPolicyBinding"
+      operationId: "ReviewPolicyService_UpsertReviewPolicyBinding"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertReviewPolicyBindingRequest"
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UpsertReviewPolicyBindingResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+    get:
+      summary: "ReviewPolicyService.GetReviewPolicyBinding"
+      operationId: "ReviewPolicyService_GetReviewPolicyBinding"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GetReviewPolicyBindingResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /repo-policy-bindings:
+    get:
+      summary: "ReviewPolicyService.ListReviewPolicyBindings"
+      operationId: "ReviewPolicyService_ListReviewPolicyBindings"
+      parameters:
+        - name: policy_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ListReviewPolicyBindingsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -4141,6 +4497,72 @@ components:
           items:
             $ref: "#/components/schemas/ReviewWorkflowBinding"
     DryRunReviewWorkflowResponse:
+      type: object
+    ReviewPolicy:
+      type: object
+    ReviewPolicyVersion:
+      type: object
+    ReviewPolicyBinding:
+      type: object
+    CreateReviewPolicyResponse:
+      type: object
+      required: [policy]
+      properties:
+        policy:
+          $ref: "#/components/schemas/ReviewPolicy"
+    GetReviewPolicyResponse:
+      type: object
+      required: [policy]
+      properties:
+        policy:
+          $ref: "#/components/schemas/ReviewPolicy"
+    UpdateReviewPolicyResponse:
+      type: object
+      required: [policy]
+      properties:
+        policy:
+          $ref: "#/components/schemas/ReviewPolicy"
+    DeleteReviewPolicyResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+    ListReviewPoliciesRequest:
+      type: object
+      properties:
+        status:
+          type: string
+        query:
+          type: string
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+    ListReviewPoliciesResponse:
+      type: object
+    PublishReviewPolicyResponse:
+      type: object
+    RollbackReviewPolicyResponse:
+      type: object
+    ListReviewPolicyVersionsResponse:
+      type: object
+    UpsertReviewPolicyBindingRequest:
+      type: object
+    UpsertReviewPolicyBindingResponse:
+      type: object
+      required: [binding]
+      properties:
+        binding:
+          $ref: "#/components/schemas/ReviewPolicyBinding"
+    GetReviewPolicyBindingResponse:
+      type: object
+      properties:
+        binding:
+          $ref: "#/components/schemas/ReviewPolicyBinding"
+    ListReviewPolicyBindingsResponse:
       type: object
     CreateTaskRequest:
       type: object

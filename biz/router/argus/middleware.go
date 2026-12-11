@@ -598,3 +598,57 @@ func _updateharnessprofileMw() []app.HandlerFunc {
 func _createharnessprofileMw() []app.HandlerFunc {
 	return authMw() // 🔒 V13.3 /harness-profiles 读写组（写 admin 档由 requiredScope 收口）
 }
+
+func _getreviewpolicybindingMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _upsertreviewpolicybindingMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listreviewpolicybindingsMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _review_policiesMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _listreviewpoliciesMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _policyidMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _deletereviewpolicyMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _publishreviewpolicyMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _rollbackreviewpolicyMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _listreviewpolicyversionsMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _getreviewpolicyMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _updatereviewpolicyMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}
+
+func _createreviewpolicyMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
+}

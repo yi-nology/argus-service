@@ -28,9 +28,17 @@ func mapRPolicyErr(err error) error {
 	return err
 }
 
-// createReviewPolicy 新建草稿。
+// createReviewPolicy 新建草稿（slug 同租户唯一冲突归一 ErrConflict——
+// SQLite 2067 / MySQL 1062 / PG 23505 三方言由 isDuplicateKeyErr 统一识别，
+// service 层转 409）。
 func createReviewPolicy(s *Store, ctx context.Context, p *ReviewPolicy) error {
-	return s.db.WithContext(ctx).Create(p).Error
+	if err := s.db.WithContext(ctx).Create(p).Error; err != nil {
+		if isDuplicateKeyErr(err) {
+			return fmt.Errorf("%w: slug 已存在", ErrConflict)
+		}
+		return err
+	}
+	return nil
 }
 
 // getReviewPolicy 按 ID（软删排除）。

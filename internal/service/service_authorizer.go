@@ -170,6 +170,18 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"POST", "/harness-profiles/:profileId/publish", AuthzGateExempt, "发布执行画像版本（admin 档）"},
 	{"POST", "/harness-profiles/:profileId/rollback", AuthzGateExempt, "回滚执行画像版本（admin 档）"},
 	{"GET", "/harness-profiles/:profileId/versions", AuthzGateExempt, "执行画像版本历史（read 档）"},
+	// —— #16 后半 ReviewPolicy 注册面：租户级实体 + 仓库坐标绑定；写 admin / 读 read ——
+	{"POST", "/review-policies", AuthzGateExempt, "创建审查策略（admin 档）"},
+	{"GET", "/review-policies", AuthzGateExempt, "审查策略列表（read 档）"},
+	{"GET", "/review-policies/:policyId", AuthzGateExempt, "审查策略详情（read 档）"},
+	{"PUT", "/review-policies/:policyId", AuthzGateExempt, "更新审查策略（admin 档）"},
+	{"DELETE", "/review-policies/:policyId", AuthzGateExempt, "软删除审查策略（admin 档）"},
+	{"POST", "/review-policies/:policyId/publish", AuthzGateExempt, "发布审查策略版本（admin 档）"},
+	{"POST", "/review-policies/:policyId/rollback", AuthzGateExempt, "回滚审查策略版本（admin 档）"},
+	{"GET", "/review-policies/:policyId/versions", AuthzGateExempt, "审查策略版本历史（read 档）"},
+	{"PUT", "/repo-policy-binding", AuthzGateExempt, "绑定仓库坐标到策略（admin 档）"},
+	{"GET", "/repo-policy-binding", AuthzGateExempt, "查坐标绑定（read 档）"},
+	{"GET", "/repo-policy-bindings", AuthzGateExempt, "按策略列绑定（read 档）"},
 	// —— T2 受控合并：坐标在查询串/body，仓库维度在方法内 Authorize 收口 ——
 	{"GET", "/merges/eligibility", AuthzGateRepo, "合并资格只读查询（方法内 Authorize）"},
 	{"POST", "/merges/preview", AuthzGateRepo, "合并候选预检（方法内 Authorize）"},
