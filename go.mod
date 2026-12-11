@@ -1,6 +1,6 @@
 module github.com/yi-nology/argus
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/apache/thrift v0.13.0
@@ -12,24 +12,24 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/mark3labs/mcp-go v1.7.0
-	github.com/oagentkit/agent v0.17.1
-	github.com/oagentkit/guardx v0.32.0
-	github.com/oagentkit/llm v0.27.0
-	github.com/oagentkit/mcpkit v0.15.1
-	github.com/oagentkit/obs v0.9.18
+	github.com/mark3labs/mcp-go v1.9.0
+	github.com/oagentkit/agent v0.18.1
+	github.com/oagentkit/guardx v0.32.1
+	github.com/oagentkit/llm v0.27.2
+	github.com/oagentkit/mcpkit v0.16.0
+	github.com/oagentkit/obs v0.11.2
 	github.com/oagentkit/queue v0.13.2
-	github.com/oagentkit/rag v0.13.0
+	github.com/oagentkit/rag v0.13.2
 	github.com/oagentkit/runtime v0.14.1
-	github.com/oagentkit/skillkit v0.10.7
+	github.com/oagentkit/skillkit v0.10.10
 	github.com/oagentkit/textx v0.14.1
 	github.com/oagentkit/textx/gotyped v0.13.0
-	github.com/oagentkit/toolgate v0.17.6
+	github.com/oagentkit/toolgate v0.18.0
 	github.com/oagentkit/toolname v0.2.1
-	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
+	github.com/oagentkit/tools v0.18.0
 	github.com/oekit/authx v0.17.2
 	github.com/oekit/bootstrap v0.9.2
-	github.com/oekit/concurrency v0.45.0
+	github.com/oekit/concurrency v0.46.0
 	github.com/oekit/core v0.23.0
 	github.com/oekit/data v0.26.2
 	github.com/oekit/gormx v0.16.1
@@ -38,7 +38,7 @@ require (
 	github.com/oekit/logx v0.15.1
 	github.com/oekit/metrics v0.4.3
 	github.com/oekit/middleware v0.30.1
-	github.com/oekit/pkg v0.76.0
+	github.com/oekit/pkg v0.78.0
 	github.com/oekit/timertask v0.6.4
 	github.com/oekit/tracing v0.6.0
 	github.com/oekit/tracing/gormotel v0.1.0
@@ -46,7 +46,7 @@ require (
 	github.com/prometheus/client_model v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/yi-nology/agent-memory v0.16.0
-	github.com/yi-nology/go-git-platform v1.2.0
+	github.com/yi-nology/go-git-platform v1.13.2
 	github.com/yi-nology/go-gitcode v0.18.0
 	github.com/yi-nology/goagent-kernel v0.95.0
 	github.com/yi-nology/goagent-runtime v0.13.0
@@ -67,7 +67,7 @@ require (
 	codeberg.org/mvdkleijn/forgejo-sdk/forgejo/v3 v3.0.0 // indirect
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
-	gitea.dev/sdk v1.5.1 // indirect
+	gitea.dev/sdk v1.5.2 // indirect
 	github.com/42wim/httpsig v1.3.0 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
@@ -209,7 +209,7 @@ require (
 	github.com/yi-nology/go-gongfeng v0.6.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	gitlab.com/gitlab-org/api/client-go/v3 v3.53.0 // indirect
+	gitlab.com/gitlab-org/api/client-go/v3 v3.63.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0 // indirect
@@ -230,7 +230,7 @@ require (
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20261119141654-b15d094f3610 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
@@ -242,7 +242,7 @@ require (
 	modernc.org/libc v1.82.2 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.0 // indirect
-	modernc.org/sqlite v1.62.0 // indirect
+	modernc.org/sqlite v1.64.0 // indirect
 )
 
 replace github.com/apache/thrift => github.com/apache/thrift v0.13.0
