@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/yi-nology/argus/internal/severity"
 )
 
 // maxKnobValue 旋钮防呆上限（int 溢出防线；1e9 token/字符在真实部署下不可能触达）。
@@ -180,17 +182,10 @@ func Parse(data []byte) (*Settings, error) {
 			return nil, fmt.Errorf("%s 须为 1~%d 的正整数，得到 %d", name, limit, *v)
 		}
 	}
-	// severity_floor 词表校验（前后端契约单源：写错档位比不生效更危险）。
+	// severity_floor 词表校验（severity.Parse 单源：写错档位比不生效更危险）。
 	if s.SeverityFloor != nil {
-		ok := false
-		for _, w := range severityFloorVocab {
-			if *s.SeverityFloor == w {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return nil, fmt.Errorf("severity_floor 非法（词表 %v）: %q", severityFloorVocab, *s.SeverityFloor)
+		if _, err := severity.Parse(*s.SeverityFloor); err != nil {
+			return nil, fmt.Errorf("severity_floor 非法: %w", err)
 		}
 	}
 	// effort 分档词表校验（G7）：档位写错等于配置静默无效，形状层先挡。
@@ -342,10 +337,13 @@ const (
 	maxFindingsCap = 50
 )
 
-// 级别地板词表（severity 升序；地板以下 findings 静默只留计数）。
-// 与 domain.Finding.Severity 词表对齐（词表门禁 harness-word-table 已钉，
-// 此处为导出消费面——前后端契约单源）。
-var severityFloorVocab = []string{"critical", "high", "medium", "low"}
-
 // SeverityFloorVocab 导出地板词表（前端 Segmented 选项与校验同源）。
-func SeverityFloorVocab() []string { return severityFloorVocab }
+// 降序输出（critical 在前，前端契约不变）；词表与序走 internal/severity
+// 单源（#16 后半批次 1：词表/权重/地板判定三消费面同源防漂移）。
+func SeverityFloorVocab() []string {
+	v := severity.Vocab()
+	for i, j := 0, len(v)-1; i < j; i, j = i+1, j-1 {
+		v[i], v[j] = v[j], v[i]
+	}
+	return v
+}

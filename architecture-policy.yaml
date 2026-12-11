@@ -37,6 +37,18 @@ modules:
     owner: argus
     managed: true
     notes: HarnessProfile 执行画像契约（V13.3）——schema v1 严格解析 + 词表复用 bot（执行边界/沙箱/状态）；发布编排与 harness 信任锚在 service/runner
+  - id: severity
+    roots: [internal/severity]
+    requires: []
+    owner: argus
+    managed: true
+    notes: severity 词表/权重/地板判定单源（#16 后半批次 1）——reposettings 词表与 runner 权重此前手写三处漂移风险；L0 纯词表零依赖
+  - id: rpolicy
+    roots: [internal/rpolicy]
+    requires: [severity]
+    owner: argus
+    managed: true
+    notes: ReviewPolicy 审查策略契约（#16 后半 / V13.4）——schema v1 严格解析，词表复用 severity 单源；发布/绑定编排与信任锚在 service/存储层
   - id: argusctx
     roots: [internal/argusctx]
     requires: [config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress]
@@ -335,12 +347,12 @@ modules:
     managed: true
   - id: reposettings
     roots: [internal/reposettings]
-    requires: []
+    requires: [severity]
     owner: argus
     managed: true
   - id: runner
     roots: [internal/runner]
-    requires: [argusctx, bot, codeowners, config, dispatch, domain, hprofile, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, requirement, reviewflow, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
+    requires: [argusctx, bot, codeowners, config, dispatch, domain, hprofile, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, severity, requirement, reviewflow, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
     owner: argus
     managed: true
   - id: sastscan
@@ -565,6 +577,8 @@ thresholds:
   enforce: true
   scan_roots:
     - internal/acpxsandbox
+    - internal/rpolicy
+    - internal/severity
     - internal/agentstream
     - internal/argusctx
     - internal/bootstrap

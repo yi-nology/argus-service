@@ -784,3 +784,4 @@ CREATE TABLE IF NOT EXISTS `harness_profile_versions` (
     UNIQUE KEY `idx_hprofile_version` (`profile_id`, `version`),
     KEY `idx_harness_profile_versions_tenant_id` (`tenant_id`)
 );
+

@@ -296,7 +296,7 @@ type SeverityReport struct {
 // severityOrder 分严重度表行序：词表按严重度降序在前（critical 自 v5.5.0 起在
 // 域词表内，数据出现才出行），其余（含未标注 unspecified / 模型自造档位）按
 // 字典序垫底。
-var severityOrder = []string{"critical", "high", "medium", "low"}
+var severityOrder = []string{"critical", "high", "medium", "low"} // 与 internal/severity.Vocab() 反向同源（L0 零 internal 依赖红线，此处仅注释对照防漂移，test/evalq 数据集门禁可加等值断言）
 
 // severityAlways 恒出行的词表行：即使无样本报该档也出行（表形态稳定，零分母
 // 置 0 口径与 Metrics 一致）。
