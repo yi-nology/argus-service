@@ -32,8 +32,8 @@ func TestDecisionConclusion(t *testing.T) {
 		{"", 0, 0, 0, DecisionCondGo},
 	}
 	for _, c := range cases {
-		if got := decisionConclusion(c.verdict, c.critical, c.high, c.total); got != c.want {
-			t.Fatalf("decisionConclusion(%q,%d,%d,%d)=%q want %q", c.verdict, c.critical, c.high, c.total, got, c.want)
+		if got := decisionConclusion(c.verdict, c.critical, c.high, c.total, false); got != c.want {
+			t.Fatalf("decisionConclusion(%q,%d,%d,%d,false)=%q want %q", c.verdict, c.critical, c.high, c.total, got, c.want)
 		}
 	}
 }
@@ -142,4 +142,41 @@ func prContextStub() *plugin.PRContext {
 }
 func workflowOutStub() *plugin.WorkflowOutput {
 	return &plugin.WorkflowOutput{Verdict: "comment"}
+}
+
+// #16 后半批次 4：advisory 语义 + minImpactRisk 风险下限。
+func TestDecisionConclusionAdvisory(t *testing.T) {
+	// advisory=true：request_changes/critical 不再 No-Go——零意见 Go、有意见 CondGo
+	if got := decisionConclusion("request_changes", 3, 5, 8, true); got != DecisionCondGo {
+		t.Fatalf("advisory request_changes 应 CondGo，得到 %q", got)
+	}
+	if got := decisionConclusion("approve", 2, 0, 2, true); got != DecisionCondGo {
+		t.Fatalf("advisory critical 应 CondGo，得到 %q", got)
+	}
+	if got := decisionConclusion("approve", 0, 0, 0, true); got != DecisionGo {
+		t.Fatalf("advisory 零意见应 Go，得到 %q", got)
+	}
+	// advisory=false 保持原语义（回归）
+	if got := decisionConclusion("request_changes", 0, 0, 0, false); got != DecisionNoGo {
+		t.Fatalf("非 advisory request_changes 应 No-Go，得到 %q", got)
+	}
+}
+
+func TestRiskBelowFloor(t *testing.T) {
+	cases := []struct {
+		taskRisk, floor string
+		want            bool
+	}{
+		{"low", "medium", true},     // 风险低于下限 → advisory 化
+		{"medium", "medium", false}, // 等档不触发
+		{"high", "medium", false},   // 高于下限不触发
+		{"", "medium", false},       // 未知风险不触发（防静默漏审）
+		{"low", "", false},          // floor 空 = 不限
+		{"bogus", "medium", false},  // 词表外不触发
+	}
+	for _, c := range cases {
+		if got := riskBelowFloor(c.taskRisk, c.floor); got != c.want {
+			t.Fatalf("riskBelowFloor(%q,%q)=%v want %v", c.taskRisk, c.floor, got, c.want)
+		}
+	}
 }
