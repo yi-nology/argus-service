@@ -32,7 +32,10 @@ type reviewPlanSnapshot struct {
 	Explicit  bool              `json:"explicit,omitempty"`
 	Bots      []snapshotBot     `json:"bots,omitempty"`
 	Workflow  *snapshotWorkflow `json:"workflow,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
+	// PolicyAnchor 绑定 ReviewPolicy 冻结锚 slug@version（#16 后半批次 4：
+	// 供报告追溯本任务采用的策略基线；重放反查防漂移为后续增强）。
+	PolicyAnchor string    `json:"policy_anchor,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type snapshotBot struct {
@@ -224,13 +227,14 @@ func (r *Runner) savePlanSnapshot(ctx context.Context, task *storage.Task, pr *p
 		return
 	}
 	snap := &reviewPlanSnapshot{
-		Schema:    reviewPlanSnapshotSchema,
-		TaskID:    task.ID,
-		HeadSHA:   strings.TrimSpace(pr.HeadSHA),
-		Execution: knobs.reviewExecution,
-		Harness:   knobs.reviewHarness,
-		Explicit:  plan.Explicit,
-		CreatedAt: time.Now().UTC(),
+		Schema:       reviewPlanSnapshotSchema,
+		TaskID:       task.ID,
+		HeadSHA:      strings.TrimSpace(pr.HeadSHA),
+		Execution:    knobs.reviewExecution,
+		Harness:      knobs.reviewHarness,
+		Explicit:     plan.Explicit,
+		PolicyAnchor: knobs.policyAnchor,
+		CreatedAt:    time.Now().UTC(),
 	}
 	if plan.Delegated && len(plan.Bots) == 1 {
 		snap.Delegated = &snapshotBot{Slug: plan.Bots[0].Slug, Version: plan.Bots[0].Version,

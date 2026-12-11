@@ -43,6 +43,17 @@ type taskKnobs struct {
 	reviewExecution string
 	// reviewHarness delegated 模式使用的已装配插件名（空 = 未指定，fail-closed）。
 	reviewHarness string
+	// advisory ReviewPolicy 绑定层：true=整任务降级 advisory（findings 不阻断
+	// 裁决）。层级：实例默认 < 绑定 policy@version < repo_settings KV（#16 后半
+	// 批次 4）；repo 无对应热修字段，故只受 policy 单层控制。
+	advisory bool
+	// minImpactRisk ReviewPolicy 绑定层：任务级影响风险下限（low<medium<high；
+	// 空=不限）。与 workflow when.min_impact_risk 分工：when 是步骤路由、本字段
+	// 是任务级裁决面输入（设计稿 §五）。
+	minImpactRisk string
+	// policyAnchor 绑定策略快照锚（slug@version，ReviewPlanSnapshot 冻结语义：
+	// 同 head 重试不漂移；空 = 未绑定）。落任务 artifacts 供报告追溯。
+	policyAnchor string
 }
 
 // loadTaskKnobs 加载并合并：无覆盖行 / 读失败 / 落库值损坏 一律降级全局默认。

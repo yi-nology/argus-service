@@ -12,6 +12,7 @@ import (
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
+	"github.com/yi-nology/argus/internal/rpolicy"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/worker"
 )
@@ -186,5 +187,86 @@ func TestResolveEffortAdaptive(t *testing.T) {
 		if got := resolveEffort(v, big); got != v {
 			t.Fatalf("%q 应原样返回, got %q", v, got)
 		}
+	}
+}
+
+// ---- #16 后半批次 4：ReviewPolicy 绑定层三层叠解析 ----
+
+// seedBoundPolicy 建策略 → 发布 → 绑定坐标（返回 policy ID）。
+func seedBoundPolicy(t *testing.T, store *storage.Store, slug, cfgJSON string, publish bool) string {
+	t.Helper()
+	ctx := context.Background()
+	p := &storage.ReviewPolicy{
+		TenantID: "default", ID: storage.NewReviewPolicyID(), Slug: slug,
+		Name: "策略 " + slug, Status: rpolicy.StatusDraft,
+		SchemaVersion: rpolicy.SchemaV1, ConfigJSON: cfgJSON, CreatedBy: "t",
+	}
+	if err := store.CreateReviewPolicy(ctx, p); err != nil {
+		t.Fatalf("create policy: %v", err)
+	}
+	if publish {
+		if _, err := store.PublishReviewPolicyVersion(ctx, p.ID, 0, cfgJSON, "", "t"); err != nil {
+			t.Fatalf("publish: %v", err)
+		}
+	}
+	if err := store.UpsertReviewPolicyBinding(ctx, storage.ReviewPolicyBindingUpsert{
+		TenantID: "default", PolicyID: p.ID,
+		Platform: "gitea", Owner: "acme", Repo: "web", CreatedBy: "t",
+	}); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	return p.ID
+}
+
+func TestLoadTaskKnobsPolicyLayerThreeTier(t *testing.T) {
+	r, store, ctx := knobsTestRunner(t)
+	task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "acme", "web", "1")
+	cfg := `{"schema_version":"argus.review_policy/v1","slug":"strict","name":"s",` +
+		`"severity_floor":"high","findings_cap":20,"report_mode":"both",` +
+		`"report_template":"smooth","advisory":true,"min_impact_risk":"medium"}`
+	seedBoundPolicy(t, store, "strict", cfg, true)
+
+	// 层 2 单独生效（无 repo 覆盖）：policy 值全落
+	k := r.loadTaskKnobs(ctx, task)
+	if k.severityFloor != "high" || k.findingsCap != 20 ||
+		k.reportMode != "both" || k.reportTemplate != "smooth" ||
+		!k.advisory || k.minImpactRisk != "medium" {
+		t.Fatalf("policy 层未生效: %+v", k)
+	}
+	if !strings.HasPrefix(k.policyAnchor, "strict@v") {
+		t.Fatalf("快照锚失真: %q", k.policyAnchor)
+	}
+
+	// 层 3 repo 热修覆盖 policy（repo 优先——信任分层红线）
+	seedRepoSetting(t, store, "gitea", "acme", "web",
+		`{"severity_floor":"critical","findings_cap":5}`)
+	k = r.loadTaskKnobs(ctx, task)
+	if k.severityFloor != "critical" || k.findingsCap != 5 {
+		t.Fatalf("repo 应覆盖 policy: %+v", k)
+	}
+	// repo 未设置的维度仍取 policy（分维度叠加而非整体替换）
+	if k.reportMode != "both" || !k.advisory || k.minImpactRisk != "medium" {
+		t.Fatalf("repo 未设维度应保持 policy 值: %+v", k)
+	}
+}
+
+func TestLoadTaskKnobsPolicyTrustAnchorDegrade(t *testing.T) {
+	r, store, ctx := knobsTestRunner(t)
+	task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "acme", "web", "1")
+	cfg := `{"schema_version":"argus.review_policy/v1","slug":"ghost","name":"g",` +
+		`"severity_floor":"high"}`
+	// 未发布绑定 → 信任锚 fail-open 降级默认（绑定层是增强面）
+	seedBoundPolicy(t, store, "ghost", cfg, false)
+
+	k := r.loadTaskKnobs(ctx, task)
+	if k.severityFloor != "" || k.findingsCap != 0 || k.policyAnchor != "" {
+		t.Fatalf("未发布绑定应降级默认: %+v", k)
+	}
+
+	// 无绑定坐标 → 同样默认
+	task2 := storage.NewTask(domain.TaskKindCodeReview, "gitea", "acme", "other", "1")
+	k2 := r.loadTaskKnobs(ctx, task2)
+	if k2.policyAnchor != "" {
+		t.Fatalf("无绑定应无锚: %+v", k2)
 	}
 }
