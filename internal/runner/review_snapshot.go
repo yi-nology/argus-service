@@ -94,6 +94,23 @@ func (r *Runner) replayPlanSnapshot(ctx context.Context, pr *plugin.PRContext,
 	if head := strings.TrimSpace(snap.HeadSHA); head != "" && head != strings.TrimSpace(pr.HeadSHA) {
 		return knobs, nil, false, nil
 	}
+	// #16 后半：策略快照锚反查——同 head 重放时冻结 policy 独有维度
+	// （advisory/minImpactRisk/锚标识），绑定在两次运行间变化不漂移。
+	// 保守边界：severityFloor/findingsCap/reportMode/reportTemplate 是
+	// 「policy 提供、repo 可热修」维度，loadTaskKnobs 合并后已无法区分来源，
+	// 故不回滚（宁保守——repo 热修优先级更高，回滚会破坏热修语义）。
+	if snap.PolicyAnchor != "" {
+		if pk := loadAnchoredPolicyKnobs(r, ctx, snap.PolicyAnchor); pk != nil {
+			knobs.advisory = pk.Advisory
+			knobs.minImpactRisk = pk.MinImpactRisk
+			knobs.policyAnchor = pk.Anchor
+		} else {
+			// 锚版本不可得（策略被删/版本回收）：告警降级当前解析值，
+			// 不阻断重放（锚是防漂移增强，非闸门）。
+			r.Log.Warn("argus.runner.rpolicy_anchor_unavailable",
+				"task", snap.TaskID, "anchor", snap.PolicyAnchor)
+		}
+	}
 	env := r.Dispatcher.NewSelectionEnv(ctx)
 	plan := &reviewBotPlan{Artifacts: map[string]string{}, Explicit: snap.Explicit}
 	knobs.reviewExecution = snap.Execution

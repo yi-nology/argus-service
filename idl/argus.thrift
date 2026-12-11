@@ -489,6 +489,10 @@ service ReviewPolicyService {
         1: string platform (api.query="platform"),
         2: string owner (api.query="owner"),
         3: string repo (api.query="repo")) (api.get="/repo-policy-binding")
+    rpolicy.DeleteReviewPolicyBindingResponse DeleteReviewPolicyBinding(
+        1: string platform (api.query="platform"),
+        2: string owner (api.query="owner"),
+        3: string repo (api.query="repo")) (api.delete="/repo-policy-binding")
     rpolicy.ListReviewPolicyBindingsResponse ListReviewPolicyBindings(
         1: string policyId (api.query="policy_id"),
         2: optional i32 limit (api.query="limit"),

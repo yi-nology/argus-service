@@ -60,6 +60,11 @@ func (s *Service) GetReviewPolicyBinding(ctx context.Context, platform, owner, r
 	return getReviewPolicyBindingSvc(s, ctx, platform, owner, repo)
 }
 
+// DeleteReviewPolicyBinding 解绑仓库坐标（DELETE /repo-policy-binding）。
+func (s *Service) DeleteReviewPolicyBinding(ctx context.Context, platform, owner, repo string) (any, int) {
+	return deleteReviewPolicyBindingSvc(s, ctx, platform, owner, repo)
+}
+
 // ListReviewPolicyBindings 按 policy 列绑定（GET /repo-policy-bindings）。
 func (s *Service) ListReviewPolicyBindings(ctx context.Context, policyID string, limit, offset int) (any, int) {
 	return listReviewPolicyBindingsSvc(s, ctx, policyID, limit, offset)

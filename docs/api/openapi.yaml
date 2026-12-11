@@ -3120,6 +3120,43 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+    delete:
+      summary: "ReviewPolicyService.DeleteReviewPolicyBinding"
+      operationId: "ReviewPolicyService_DeleteReviewPolicyBinding"
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeleteReviewPolicyBindingResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /repo-policy-bindings:
     get:
       summary: "ReviewPolicyService.ListReviewPolicyBindings"
@@ -4549,6 +4586,12 @@ components:
       type: object
     ListReviewPolicyVersionsResponse:
       type: object
+    DeleteReviewPolicyBindingResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
     UpsertReviewPolicyBindingRequest:
       type: object
     UpsertReviewPolicyBindingResponse:

@@ -100,3 +100,22 @@ func listReviewPolicyBindingsSvc(s *Service, ctx context.Context, policyID strin
 	}
 	return &argus.ListReviewPolicyBindingsResponse{Items: out, Total: total}, http.StatusOK
 }
+
+func deleteReviewPolicyBindingSvc(s *Service, ctx context.Context, platform, owner, repo string) (any, int) {
+	if !canManage(ctx) {
+		rpolicyAdminDeny(s, ctx, "unbind", platform+"/"+owner+"/"+repo)
+		return apiErr("需要平台管理权（admin）"), http.StatusForbidden
+	}
+	platform = strings.TrimSpace(platform)
+	owner = strings.TrimSpace(owner)
+	repo = strings.TrimSpace(repo)
+	if platform == "" || owner == "" || repo == "" {
+		return apiErr("platform/owner/repo 均不能为空"), http.StatusBadRequest
+	}
+	if err := s.Store.DeleteReviewPolicyBinding(ctx, platform, owner, repo); err != nil {
+		s.log().Error("argus.rpolicy.unbind_failed", "error", err.Error())
+		return apiErr("解绑失败（内部错误）"), http.StatusInternalServerError
+	}
+	s.audit(ctx, "reviewpolicy.unbind", "platform", platform, "owner", owner, "repo", repo)
+	return &argus.DeleteReviewPolicyBindingResponse{Deleted: true}, http.StatusOK
+}

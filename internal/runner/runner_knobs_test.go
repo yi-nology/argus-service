@@ -270,3 +270,51 @@ func TestLoadTaskKnobsPolicyTrustAnchorDegrade(t *testing.T) {
 		t.Fatalf("无绑定应无锚: %+v", k2)
 	}
 }
+
+// #16 后半：快照锚反查器——同锚锁定版本不随当前绑定漂移（replay 接线由
+// review_snapshot.go 的 if snap.PolicyAnchor 分支保证，此处聚焦反查器语义）。
+func TestLoadAnchoredPolicyKnobsNoDrift(t *testing.T) {
+	r, store, ctx := knobsTestRunner(t)
+	task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "acme", "web", "1")
+
+	// 首轮：策略 v1（advisory=false, minImpactRisk=low）
+	cfgV1 := `{"schema_version":"argus.review_policy/v1","slug":"strict","name":"s",` +
+		`"severity_floor":"high","advisory":false,"min_impact_risk":"low"}`
+	policyID := seedBoundPolicy(t, store, "strict", cfgV1, true)
+	k1 := r.loadTaskKnobs(ctx, task)
+	if k1.advisory || k1.minImpactRisk != "low" || k1.policyAnchor == "" {
+		t.Fatalf("首轮 policy 层失真: %+v", k1)
+	}
+	anchor := k1.policyAnchor // strict@v1
+
+	// 运维变更：发布 v2（advisory=true, minImpactRisk=high）——当前解析会漂移
+	cfgV2 := `{"schema_version":"argus.review_policy/v1","slug":"strict","name":"s",` +
+		`"severity_floor":"high","advisory":true,"min_impact_risk":"high"}`
+	if _, err := store.PublishReviewPolicyVersion(ctx, policyID, 1, cfgV2, "v2", "t"); err != nil {
+		t.Fatalf("publish v2: %v", err)
+	}
+	k2 := r.loadTaskKnobs(ctx, task)
+	if !k2.advisory || k2.minImpactRisk != "high" {
+		t.Fatalf("当前解析应反映 v2: %+v", k2)
+	}
+
+	// 锚反查：冻结 v1 独有维度（不随 v2 漂移）
+	pk := loadAnchoredPolicyKnobs(r, ctx, anchor)
+	if pk == nil {
+		t.Fatal("锚反查应命中")
+	}
+	if pk.Advisory || pk.MinImpactRisk != "low" {
+		t.Fatalf("锚应锁定 v1 独有维度: %+v", pk)
+	}
+	if pk.Anchor != anchor {
+		t.Fatalf("锚标识失真: got %q want %q", pk.Anchor, anchor)
+	}
+
+	// 坏锚/不存在版本 → nil（调用方降级）
+	if got := loadAnchoredPolicyKnobs(r, ctx, "no-at-sign"); got != nil {
+		t.Fatalf("坏锚应 nil, got %+v", got)
+	}
+	if got := loadAnchoredPolicyKnobs(r, ctx, "strict@v99"); got != nil {
+		t.Fatalf("不存在版本应 nil, got %+v", got)
+	}
+}

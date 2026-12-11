@@ -87,6 +87,10 @@ struct ListReviewPolicyVersionsResponse {
     2: required i64 total
 }
 
+struct DeleteReviewPolicyBindingResponse {
+    1: required bool deleted
+}
+
 struct UpsertReviewPolicyBindingRequest {
     1: required string platform
     2: required string owner

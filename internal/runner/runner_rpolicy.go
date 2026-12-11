@@ -10,6 +10,7 @@ package runner
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/yi-nology/argus/internal/rpolicy"
 	"github.com/yi-nology/argus/internal/storage"
@@ -81,4 +82,40 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// loadAnchoredPolicyKnobs 按冻结锚 slug@version 反查策略版本（重放防漂移）。
+// 锚格式由 loadBoundPolicyKnobs 产出（slug@vN）；解析失败/版本不存在返回
+// nil（调用方降级当前解析值并告警——锚是增强非闸门）。
+func loadAnchoredPolicyKnobs(r *Runner, ctx context.Context, anchor string) *boundPolicyKnobs {
+	at := strings.LastIndex(anchor, "@v")
+	if at <= 0 || at+2 >= len(anchor) {
+		return nil
+	}
+	slug, verStr := anchor[:at], anchor[at+2:]
+	ver, err := strconv.Atoi(verStr)
+	if err != nil || ver < 1 {
+		return nil
+	}
+	p, err := r.Store.GetReviewPolicyBySlug(ctx, slug)
+	if err != nil || p == nil {
+		return nil
+	}
+	v, err := r.Store.GetReviewPolicyVersion(ctx, p.ID, ver)
+	if err != nil || v == nil {
+		return nil
+	}
+	cfg, perr := rpolicy.ParseConfig([]byte(v.ConfigJSON))
+	if perr != nil {
+		return nil
+	}
+	return &boundPolicyKnobs{
+		SeverityFloor:  cfg.SeverityFloor,
+		FindingsCap:    cfg.FindingsCap,
+		ReportMode:     cfg.ReportMode,
+		ReportTemplate: cfg.ReportTemplate,
+		Advisory:       cfg.Advisory,
+		MinImpactRisk:  cfg.MinImpactRisk,
+		Anchor:         p.Slug + "@v" + strconv.Itoa(v.Version),
+	}
 }

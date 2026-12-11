@@ -67,6 +67,7 @@ func Register(r *server.Hertz) {
 	_harness_profiles.GET("/:profileId", append(_getharnessprofileMw(), argus.GetHarnessProfile)...)
 	_harness_profiles.PUT("/:profileId", append(_updateharnessprofileMw(), argus.UpdateHarnessProfile)...)
 	root.POST("/harness-profiles", append(_createharnessprofileMw(), argus.CreateHarnessProfile)...)
+	root.DELETE("/repo-policy-binding", append(_deletereviewpolicybindingMw(), argus.DeleteReviewPolicyBinding)...)
 	root.GET("/repo-policy-binding", append(_getreviewpolicybindingMw(), argus.GetReviewPolicyBinding)...)
 	root.PUT("/repo-policy-binding", append(_upsertreviewpolicybindingMw(), argus.UpsertReviewPolicyBinding)...)
 	root.GET("/repo-policy-bindings", append(_listreviewpolicybindingsMw(), argus.ListReviewPolicyBindings)...)
