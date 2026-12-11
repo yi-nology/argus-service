@@ -10,7 +10,6 @@ import (
 	"github.com/oagentkit/guardx/sandbox"
 	"github.com/oagentkit/tools/acpx"
 
-	"github.com/yi-nology/goagent-kernel/egress"
 	"github.com/yi-nology/goagent-kernel/gatecheck"
 
 	"github.com/yi-nology/argus/internal/execpolicy"
@@ -91,7 +90,7 @@ func TestProfileSandboxMatrix(t *testing.T) {
 		if got := tc.profile.Sandbox(); got != tc.sandbox {
 			t.Fatalf("%s Sandbox = %q，期望 %q", tc.profile, got, tc.sandbox)
 		}
-		p := tc.profile.Preset(egress.Spec{})
+		p := tc.profile.Preset(sandbox.EgressSpec{})
 		if p.Level != sandbox.LevelProcess {
 			t.Fatalf("%s Level = %s，期望 LevelProcess", tc.profile, p.Level)
 		}
@@ -222,7 +221,7 @@ func TestEgressProxyRefusedWithoutEnforcer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if g.Egress().Mode != egress.ModeProxy {
+	if g.Egress().Mode != sandbox.EgressProxy {
 		t.Fatalf("Egress = %s", g.Egress().Mode)
 	}
 	_, err = g.Run(context.Background(), Request{Prompt: "p"})

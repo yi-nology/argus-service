@@ -23,7 +23,6 @@ import (
 	"github.com/oagentkit/tools/acpx"
 
 	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
-	"github.com/yi-nology/goagent-kernel/egress"
 	"github.com/yi-nology/goagent-kernel/gatecheck"
 	"github.com/yi-nology/goagent-kernel/preset"
 
@@ -68,7 +67,7 @@ type Guard struct {
 	agent     acpx.Agent
 	bin       string
 	profile   Profile
-	egress    egress.Spec
+	egress    sandbox.EgressSpec
 	presets   *preset.Set
 	gate      *policy.Gate
 	providers *sandbox.Registry
@@ -132,7 +131,7 @@ func New(cfg Config) (*Guard, error) {
 func (g *Guard) Profile() Profile { return g.profile }
 
 // Egress 当前出站声明（装配时快照）。
-func (g *Guard) Egress() egress.Spec { return g.egress }
+func (g *Guard) Egress() sandbox.EgressSpec { return g.egress }
 
 // Check 只做预设 + 联合判据，不执行（测试与观测面用）。
 //

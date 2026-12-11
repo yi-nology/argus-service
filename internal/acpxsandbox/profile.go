@@ -29,7 +29,6 @@ import (
 	"github.com/oagentkit/toolgate/policy"
 	"github.com/oagentkit/tools/acpx"
 
-	"github.com/yi-nology/goagent-kernel/egress"
 	"github.com/yi-nology/goagent-kernel/preset"
 )
 
@@ -86,7 +85,7 @@ func (p Profile) Sandbox() string {
 // full 三档下一律 auto（只有 plan 模式会拦）。故 mode 在这里的作用是把三档的
 // **风险姿态**写进预设并给「三档不可同义」的自检留出区分，不是本入口的强约束；
 // 真正的强约束是 provider-native 文件系统档、LevelProcess 下限与 egress 判据。
-func (p Profile) Preset(eg egress.Spec) preset.Preset {
+func (p Profile) Preset(eg sandbox.EgressSpec) preset.Preset {
 	mode := policy.ModeConfirm
 	switch p {
 	case ProfileWrite:
@@ -120,7 +119,7 @@ func presetJustification(p Profile) string {
 // preset.New 会拒绝「语义相同的两个名字」：三档的 Key 因审批模式不同而互异，
 // 故这份集合能通过自检；若未来把三档的 mode 改成同一值，加载期就会报错，
 // 而不是让「看起来有三档、实际同一份权限」留在配置里。
-func buildPresets(eg egress.Spec) (*preset.Set, error) {
+func buildPresets(eg sandbox.EgressSpec) (*preset.Set, error) {
 	set, err := preset.New([]preset.Preset{
 		ProfileReadonly.Preset(eg),
 		ProfileWrite.Preset(eg),

@@ -14,33 +14,33 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.7.0
 	github.com/oagentkit/agent v0.17.1
-	github.com/oagentkit/guardx v0.30.1
+	github.com/oagentkit/guardx v0.32.0
 	github.com/oagentkit/llm v0.27.0
 	github.com/oagentkit/mcpkit v0.15.1
 	github.com/oagentkit/obs v0.9.18
-	github.com/oagentkit/queue v0.13.0
+	github.com/oagentkit/queue v0.13.2
 	github.com/oagentkit/rag v0.13.0
 	github.com/oagentkit/runtime v0.14.1
 	github.com/oagentkit/skillkit v0.10.7
-	github.com/oagentkit/textx v0.14.0
+	github.com/oagentkit/textx v0.14.1
 	github.com/oagentkit/textx/gotyped v0.13.0
 	github.com/oagentkit/toolgate v0.17.6
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.17.1-0.20261129034310-bedd7001a81d
-	github.com/oekit/authx v0.17.1
-	github.com/oekit/bootstrap v0.9.1
-	github.com/oekit/concurrency v0.43.2
-	github.com/oekit/core v0.21.0
+	github.com/oekit/authx v0.17.2
+	github.com/oekit/bootstrap v0.9.2
+	github.com/oekit/concurrency v0.45.0
+	github.com/oekit/core v0.23.0
 	github.com/oekit/data v0.26.2
 	github.com/oekit/gormx v0.16.1
-	github.com/oekit/hertz v0.19.1
+	github.com/oekit/hertz v0.19.3
 	github.com/oekit/hertz/validatorh v0.1.1
-	github.com/oekit/logx v0.15.0
+	github.com/oekit/logx v0.15.1
 	github.com/oekit/metrics v0.4.3
-	github.com/oekit/middleware v0.27.2
-	github.com/oekit/pkg v0.71.0
-	github.com/oekit/timertask v0.6.3
-	github.com/oekit/tracing v0.5.1
+	github.com/oekit/middleware v0.30.1
+	github.com/oekit/pkg v0.76.0
+	github.com/oekit/timertask v0.6.4
+	github.com/oekit/tracing v0.6.0
 	github.com/oekit/tracing/gormotel v0.1.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
@@ -48,7 +48,7 @@ require (
 	github.com/yi-nology/agent-memory v0.16.0
 	github.com/yi-nology/go-git-platform v1.2.0
 	github.com/yi-nology/go-gitcode v0.18.0
-	github.com/yi-nology/goagent-kernel v0.85.0
+	github.com/yi-nology/goagent-kernel v0.95.0
 	github.com/yi-nology/goagent-runtime v0.13.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
@@ -179,8 +179,8 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/next-bin/go-gitee v0.0.0-20260521141902-36ce436eee18 // indirect
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
-	github.com/oekit/core/transport/hertzbridge v0.1.1 // indirect
-	github.com/oekit/registry v0.11.1 // indirect
+	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
+	github.com/oekit/registry v0.11.4 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
@@ -227,7 +227,7 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.33.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20261119141654-b15d094f3610 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
