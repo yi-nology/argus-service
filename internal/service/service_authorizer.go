@@ -181,6 +181,7 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"GET", "/review-policies/:policyId/versions", AuthzGateExempt, "审查策略版本历史（read 档）"},
 	{"PUT", "/repo-policy-binding", AuthzGateExempt, "绑定仓库坐标到策略（admin 档）"},
 	{"GET", "/repo-policy-binding", AuthzGateExempt, "查坐标绑定（read 档）"},
+	{"DELETE", "/repo-policy-binding", AuthzGateExempt, "解绑仓库坐标（admin 档）"},
 	{"GET", "/repo-policy-bindings", AuthzGateExempt, "按策略列绑定（read 档）"},
 	// —— T2 受控合并：坐标在查询串/body，仓库维度在方法内 Authorize 收口 ——
 	{"GET", "/merges/eligibility", AuthzGateRepo, "合并资格只读查询（方法内 Authorize）"},

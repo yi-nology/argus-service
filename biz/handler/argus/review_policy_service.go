@@ -239,3 +239,14 @@ func ListReviewPolicyBindings(ctx context.Context, c *app.RequestContext) {
 	resp, status := Svc.ListReviewPolicyBindings(ctx, c.Query("policy_id"), limit, offset)
 	reply(c, status, resp, "查询绑定列表失败")
 }
+
+// DeleteReviewPolicyBinding 解绑仓库坐标（DELETE /repo-policy-binding）。
+// @router /repo-policy-binding [DELETE]
+func DeleteReviewPolicyBinding(ctx context.Context, c *app.RequestContext) {
+	if !ensureSvc(c) {
+		return
+	}
+	resp, status := Svc.DeleteReviewPolicyBinding(ctx,
+		c.Query("platform"), c.Query("owner"), c.Query("repo"))
+	reply(c, status, resp, "解绑审查策略失败")
+}

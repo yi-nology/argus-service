@@ -652,3 +652,7 @@ func _updatereviewpolicyMw() []app.HandlerFunc {
 func _createreviewpolicyMw() []app.HandlerFunc {
 	return authMw() // 🔒 #16 后半 /review-policies 读写组（写 admin 档由 requiredScope 收口）
 }
+
+func _deletereviewpolicybindingMw() []app.HandlerFunc {
+	return authMw() // 🔒 #16 后半 /repo-policy-binding DELETE 解绑（admin 档由 requiredScope 收口）
+}
