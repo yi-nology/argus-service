@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/yi-nology/goagent-kernel/egress"
+	"github.com/oagentkit/guardx/sandbox"
 )
 
 // Logger 本包需要的最小日志面：logx.Logger 与 service.Logger 都满足它。
@@ -28,7 +28,7 @@ const (
 
 // settings 一次配置的不可变快照；整体原子替换，避免读写撕裂。
 type settings struct {
-	spec egress.Spec
+	spec sandbox.EgressSpec
 	err  error // 配置解析/自检失败（惰性到 New：让 acpx 插件在装配期显式停用）
 	log  Logger
 }
@@ -36,7 +36,7 @@ type settings struct {
 // defaultSettings 未配置时的缺省：unrestricted（与改动前的 acpx 行为一致）。
 // 这不是「安全默认」而是「行为兼容默认」：受限档必须由部署方显式开启，且
 // 开启后是否可兑现由 New/Run 判据决定，不会被这个零值悄悄放行。
-var defaultSettings = &settings{spec: egress.Spec{Mode: egress.ModeUnrestricted}}
+var defaultSettings = &settings{spec: sandbox.EgressSpec{Mode: sandbox.EgressUnrestricted}}
 
 var current atomic.Pointer[settings]
 
@@ -63,7 +63,7 @@ func ConfigureFromEnv(log Logger) {
 func Configure(mode, proxy string, allow, bypass []string, log Logger) {
 	m, err := parseEgressMode(mode)
 	s := &settings{
-		spec: egress.Spec{Mode: m, Proxy: proxy, Allow: allow, Bypass: bypass},
+		spec: sandbox.EgressSpec{Mode: m, Proxy: proxy, Allow: allow, Bypass: bypass},
 		log:  log,
 	}
 	if err == nil {
@@ -83,14 +83,14 @@ func Configure(mode, proxy string, allow, bypass []string, log Logger) {
 }
 
 // parseEgressMode 归一出口档位词表；空串 = unrestricted（显式缺省）。
-func parseEgressMode(raw string) (egress.Mode, error) {
+func parseEgressMode(raw string) (sandbox.EgressMode, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "unrestricted":
-		return egress.ModeUnrestricted, nil
+		return sandbox.EgressUnrestricted, nil
 	case "proxy":
-		return egress.ModeProxy, nil
+		return sandbox.EgressProxy, nil
 	case "denied":
-		return egress.ModeDenied, nil
+		return sandbox.EgressDenied, nil
 	default:
 		return 0, fmt.Errorf("acpxsandbox: 未知出站档位 %q（unrestricted|proxy|denied）", raw)
 	}

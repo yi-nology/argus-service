@@ -9,7 +9,6 @@ import (
 	"github.com/oagentkit/guardx/sandbox"
 
 	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
-	"github.com/yi-nology/goagent-kernel/egress"
 
 	"github.com/yi-nology/argus/internal/osbsandbox"
 )
@@ -83,7 +82,7 @@ func TestSpecRejectsMemoryBudget(t *testing.T) {
 	if err := spec.SatisfiedBy(b); err == nil {
 		t.Fatal("要求内存兜底时应判不满足")
 	}
-	proxy := kernelbackend.Spec{MinIsolation: kernelbackend.IsolationProcess, Egress: egress.ModeProxy}
+	proxy := kernelbackend.Spec{MinIsolation: kernelbackend.IsolationProcess, Egress: sandbox.EgressProxy}
 	if err := proxy.SatisfiedBy(b); err == nil {
 		t.Fatal("要求代理出口时应判不满足")
 	}
@@ -113,7 +112,7 @@ func TestProviderExecWithoutBackend(t *testing.T) {
 }
 
 func TestEgressSpecEnvAndVerify(t *testing.T) {
-	spec := egress.Spec{Mode: egress.ModeProxy, Proxy: "http://127.0.0.1:3128", Bypass: []string{"localhost"}}
+	spec := sandbox.EgressSpec{Mode: sandbox.EgressProxy, Proxy: "http://127.0.0.1:3128", Bypass: []string{"localhost"}}
 	env, err := spec.Env(nil)
 	if err != nil {
 		t.Fatalf("Env: %v", err)
@@ -133,11 +132,11 @@ func TestEgressSpecEnvAndVerify(t *testing.T) {
 }
 
 func TestParseEgressMode(t *testing.T) {
-	cases := map[string]egress.Mode{
-		"":             egress.ModeUnrestricted,
-		"unrestricted": egress.ModeUnrestricted,
-		"proxy":        egress.ModeProxy,
-		" DENIED ":     egress.ModeDenied,
+	cases := map[string]sandbox.EgressMode{
+		"":             sandbox.EgressUnrestricted,
+		"unrestricted": sandbox.EgressUnrestricted,
+		"proxy":        sandbox.EgressProxy,
+		" DENIED ":     sandbox.EgressDenied,
 	}
 	for raw, want := range cases {
 		got, err := parseEgressMode(raw)
@@ -166,7 +165,7 @@ func TestConfigureFromEnv(t *testing.T) {
 	if s.err != nil {
 		t.Fatalf("配置应合法: %v", s.err)
 	}
-	if s.spec.Mode != egress.ModeProxy || s.spec.Proxy != "http://127.0.0.1:3128" {
+	if s.spec.Mode != sandbox.EgressProxy || s.spec.Proxy != "http://127.0.0.1:3128" {
 		t.Fatalf("spec = %+v", s.spec)
 	}
 	if len(s.spec.Allow) != 2 || s.spec.Allow[0] != "api.example.com" {
