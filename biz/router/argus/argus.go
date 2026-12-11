@@ -67,6 +67,9 @@ func Register(r *server.Hertz) {
 	_harness_profiles.GET("/:profileId", append(_getharnessprofileMw(), argus.GetHarnessProfile)...)
 	_harness_profiles.PUT("/:profileId", append(_updateharnessprofileMw(), argus.UpdateHarnessProfile)...)
 	root.POST("/harness-profiles", append(_createharnessprofileMw(), argus.CreateHarnessProfile)...)
+	root.GET("/repo-policy-binding", append(_getreviewpolicybindingMw(), argus.GetReviewPolicyBinding)...)
+	root.PUT("/repo-policy-binding", append(_upsertreviewpolicybindingMw(), argus.UpsertReviewPolicyBinding)...)
+	root.GET("/repo-policy-bindings", append(_listreviewpolicybindingsMw(), argus.ListReviewPolicyBindings)...)
 	root.GET("/repo-settings", append(_reposettingslistMw(), argus.RepoSettingsList)...)
 	_repo_settings := root.Group("/repo-settings", _repo_settingsMw()...)
 	{
@@ -78,6 +81,16 @@ func Register(r *server.Hertz) {
 			_owner.PUT("/*repo", append(_reposettingsputMw(), argus.RepoSettingsPut)...)
 		}
 	}
+	root.GET("/review-policies", append(_listreviewpoliciesMw(), argus.ListReviewPolicies)...)
+	_review_policies := root.Group("/review-policies", _review_policiesMw()...)
+	_review_policies.DELETE("/:policyId", append(_deletereviewpolicyMw(), argus.DeleteReviewPolicy)...)
+	_policyid := _review_policies.Group("/:policyId", _policyidMw()...)
+	_policyid.POST("/publish", append(_publishreviewpolicyMw(), argus.PublishReviewPolicy)...)
+	_policyid.POST("/rollback", append(_rollbackreviewpolicyMw(), argus.RollbackReviewPolicy)...)
+	_policyid.GET("/versions", append(_listreviewpolicyversionsMw(), argus.ListReviewPolicyVersions)...)
+	_review_policies.GET("/:policyId", append(_getreviewpolicyMw(), argus.GetReviewPolicy)...)
+	_review_policies.PUT("/:policyId", append(_updatereviewpolicyMw(), argus.UpdateReviewPolicy)...)
+	root.POST("/review-policies", append(_createreviewpolicyMw(), argus.CreateReviewPolicy)...)
 	root.GET("/tasks", append(_listtasksMw(), argus.ListTasks)...)
 	_tasks := root.Group("/tasks", _tasksMw()...)
 	{

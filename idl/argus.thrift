@@ -38,6 +38,7 @@ include "members.thrift"
 include "reviewbot.thrift"
 include "reviewflow.thrift"
 include "hprofile.thrift"
+include "rpolicy.thrift"
 service TaskService {
     task.CreateTaskResponse CreateTask(1: task.CreateTaskRequest request) (api.post="/tasks")
     task.GetTaskResponse GetTask(1: string taskId (api.path="taskId")) (api.get="/tasks/:taskId")
@@ -453,4 +454,43 @@ service HarnessProfileService {
         1: string profileId (api.path="profileId"),
         2: optional i32 limit (api.query="limit"),
         3: optional i32 offset (api.query="offset")) (api.get="/harness-profiles/:profileId/versions")
+}
+
+// ReviewPolicy 审查策略服务（#16 后半 / V13.4 批次 2）。配置体走原始 JSON +
+// 服务层 rpolicy.ParseConfig 严格校验；读 read / 写 admin；绑定路由与策略
+// 同服务（坐标绑定编排与信任锚在 service 层）。
+service ReviewPolicyService {
+    rpolicy.CreateReviewPolicyResponse CreateReviewPolicy() (api.post="/review-policies")
+    rpolicy.ListReviewPoliciesResponse ListReviewPolicies(
+        1: optional string status (api.query="status"),
+        2: optional string query (api.query="query"),
+        3: optional i32 limit (api.query="limit"),
+        4: optional i32 offset (api.query="offset")) (api.get="/review-policies")
+    rpolicy.GetReviewPolicyResponse GetReviewPolicy(
+        1: string policyId (api.path="policyId")) (api.get="/review-policies/:policyId")
+    rpolicy.UpdateReviewPolicyResponse UpdateReviewPolicy(
+        1: string policyId (api.path="policyId")) (api.put="/review-policies/:policyId")
+    rpolicy.DeleteReviewPolicyResponse DeleteReviewPolicy(
+        1: string policyId (api.path="policyId")) (api.delete="/review-policies/:policyId")
+    rpolicy.PublishReviewPolicyResponse PublishReviewPolicy(
+        1: string policyId (api.path="policyId"),
+        2: optional string note (api.query="note")) (api.post="/review-policies/:policyId/publish")
+    rpolicy.RollbackReviewPolicyResponse RollbackReviewPolicy(
+        1: string policyId (api.path="policyId"),
+        2: i32 version (api.query="version"),
+        3: optional string note (api.query="note")) (api.post="/review-policies/:policyId/rollback")
+    rpolicy.ListReviewPolicyVersionsResponse ListReviewPolicyVersions(
+        1: string policyId (api.path="policyId"),
+        2: optional i32 limit (api.query="limit"),
+        3: optional i32 offset (api.query="offset")) (api.get="/review-policies/:policyId/versions")
+    rpolicy.UpsertReviewPolicyBindingResponse UpsertReviewPolicyBinding(
+        1: rpolicy.UpsertReviewPolicyBindingRequest request) (api.put="/repo-policy-binding")
+    rpolicy.GetReviewPolicyBindingResponse GetReviewPolicyBinding(
+        1: string platform (api.query="platform"),
+        2: string owner (api.query="owner"),
+        3: string repo (api.query="repo")) (api.get="/repo-policy-binding")
+    rpolicy.ListReviewPolicyBindingsResponse ListReviewPolicyBindings(
+        1: string policyId (api.query="policy_id"),
+        2: optional i32 limit (api.query="limit"),
+        3: optional i32 offset (api.query="offset")) (api.get="/repo-policy-bindings")
 }

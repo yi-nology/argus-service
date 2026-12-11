@@ -99,6 +99,12 @@ func requiredScope(method, path string) string {
 			return "read"
 		}
 		return "admin"
+	case strings.HasPrefix(path, "/review-policies") || strings.HasPrefix(path, "/repo-policy"):
+		// #16 后半 ReviewPolicy 注册面（含仓库绑定路由）：读 read，写 admin。
+		if method == http.MethodGet {
+			return "read"
+		}
+		return "admin"
 	case method == http.MethodPost || method == http.MethodDelete:
 		return "ci"
 	case method == http.MethodPut:
