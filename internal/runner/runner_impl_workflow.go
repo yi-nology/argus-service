@@ -19,9 +19,6 @@ import (
 	"github.com/yi-nology/argus/internal/llmnoop"
 	"github.com/yi-nology/argus/internal/memorykernel"
 	"github.com/yi-nology/argus/internal/plugin"
-	"github.com/yi-nology/argus/internal/reportmode"
-	"github.com/yi-nology/argus/internal/reporttmpl"
-	"github.com/yi-nology/argus/internal/reposettings"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/tenant"
 	"github.com/yi-nology/argus/internal/workflow/requirement"
@@ -321,74 +318,4 @@ func execContext(r *Runner, ctx context.Context, task *storage.Task, budget *llm
 		}))
 	}
 	return callbacks.InitCallbacks(ctx, nil, handlers...)
-}
-
-// loadTaskKnobs 的包级实现（转发壳见原文件）。
-func loadTaskKnobs(r *Runner, ctx context.Context, task *storage.Task) taskKnobs {
-	k := taskKnobs{
-		monthlyBudget:      r.Cfg.RepoMonthlyTokenBudget,
-		taskTokenBudget:    r.Cfg.EffectiveTaskTokenBudget(),
-		maxDiffChars:       r.Cfg.MaxDiffCharsResolved(),
-		ocrDelegateEnabled: true, // 缺省跟随部署态；按仓 false 关闭
-	}
-	row, err := r.Store.GetRepoSetting(ctx, task.Platform, task.Owner, task.Repo)
-	if err != nil {
-		r.Log.Warn("argus.runner.knobs_load_failed", "task", task.ID, "error", err.Error())
-		return k
-	}
-	if row == nil {
-		return k
-	}
-	rs, err := reposettings.Parse([]byte(row.SettingsJSON))
-	if err != nil {
-		r.Log.Warn("argus.runner.knobs_corrupt", "task", task.ID, "error", err.Error())
-		return k
-	}
-	k.monthlyBudget = rs.MonthlyTokenBudgetOr(k.monthlyBudget)
-	k.taskTokenBudget = rs.TaskTokenBudgetOr(k.taskTokenBudget)
-	k.maxDiffChars = rs.MaxDiffCharsOr(k.maxDiffChars)
-	// v6.11.0 admin 层模板覆盖：词表复核（reposettings 刻意零依赖不校验词表，
-	// 形状外的合法性归消费端）——非法值告警回退空（= 未设置，落下游链）。
-	k.commentThrottleMin = rs.CommentThrottleMinutesOr(0)
-	k.findingsCap = rs.FindingsCapOr(0)
-	k.severityFloor = rs.SeverityFloorOr("")
-	k.ocrDelegateEnabled = rs.OCRDelegateEnabledOr(true)
-	k.reportTemplate = rs.ReportTemplateOr("")
-	// #137 报告模式覆盖：词表复核（形状层不查词表），非法告警回退空落 Resolve 链。
-	k.reportMode = rs.ReportModeOr("")
-	if k.reportMode != "" && !reportmode.IsValid(k.reportMode) {
-		r.Log.Warn("argus.runner.knobs_report_mode_invalid", "task", task.ID,
-			"repo", task.Owner+"/"+task.Repo, "value", k.reportMode)
-		k.reportMode = ""
-	}
-	// G7 effort 分档：预算倍率在此生效（low×0.5/strict×2）。adaptive 预算侧
-	// 恒基准——预算先闸后建（budgetGate 在 prepareContext 之前），diff 体量
-	// 此刻不可得；adaptive 的升档（strict 语义）在 buildPluginTask 按 diff
-	// 解析后只作用于采样数。effort 仅显式设置时进 taskKnobs（空 = 未设置，
-	// 采样数落 manifest 缺省——不与插件声明的 reviewN 抢覆盖）。
-	if rs.Effort != nil {
-		k.effort = rs.EffortOf()
-		if scale := reposettings.EffortBudgetScale(k.effort); scale != 1 {
-			k.taskTokenBudget = int(float64(k.taskTokenBudget) * scale)
-		}
-	}
-	// V11 B3 执行模式：Parse 已校验词表；这里取生效值（未设置 = native）。
-	k.reviewExecution = rs.ReviewExecutionOf()
-	if rs.ReviewHarness != nil {
-		k.reviewHarness = *rs.ReviewHarness
-	}
-	if k.reviewExecution == "delegated" {
-		r.Log.Info("argus.runner.delegated_selected", "task", task.ID,
-			"repo", task.Owner+"/"+task.Repo, "harness", k.reviewHarness)
-	}
-	if k.reportTemplate != "" && !reporttmpl.IsValid(k.reportTemplate) {
-		r.Log.Warn("argus.runner.knobs_template_invalid", "task", task.ID,
-			"repo", task.Owner+"/"+task.Repo, "value", k.reportTemplate)
-		k.reportTemplate = ""
-	}
-	r.Log.Info("argus.runner.knobs_repo_override",
-		"task", task.ID, "repo", task.Owner+"/"+task.Repo,
-		"monthly_budget", k.monthlyBudget, "task_budget", k.taskTokenBudget,
-		"max_diff_chars", k.maxDiffChars, "report_template", k.reportTemplate)
-	return k
 }
