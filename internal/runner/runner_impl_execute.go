@@ -302,7 +302,13 @@ func assembleReport(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 	rc *plugin.RepoConfig, knobs taskKnobs) reportview.Report {
 	rep := r.buildReport(ctx, task, pr, out, taskCost)
 	rep.ReportMode = reportmode.Resolve(knobs.reportMode, r.Cfg.ReportMode)
-	rep.Decision = r.buildDecisionReport(ctx, task, pr, out, knobs)
+	// #16 后半批次 4：minImpactRisk 消费——任务风险低于策略下限时 advisory 化
+	//（findings 不阻断裁决）；未知风险不触发（防静默漏审）。与 policy.advisory
+	// 取或合并进本任务的裁决口径。
+	kDec := knobs
+	kDec.advisory = knobs.advisory ||
+		riskBelowFloor(impactRiskFromArtifacts(ptask.Artifacts), knobs.minImpactRisk)
+	rep.Decision = r.buildDecisionReport(ctx, task, pr, out, kDec)
 	rep.VerdictText = reportview.VerdictText(out.Rule, countMissingPartial(out.Report))
 	rep.Rule = out.Rule
 	// v6.11.0 规模统计（analyst 报告头）+ CI 状态（meta 行）：数据就地汇总，

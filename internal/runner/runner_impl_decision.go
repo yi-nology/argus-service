@@ -17,6 +17,7 @@ import (
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reportmode"
+	"github.com/yi-nology/argus/internal/reviewflow"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/writing"
 )
@@ -36,8 +37,17 @@ const (
 //     零意见时无可列清单，归 Go 才是与图例自洽的可复算判定——2026-12-10
 //     43 实弹 run2「有条件 Go+（无阻断项）」措辞张力的规则侧修正）
 //   - 其余（comment 有意见 / approve 但有 high）→ 有条件 Go
-func decisionConclusion(verdict string, critical, high, total int) string {
+//
+// advisory（ReviewPolicy 绑定层 #16 后半批次 4）：true=整任务降级 advisory，
+// findings 只作参考不阻断裁决——跳过 No-Go 分支，最高结论 CondGo。
+func decisionConclusion(verdict string, critical, high, total int, advisory bool) string {
 	switch {
+	case advisory:
+		// advisory 语义：意见不阻断。零意见 Go；有意见 CondGo（清单可复算）。
+		if total == 0 {
+			return DecisionGo
+		}
+		return DecisionCondGo
 	case verdict == "request_changes" || critical > 0:
 		return DecisionNoGo
 	case verdict == "approve" && critical == 0 && high == 0:
@@ -47,6 +57,22 @@ func decisionConclusion(verdict string, critical, high, total int) string {
 	default:
 		return DecisionCondGo
 	}
+}
+
+// riskBelowFloor 任务影响风险低于策略下限（#16 后半批次 4 minImpactRisk
+// 消费）：floor 空=不限；任务风险未知（""）不触发——避免静默漏审，与
+// workflow when 未知风险 fail-open 防漏审同口径。
+func riskBelowFloor(taskRisk, floor string) bool {
+	if floor == "" || taskRisk == "" {
+		return false
+	}
+	rank := map[string]int{reviewflow.RiskLow: 0, reviewflow.RiskMedium: 1, reviewflow.RiskHigh: 2}
+	tr, ok1 := rank[taskRisk]
+	fr, ok2 := rank[floor]
+	if !ok1 || !ok2 {
+		return false
+	}
+	return tr < fr
 }
 
 // severityCounts 四档计数（critical/high/medium/low；词表外 severity 归 low 统计）。
@@ -80,7 +106,7 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 		fs = out.Merged.Findings
 	}
 	critical, high, medium, low := severityCounts(fs)
-	conclusion := decisionConclusion(out.Verdict, critical, high, len(fs))
+	conclusion := decisionConclusion(out.Verdict, critical, high, len(fs), knobs.advisory)
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "## 📋 合入决策简报\n\n")
