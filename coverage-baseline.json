@@ -58,6 +58,8 @@
     "github.com/yi-nology/argus/internal/worker": 1,
     "github.com/yi-nology/argus/internal/workflow/requirement": 0.6891798759476223,
     "github.com/yi-nology/argus/internal/writing": 0.776595744680851,
-    "github.com/yi-nology/argus/internal/pollertask": 0.906
+    "github.com/yi-nology/argus/internal/pollertask": 0.906,
+    "github.com/yi-nology/argus/internal/severity": 1.0,
+    "github.com/yi-nology/argus/internal/rpolicy": 0.951
   }
 }
