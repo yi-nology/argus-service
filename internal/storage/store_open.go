@@ -174,7 +174,9 @@ func autoMigrateModels() []any {
 		// V13-a Review Workflow（工作副本/版本/仓库绑定）。
 		&ReviewWorkflow{}, &ReviewWorkflowVersion{}, &ReviewWorkflowBinding{},
 		// V13.3 HarnessProfile（执行画像工作副本/版本；消费在 runner）。
-		&HarnessProfile{}, &HarnessProfileVersion{}}
+		&HarnessProfile{}, &HarnessProfileVersion{},
+		// #16 后半 ReviewPolicy（审查策略工作副本/版本快照/仓库绑定；消费在 service/runner）。
+		&ReviewPolicy{}, &ReviewPolicyVersion{}, &ReviewPolicyBinding{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

@@ -785,3 +785,64 @@ CREATE TABLE IF NOT EXISTS `harness_profile_versions` (
     KEY `idx_harness_profile_versions_tenant_id` (`tenant_id`)
 );
 
+
+-- ============================================================
+-- review_policies —— ReviewPolicy 审查策略工作副本（#16 后半 / V13.4；
+-- 版本化策略集：severity 地板/数量封顶/风险下限/advisory/报告形态）。
+-- 层级：实例默认 < 绑定 policy@version < repo_settings KV 覆盖。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `review_policies` (
+    `tenant_id`       VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`              VARCHAR(40)  NOT NULL,
+    `slug`            VARCHAR(64)  NOT NULL,
+    `name`            VARCHAR(128) NOT NULL,
+    `description`     VARCHAR(200) DEFAULT NULL,
+    `status`          VARCHAR(16)  NOT NULL DEFAULT 'draft',
+    `schema_version`  VARCHAR(32)  NOT NULL,
+    `config_json`     LONGTEXT,
+    `current_version` INT          NOT NULL DEFAULT 0,
+    `dirty`           TINYINT(1)   NOT NULL DEFAULT 0,
+    `created_by`      VARCHAR(128) DEFAULT NULL,
+    `updated_by`      VARCHAR(128) DEFAULT NULL,
+    `created_at`      DATETIME     DEFAULT NULL,
+    `updated_at`      DATETIME     DEFAULT NULL,
+    `deleted_at`      DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_rpolicy_slug` (`tenant_id`, `slug`),
+    KEY `idx_rpolicy_status` (`tenant_id`, `status`),
+    KEY `idx_rpolicy_deleted_at` (`deleted_at`)
+);
+
+-- ============================================================
+-- review_policy_versions —— 不可变发布快照（version 从 1 递增）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `review_policy_versions` (
+    `tenant_id`   VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`          VARCHAR(40)  NOT NULL,
+    `policy_id`   VARCHAR(40)  NOT NULL,
+    `version`     INT          NOT NULL,
+    `config_json` LONGTEXT     NOT NULL,
+    `note`        VARCHAR(255) DEFAULT NULL,
+    `created_by`  VARCHAR(128) DEFAULT NULL,
+    `created_at`  DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_rpolicy_version` (`policy_id`, `version`),
+    KEY `idx_rpolicy_versions_tenant_id` (`tenant_id`)
+);
+
+-- ============================================================
+-- review_policy_bindings —— ReviewPolicy 与仓库绑定（坐标同租户唯一）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `review_policy_bindings` (
+    `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`         VARCHAR(40)  NOT NULL,
+    `policy_id`  VARCHAR(40)  NOT NULL,
+    `platform`   VARCHAR(32)  NOT NULL,
+    `owner`      VARCHAR(128) NOT NULL,
+    `repo`       VARCHAR(128) NOT NULL,
+    `created_by` VARCHAR(128) DEFAULT NULL,
+    `created_at` DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_rpolicy_binding_coord` (`tenant_id`, `platform`, `owner`, `repo`),
+    KEY `idx_rpolicy_binding_policy` (`policy_id`)
+);
