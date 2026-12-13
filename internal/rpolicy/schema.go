@@ -72,8 +72,8 @@ type Config struct {
 	Advisory bool `json:"advisory,omitempty"`
 	// ReportMode 报告形态词表 simple|detailed|both（空=跟随全局）。
 	ReportMode string `json:"report_mode,omitempty"`
-	// ReportTemplate 模板词表 standard|smooth|minimal（形状校验同
-	// reposettings.report_template 契约）。
+	// ReportTemplate 模板词表 standard|analyst|minimal——与 reporttmpl 注册表
+	// 单源对齐（L0 零依赖红线：窄接口/等值测试钉住，不 import）。
 	ReportTemplate string `json:"report_template,omitempty"`
 }
 
@@ -169,9 +169,9 @@ func (c Config) Validate() error {
 		// 形状校验委托 reporttmpl.IsValid 同款契约（不 import——包级契约
 		// 一致由测试钉住；service 层二次校验走 reporttmpl.IsValid 真源）。
 		switch c.ReportTemplate {
-		case "standard", "smooth", "minimal":
+		case "standard", "analyst", "minimal":
 		default:
-			return fmt.Errorf("rpolicy: report_template 非法（词表 standard|smooth|minimal）: %q", c.ReportTemplate)
+			return fmt.Errorf("rpolicy: report_template 非法（词表 standard|analyst|minimal）: %q", c.ReportTemplate)
 		}
 	}
 	return nil

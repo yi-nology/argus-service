@@ -144,9 +144,14 @@ func deleteReviewPolicySvc(s *Service, ctx context.Context, policyID string) (an
 		return apiErr("policyId 不能为空"), http.StatusBadRequest
 	}
 	// 绑定拒删：有绑定先解绑（与 Bot/workflow 级联停用语义对齐——此处显式
-	// 拒绝并要求先解绑，避免静默断链）。
-	_, btotal, err := s.Store.ListReviewPolicyBindings(ctx, policyID, 1, 0)
-	if err == nil && btotal > 0 {
+	// 拒绝并要求先解绑，避免静默断链）。查询失败 fail-closed：不能因查询
+	// 抖动绕过唯一防线留下悬空绑定。
+	_, btotal, berr := s.Store.ListReviewPolicyBindings(ctx, policyID, 1, 0)
+	if berr != nil {
+		s.log().Error("argus.rpolicy.bind_check_failed", "policy_id", policyID, "error", berr.Error())
+		return apiErr("绑定清单查询失败（拒绝删除）"), http.StatusInternalServerError
+	}
+	if btotal > 0 {
 		return apiErr("审查策略仍被仓库绑定（先解绑再删除）"), http.StatusConflict
 	}
 	if err := s.Store.SoftDeleteReviewPolicy(ctx, policyID); err != nil {
@@ -160,7 +165,14 @@ func deleteReviewPolicySvc(s *Service, ctx context.Context, policyID string) (an
 	return &argus.DeleteReviewPolicyResponse{Deleted: true}, http.StatusOK
 }
 
+// rpolicyNoteMaxBytes 版本备注上限（与列 VARCHAR(255) 对齐；hprofile/
+// reviewbot/reviewflow 同款入口校验——超长在 MySQL 严格模式是 1406→500）。
+const rpolicyNoteMaxBytes = 255
+
 func publishReviewPolicySvc(s *Service, ctx context.Context, policyID, note string) (any, int) {
+	if len(note) > rpolicyNoteMaxBytes {
+		return apiErr("note 超过 255 字节上限"), http.StatusBadRequest
+	}
 	if !canManage(ctx) {
 		rpolicyAdminDeny(s, ctx, "publish", policyID)
 		return apiErr("需要平台管理权（admin）"), http.StatusForbidden
@@ -198,6 +210,10 @@ func publishReviewPolicySvc(s *Service, ctx context.Context, policyID, note stri
 }
 
 func rollbackReviewPolicySvc(s *Service, ctx context.Context, policyID string, version int, note string) (any, int) {
+	// 前缀 "rollback→vN: " 计入总量（rollback 会拼前缀落库）
+	if len("rollback→v100: ")+len(note) > rpolicyNoteMaxBytes {
+		return apiErr("note 超过 255 字节上限（含回滚前缀）"), http.StatusBadRequest
+	}
 	if !canManage(ctx) {
 		rpolicyAdminDeny(s, ctx, "rollback", policyID)
 		return apiErr("需要平台管理权（admin）"), http.StatusForbidden
