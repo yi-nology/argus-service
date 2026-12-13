@@ -223,13 +223,13 @@ func TestLoadTaskKnobsPolicyLayerThreeTier(t *testing.T) {
 	task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "acme", "web", "1")
 	cfg := `{"schema_version":"argus.review_policy/v1","slug":"strict","name":"s",` +
 		`"severity_floor":"high","findings_cap":20,"report_mode":"both",` +
-		`"report_template":"smooth","advisory":true,"min_impact_risk":"medium"}`
+		`"report_template":"analyst","advisory":true,"min_impact_risk":"medium"}`
 	seedBoundPolicy(t, store, "strict", cfg, true)
 
 	// 层 2 单独生效（无 repo 覆盖）：policy 值全落
 	k := r.loadTaskKnobs(ctx, task)
 	if k.severityFloor != "high" || k.findingsCap != 20 ||
-		k.reportMode != "both" || k.reportTemplate != "smooth" ||
+		k.reportMode != "both" || k.reportTemplate != "analyst" ||
 		!k.advisory || k.minImpactRisk != "medium" {
 		t.Fatalf("policy 层未生效: %+v", k)
 	}

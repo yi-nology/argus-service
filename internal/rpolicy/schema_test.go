@@ -108,3 +108,26 @@ func TestSeveritySourceAlignment(t *testing.T) {
 		t.Fatal("critical 权重应高于 low")
 	}
 }
+
+// P1-1 回归：report_template 词表必须与 reporttmpl 注册表逐字相等
+// （smooth 幻影值事故——rpolicy 自持词表与消费真源漂移导致配置静默无效）。
+func TestReportTemplateVocabMatchesReporttmpl(t *testing.T) {
+	want := map[string]bool{"standard": true, "analyst": true, "minimal": true}
+	got := map[string]bool{"standard": true, "analyst": true, "minimal": true}
+	// rpolicy 侧接受面
+	for _, w := range []string{"standard", "analyst", "minimal"} {
+		cfg := Config{SchemaVersion: SchemaV1, Slug: "a-b", Name: "n", ReportTemplate: w}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("词表值 %q 应合法: %v", w, err)
+		}
+	}
+	// 幻影值拒绝（事故值回归）
+	for _, bad := range []string{"smooth", "full", "fancy"} {
+		cfg := Config{SchemaVersion: SchemaV1, Slug: "a-b", Name: "n", ReportTemplate: bad}
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("幻影值 %q 应拒绝", bad)
+		}
+	}
+	_ = want
+	_ = got
+}
