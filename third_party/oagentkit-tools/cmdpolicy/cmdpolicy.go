@@ -156,16 +156,65 @@ func cloneRule(r Rule) Rule {
 	return r
 }
 
+// NewOption 构造选项（XxxOption 命名纪律，AGENTS.md）。
+type NewOption func(*newConfig)
+
+// newConfig New 的构造期配置（零值 = 默认口径）。
+type newConfig struct {
+	// allowNoRules 允许空规则集（显式逃逸口，见 WithAllowNoRules）。
+	allowNoRules bool
+}
+
+// WithAllowNoRules 允许**空规则集**构造策略（显式逃逸口，tools#236）。
+//
+// # 为什么默认是错误
+//
+// 空规则集在默认口径下会让整包**静默 no-op**：Decide 的「无规则命中」分支
+// 对一切命令放行，而样例自检在零规则时空转通过 ⇒ 门禁整体失效且零报错。
+// 而规则集多来自 yaml/配置加载：上游解析抖动（键名拼错、空文件、解码进错
+// 字段）产出空清单时，配置就**不可见地变成了没配**。
+//
+// 收紧方向与同族先例一致（mcpkit 的 ToolSpec 曾因同形「空 = 全部」做过破坏式
+// fail-closed 重做）：默认 fail-fast，把「配错了」变成加载期的响亮错误。
+//
+// # 逃逸口语义
+//
+// 确有「先建空策略后填充」场景的宿主显式传本选项：此时空策略按**原语义**
+// 运转（零规则 ⇒ 一切命令 allow，Rule 为空），责任由声明逃逸口的一方承担。
+//
+// **BREAKING**（tools#236）：既有调用方若传空规则集，从「静默全 allow」变成
+// 「构造报错」；本选项是唯一的兼容路径。
+func WithAllowNoRules() NewOption {
+	return func(c *newConfig) { c.allowNoRules = true }
+}
+
 // New 构造判据并在**加载期**逐条自检。
 //
 // 自检项（任一不满足即返回错误，不静默降级）：
 //
+//   - 规则集非空（**默认**；确有「先建空策略后填充」场景的宿主显式传
+//     WithAllowNoRules() 逃逸口——见该选项的说明）；
 //   - 规则名非空且唯一；
 //   - Prefix 非空、每段非空；
 //   - Decision 在词表内；
 //   - 每条 Match 样例都真的被本规则命中；
 //   - 每条 NotMatch 样例都真的不被本规则命中。
-func New(rules []Rule) (*Policy, error) {
+//
+// # 空规则集为何是错误（BREAKING，tools#236）
+//
+// 此前零规则时一切命令 allow，且样例自检零规则时空转通过 ⇒ 整包静默 no-op、
+// 默认方向 fail-open。收紧口径与前缀为空必是配置写错同款：都在**加载期**
+// 报错，而不是把「没配」伪装成「都放行」。
+func New(rules []Rule, opts ...NewOption) (*Policy, error) {
+	cfg := newConfig{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if len(rules) == 0 && !cfg.allowNoRules {
+		return nil, errors.New("cmdpolicy: 规则集为空（空规则集会让整包静默 no-op：判定面对一切命令放行，样例自检也空转通过——配置不可见地变成了没配）——确有「先建空策略后填充」场景的宿主请显式传 WithAllowNoRules()")
+	}
 	seen := make(map[string]struct{}, len(rules))
 	out := make([]compiled, 0, len(rules))
 	for _, r := range rules {

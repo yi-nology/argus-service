@@ -172,7 +172,7 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 func (p *CLIPlugin) finalizeFindings(findings []domain.Finding) {
 	for i := range findings {
 		findings[i].By = p.manifest.Name
-		findings[i].Comment = textutil.TruncNote(findings[i].Comment, findingCommentMaxRunes, "截断")
+		findings[i].Comment = textutil.TruncWithNote(findings[i].Comment, findingCommentMaxRunes, "截断")
 	}
 }
 

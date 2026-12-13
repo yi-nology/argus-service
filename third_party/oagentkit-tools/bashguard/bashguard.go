@@ -23,14 +23,22 @@
 // 标记（细分归因 OverLength / Unparsed，tools#80）+ 头/尾窗 best-effort
 // 不可逆扫描——不静默 fail-open。
 //
-// # 派发器解包单源（tools#183）
+// # 派发器解包（tools#183 / #241）
 //
 // 段级消费方（allow/deny 名单按段匹配的守卫层）需要把 `eval`、`[path/]sh|bash
 // … -c`、`env`/`sudo`/`nohup`/`setsid` 前缀、`bash --rcfile x -c` 选项簇夹
-// operand 这些外壳形态剥开才能看到内层命令。解包语义单源在 UnwrapDispatch
-// （深度上限 MaxDispatchDepth=3）——guardx/permgate 等消费方统一取用，不再
-// 各自维护词法实现；本包判定面（只读/不可逆两档）对派发器载荷另有 AST 级
-// 内核兜底，与词法解包互为犄角。
+// operand 这些外壳形态剥开才能看到内层命令。
+//
+// **解包语义单源在 `github.com/oagentkit/guardx/permgate` 的 `UnwrapDispatch`**
+// （深度上限 MaxDispatchDepth=3）——#241 起本包的 UnwrapDispatch 是**薄转发**，
+// guardx/permgate 与本包共用同一份实现。此前两处各持一份且覆盖面漂移
+// （前缀派发链与「选项间夹裸 operand」只在 bashguard 侧有 ⇒ permgate 的 deny
+// 看不见 `sudo bash -c 'rm -rf /'` 的内层段，allow 规则却按整段前缀命中
+// 放行——漂的那份决定了门禁拦什么）。依赖方向使单源只能落在 guardx：tools
+// 反向依赖 guardx（tier 2 → tier 0），guardx 不得 import tools。
+//
+// 本包判定面（只读/不可逆两档）对派发器载荷另有 AST 级内核兜底，与词法解包
+// 互为犄角。
 package bashguard
 
 import (
@@ -259,7 +267,7 @@ type Decision struct {
 	//     sudo/xargs/env 的内核是**参数**不是语法调用，消费方按需自剥
 	//     （本包自身的不可逆扫描已对未注册调度器做内核兜底，见
 	//     destructive.go 的 destructiveKernel；段级消费方的统一解包入口是
-	//     UnwrapDispatch，tools#183）；
+	//     UnwrapDispatch（单源在 guardx/permgate，tools#183/#241）；
 	//   - eval "rm -rf /x" 的 rm 是字符串数据不是语法调用，只见 eval；
 	//   - Dynamic=true 的调用（参数含 $()/反引号/$VAR）同样入列——动态参数
 	//     本身就是风险信号；

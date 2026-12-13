@@ -162,7 +162,7 @@ func buildPayload(task plugin.Task, workcopyDir string) (*remotePayload, string,
 		HeadBranch:    task.PR.HeadBranch,
 		ChangeSummary: task.Artifacts[plugin.ArtifactChangeSummary],
 	}
-	p.Body = textutil.TruncNote(p.Body, payloadBodyMaxChars, "截断")
+	p.Body = textutil.TruncWithNote(p.Body, payloadBodyMaxChars, "截断")
 	p.WorkcopyDir = workcopyDir
 	if task.Diff != nil {
 		p.Diff = task.Diff.Text

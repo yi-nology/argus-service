@@ -3,13 +3,31 @@ package bgjob
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/oekit/pkg/errors"
 	"github.com/oekit/pkg/shellx"
 	"github.com/oekit/pkg/stringx"
+)
+
+// 启动期三类确定性错误的哨兵（tools#237）。
+//
+// 这三类都是**宿主装配错**（不是远端环境错），处置路径各不相同：会话没装配、
+// 命令没给、输出路径没给——调用方需要按错误**种类**分支处置。此前它们同型
+// 裸 New，调用方只能解析中文文案，而文案即协议（tools#178 在 acpx 刚治过
+// 「拿文案当协议」的同款病）：文案一改，分支静默失效。
+//
+// 哨兵只承载中文上下文本体（不含 "bgjob: " 包前缀），包前缀由 errors.Wrap
+// 补齐——于是错误文本与此前**逐字相同**，而 errors.Is 判定成立。
+var (
+	// ErrNilSession 会话为 nil（宿主未装配会话）。
+	ErrNilSession = errors.New("Session 为 nil")
+	// ErrEmptyCmd 待执行命令为空（调用方没给命令）。
+	ErrEmptyCmd = errors.New("命令为空")
+	// ErrMissingOutputPath 缺少 WithOutputPath（输出重定向由调用方给）。
+	ErrMissingOutputPath = errors.New("缺少 WithOutputPath（输出重定向由调用方给，见 WithOutputPath）")
 )
 
 // Session 宿主既有 SSH 会话的最小收窄（tools#106）：bgjob 只需要「跑一条
@@ -100,10 +118,10 @@ func WithOutputPath(path string) StartOption {
 // cmd 在远端 shell 里逐字执行（含管道/重定向/引号——那是调用方的命令本体）。
 func Start(ctx context.Context, sess Session, cmd string, opts ...StartOption) (*Job, error) {
 	if sess == nil {
-		return nil, errors.New("bgjob: Session 为 nil")
+		return nil, errors.Wrap(ErrNilSession, "bgjob")
 	}
 	if strings.TrimSpace(cmd) == "" {
-		return nil, errors.New("bgjob: 命令为空")
+		return nil, errors.Wrap(ErrEmptyCmd, "bgjob")
 	}
 	var cfg startConfig
 	for _, o := range opts {
@@ -112,7 +130,7 @@ func Start(ctx context.Context, sess Session, cmd string, opts ...StartOption) (
 		}
 	}
 	if cfg.outputPath == "" {
-		return nil, errors.New("bgjob: 缺少 WithOutputPath（输出重定向由调用方给，见 WithOutputPath）")
+		return nil, errors.Wrap(ErrMissingOutputPath, "bgjob")
 	}
 	if !filepath.IsAbs(cfg.outputPath) {
 		return nil, fmt.Errorf("bgjob: 输出路径须为远端绝对路径: %q", cfg.outputPath)

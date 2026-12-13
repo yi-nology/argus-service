@@ -169,10 +169,15 @@ func (s *mimoStream) finalize(res pkgprocx.RunResult, err error) (*RunResult, er
 	// probe 误判通过、排障被带偏）
 	streamErr := streamError("mimo", "运行错误", s.errMsg)
 	if s.sawFinish {
-		return finalizeStream(res.Stdout, res.Stderr, res.ExitCode, err,
-			&RunResult{Text: s.text, SessionID: s.sessionID, Usage: s.usage}, true, streamErr)
+		partial := &RunResult{Text: s.text, SessionID: s.sessionID, Usage: s.usage}
+		return finalizeStream(res.Stdout, res.Stderr, res.ExitCode, err, partial, true, streamErr, partial)
 	}
 	if err != nil {
+		if isInterruptedExec(err) {
+			// 中断且无 step_finish 终态：已收到的正文挂 RunResult
+			//（Interrupted=true），err 照常上抛——中断不吞、已产出的文本不丢。
+			return interruptedResult(s.text, res, &RunResult{SessionID: s.sessionID, Usage: s.usage}), err
+		}
 		return nil, err
 	}
 	if streamErr != nil {

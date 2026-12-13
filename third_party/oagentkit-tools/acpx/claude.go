@@ -69,8 +69,9 @@ func (c *ClaudeCode) buildArgv(req RunRequest) []string {
 type claudeStream struct {
 	req       RunRequest
 	result    *RunResult
-	sawResult bool   // result 事件是否到达（init-only 空壳不具备终态语义）
-	errMsg    string // is_error result 的详情文本（tools#82：装配 streamErr 上抛）
+	sawResult bool      // result 事件是否到达（init-only 空壳不具备终态语义）
+	errMsg    string    // is_error result 的详情文本（tools#82：装配 streamErr 上抛）
+	texts     textAccum // assistant 文本块（中断路径的部分正文载体）
 }
 
 // handleLine 单行 stream-json 事件解析（非事件行忽略）。
@@ -102,6 +103,7 @@ func (s *claudeStream) onAssistant(ev *claudeEvent, line string) {
 	for _, blk := range ev.Message.Content {
 		switch blk.Type {
 		case "text":
+			s.texts.add(blk.Text) // 中断路径的部分正文（此前只转发事件、不留正文）
 			emitText(s.req, blk.Text, line)
 		case "thinking":
 			emit(s.req, Event{Type: EventThinking, Text: blk.Thinking, Raw: json.RawMessage(line)})
@@ -171,7 +173,14 @@ func (s *claudeStream) finalize(res pkgprocx.RunResult, err error) (*RunResult, 
 			return nil, lost
 		}
 	}
-	return finalizeStream(res.Stdout, res.Stderr, res.ExitCode, err, s.result, s.sawResult && s.result != nil, streamError("claude", "运行错误", s.errMsg))
+	// partial 是中断路径的部分正文载体（assistant 文本块；终态 result 到达
+	// 前的全部产出）。中断且无终态时它随 err 上抛（Interrupted=true）——
+	// 中断不吞、已产出的文本不丢。
+	partial := &RunResult{Text: s.texts.join()}
+	if s.result != nil {
+		partial.SessionID = s.result.SessionID
+	}
+	return finalizeStream(res.Stdout, res.Stderr, res.ExitCode, err, s.result, s.sawResult && s.result != nil, streamError("claude", "运行错误", s.errMsg), partial)
 }
 
 // claudeEvent stream-json 事件（容错解析：只取需要的字段）。

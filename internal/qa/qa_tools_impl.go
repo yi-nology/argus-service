@@ -100,7 +100,7 @@ func buildDiffFileToolsWithWC(e *Engine, ctx context.Context, platform, owner, r
 			if md != nil {
 				text = md.RawDiff
 			}
-			text = textutil.TruncNote(text, 30_000, "截断")
+			text = textutil.TruncWithNote(text, 30_000, "截断")
 			return &plugin.ToolDiffOut{Diff: plugin.DataFence(ctx, "get_diff（数据）", text)}, nil
 		})
 	if err != nil {

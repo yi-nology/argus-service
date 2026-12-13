@@ -14,17 +14,17 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.9.0
 	github.com/oagentkit/agent v0.18.1
-	github.com/oagentkit/guardx v0.32.1
+	github.com/oagentkit/guardx v0.34.0
 	github.com/oagentkit/llm v0.27.2
-	github.com/oagentkit/mcpkit v0.16.0
+	github.com/oagentkit/mcpkit v0.16.1
 	github.com/oagentkit/obs v0.11.2
 	github.com/oagentkit/queue v0.13.2
 	github.com/oagentkit/rag v0.13.2
 	github.com/oagentkit/runtime v0.14.1
 	github.com/oagentkit/skillkit v0.10.10
-	github.com/oagentkit/textx v0.14.1
+	github.com/oagentkit/textx v0.16.0
 	github.com/oagentkit/textx/gotyped v0.13.0
-	github.com/oagentkit/toolgate v0.18.0
+	github.com/oagentkit/toolgate v0.19.0
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.18.0
 	github.com/oekit/authx v0.19.1
@@ -49,7 +49,7 @@ require (
 	github.com/yi-nology/go-git-platform v1.13.2
 	github.com/yi-nology/go-gitcode v0.18.0
 	github.com/yi-nology/goagent-kernel v0.95.0
-	github.com/yi-nology/goagent-runtime v0.13.0
+	github.com/yi-nology/goagent-runtime v0.19.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
@@ -98,7 +98,7 @@ require (
 	github.com/dlclark/regexp2/v2 v2.13.1 // indirect
 	github.com/docker/go-connections v0.8.2 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
-	github.com/dop251/goja v0.0.0-20261118204651-8dfece3d1e1d // indirect
+	github.com/dop251/goja v0.0.0-20261212152308-d06156346660 // indirect
 	github.com/ebitengine/purego v0.10.1 // indirect
 	github.com/evanphx/json-patch v0.5.2 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -181,6 +181,7 @@ require (
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
 	github.com/oekit/registry v0.11.5 // indirect
+	github.com/oekit/workflow v0.11.6 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect

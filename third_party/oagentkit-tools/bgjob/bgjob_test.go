@@ -3,7 +3,6 @@ package bgjob
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oekit/pkg/errors"
 	"github.com/oekit/pkg/shellx"
 )
 
