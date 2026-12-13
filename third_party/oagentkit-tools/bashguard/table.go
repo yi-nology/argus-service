@@ -82,7 +82,7 @@ func defaultCommands() map[string]Policy {
 		// command 是命令派发元字符：必须 Wrapper 化（剥 flag 后按内核命令判
 		// 定）——此前无 Wrapper 无子命令表，`command git push` 的裸操作数被当
 		// 不透明数据放行、判只读（第六轮审计 C 级）
-		"command":  Policy{Wrapper: true, SafeFlags: bools("-v", "-V", "-p")},
+		"command":  {Wrapper: true, SafeFlags: bools("-v", "-V", "-p")},
 		"uname":    ro(with(bools("-a", "-s", "-n", "-r", "-v", "-m", "-p", "-i", "-o"), "-K", "string")),
 		"id":       ro(with(bools("-u", "-g", "-G", "-n", "-r", "-Z", "-z"), "-a", "bool")),
 		"whoami":   ro(bools()),
@@ -91,7 +91,7 @@ func defaultCommands() map[string]Policy {
 		// date：-s/--set 设系统时钟=写（GNU 形态）；macOS 裸操作数设时钟
 		//（031812002025）→ NoBareOperands，+FORMAT 格式串豁免；-r 消费文件名
 		//（GNU date -r FILE 显示文件时间，值型）
-		"date": Policy{ReadOnly: true, NoBareOperands: true, AllowBareOperandsPrefix: []string{"+"},
+		"date": {ReadOnly: true, NoBareOperands: true, AllowBareOperandsPrefix: []string{"+"},
 			SafeFlags:   with(bools("-u", "-R", "-q", "-I", "-U"), "-d", "string", "-r", "string", "-v", "string", "-j", "string", "-f", "string"),
 			UnsafeFlags: []string{"-s", "--set"}},
 		"printenv":  ro(bools("-0")),
@@ -115,7 +115,7 @@ func defaultCommands() map[string]Policy {
 		// ReadOnly 只覆盖脚本本体过受限文法（CheckArgs 深度校验脚本内容，
 		// tools#81——flag 表与 NoBareOperands 看不到脚本串里的 w/W/e/r/R）；
 		// -f/--file 的脚本内容静态不可证，由钩子拒。
-		"sed": Policy{ReadOnly: true, CheckArgs: sedArgsCheck,
+		"sed": {ReadOnly: true, CheckArgs: sedArgsCheck,
 			SafeFlags:   with(bools("-n", "-E", "-r", "-z", "-s", "--silent", "--quiet"), "-e", "string", "-f", "string", "--expression", "string", "--file", "string"),
 			UnsafeFlags: []string{"-i", "--in-place", "-i.bak", "-w", "--follow-symlinks"}},
 		"less": ro(bools("-N", "-R", "-F", "-X", "-S", "-i", "-n", "-E", "-q", "-Q", "-M", "-m", "-g", "-j", "-w", "-z", "-A", "-B", "-C")),
@@ -139,13 +139,13 @@ func defaultCommands() map[string]Policy {
 		// git reflog delete <ref>@{n} 删引用日志条目，不可逆写）——子命令表
 		// 之外一律拒。show 带与父层同款 flag（git reflog show 透传 log 选项），
 		// 操作数（<ref>@{n}）是只读形态放行
-		"reflog": Policy{ReadOnly: true,
+		"reflog": {ReadOnly: true,
 			SafeFlags: with(bools("--all", "--date", "--relative-date", "--oneline", "--no-abbrev"), "--since", "string", "--until", "string", "-n", "string", "--date=", "string"),
 			Subcommands: map[string]Policy{
 				"show":   ro(with(bools("--all", "--date", "--relative-date", "--oneline", "--no-abbrev"), "--since", "string", "--until", "string", "-n", "string", "--date=", "string")),
 				"exists": ro(bools()),
 			}},
-		"remote": Policy{ReadOnly: true,
+		"remote": {ReadOnly: true,
 			SafeFlags: bools("-v", "--verbose"), // git remote -v = 列表（带 URL）
 			Subcommands: map[string]Policy{
 				"show":    ro(with(bools("-n"), "--prune", "bool", "--all", "bool")),
@@ -158,13 +158,13 @@ func defaultCommands() map[string]Policy {
 		// 多模式/隔旗形态保守仍拒，与既有方向一致）
 		"branch": roNoBare(with(bools("-a", "--all", "-v", "-vv", "--verbose", "-r", "--remotes", "--show-current", "--no-color", "--color", "-q", "--quiet"), "--list", "optional", "--contains", "string", "--merged", "string", "--no-merged", "string", "--sort", "string", "--points-at", "string")),
 		"tag":    roNoBare(with(bools(), "-l", "optional", "--list", "optional", "-n", "optional", "--sort", "optional", "--contains", "optional", "--points-at", "optional")), // 裸=列表；git tag <名> 打标=写
-		"stash": Policy{ReadOnly: true, NoBareOperands: true, Subcommands: map[string]Policy{ // 裸=push（写）；list/show 只读
+		"stash": {ReadOnly: true, NoBareOperands: true, Subcommands: map[string]Policy{ // 裸=push（写）；list/show 只读
 			"list": ro(bools()),
 			"show": ro(with(bools("-p", "--patch", "--stat", "--name-only", "--name-status", "-u"), "--format", "optional", "--pretty", "optional")),
 		}},
 		"config": roNoBare(with(bools("-l", "--list", "-z", "--null", "--name-only", "--show-origin", "--show-scope", "--show-scope"), "--get", "string", "--get-all", "string", "--get-regexp", "string", "--type", "optional", "--default", "string", "--get-color", "string", "--get-colorbool", "string"), "--global", "--local", "--system", "--file", "-f", "--unset", "--unset-all", "--replace-all", "--add", "--edit", "-e"), // --unset/--add/--edit 是写；--get 消费键名
 		"var":    ro(bools("-l", "--list")),
-		"worktree": Policy{ReadOnly: true, NoBareOperands: true, Subcommands: map[string]Policy{
+		"worktree": {ReadOnly: true, NoBareOperands: true, Subcommands: map[string]Policy{
 			"list": ro(with(bools("--porcelain", "-v", "--verbose", "-z"), "--expire", "string")),
 		}},
 		// fsck：--lost-found 把悬空对象写进 .git/lost-found/（tools#102）——
@@ -236,6 +236,9 @@ func defaultDestructive() map[string]Policy {
 		// 强杀：杀掉的进程回不来
 		"kill":    {DestructiveArgs: []string{"-9", "KILL", "SIGKILL"}},
 		"killall": {DestructiveArgs: []string{"-9", "KILL", "SIGKILL"}},
+		// pkill 与 killall 同族：按名强杀，进程回不来（tools#235）——登记
+		// 纪律不得断一条，漏判的代价是命令真跑了。
+		"pkill": {DestructiveArgs: []string{"-9", "KILL", "SIGKILL"}},
 		// 「在别处执行」包装器（tools#117）：容器/命名空间/切用户/瞬态服务里
 		// 跑的内核命令与裸命令同效同档——docker exec web rm -rf /data 与
 		// rm -rf /data 必须同判。InnerCmd 是内层命令定位规则（形态见

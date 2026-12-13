@@ -100,9 +100,11 @@ func Scan(ctx context.Context, cfg Config, dir, baseRef string, paths []string, 
 	if cfg.GitleaksBin != "" {
 		gRan = true
 		wg.Add(1)
-		async.GoSafe(func() {
+		async.GoSafeLabeled("sast.gitleaks", func() {
 			defer wg.Done()
-			gRes = runGitleaks(ctx, cfg, dir, baseRef, timeout, log)
+			gRes = scanTool("gitleaks", func() ToolResult {
+				return runGitleaks(ctx, cfg, dir, baseRef, timeout, log)
+			})
 		})
 	}
 	if cfg.SemgrepBin != "" {
@@ -112,9 +114,11 @@ func Scan(ctx context.Context, cfg Config, dir, baseRef string, paths []string, 
 		} else {
 			sRan = true
 			wg.Add(1)
-			async.GoSafe(func() {
+			async.GoSafeLabeled("sast.semgrep", func() {
 				defer wg.Done()
-				sRes = runSemgrep(ctx, cfg, dir, paths, timeout, log)
+				sRes = scanTool("semgrep", func() ToolResult {
+					return runSemgrep(ctx, cfg, dir, paths, timeout, log)
+				})
 			})
 		}
 	}
@@ -127,6 +131,30 @@ func Scan(ctx context.Context, cfg Config, dir, baseRef string, paths []string, 
 		out = append(out, sRes)
 	}
 	return out
+}
+
+// scanTool 跑一个扫描工具并把 panic 收编为该工具结果的 Err（tools#234）。
+//
+// 并行面此前只用 async.GoSafe 兜底：panic 被全局兜底 recover 掉，赋值不发生，
+// 收口处把**零值** ToolResult（Tool 空串、Err nil、Findings nil）当正常产出
+// 追加——消费方（合并/裁决层）无法区分「工具跑完且干净」与「工具崩了」，
+// 安全信号面静默丢失，方向与本包「独立信号注入裁决层」的定位相反。
+//
+// 收编后 panic 变成该工具自己的 Err（*async.PanicError，可用 errors.As 辨），
+// 工具名照旧保留在 Tool 字段——「崩了哪个工具」必须可定位。正常路径产出逐字
+// 不变（RunSafeRet 原样透传返回值）。
+func scanTool(tool string, fn func() ToolResult) ToolResult {
+	res, err := async.RunSafeRetLabeled("sast."+tool, func() (ToolResult, error) {
+		return fn(), nil
+	})
+	if err != nil {
+		return ToolResult{
+			Tool:     tool,
+			Findings: []Finding{},
+			Err:      fmt.Errorf("%s 扫描 panic: %w", tool, err),
+		}
+	}
+	return res
 }
 
 // runGitleaks gitleaks detect（JSON 报告落临时文件后解析）。

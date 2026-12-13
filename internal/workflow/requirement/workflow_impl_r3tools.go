@@ -290,7 +290,7 @@ func r3RepoTools(w *Workflow, ctx context.Context, task plugin.Task, pr plugin.P
 			if err != nil {
 				return &getIssueOut{Error: plugin.ToolErrNote(err)}, nil
 			}
-			body := textutil.TruncNote(issue.Body, issueMax, "截断")
+			body := textutil.TruncWithNote(issue.Body, issueMax, "截断")
 			// 标题+正文一起进数据区（两者都攻击者可控）
 			return &getIssueOut{Body: DataFence(ctx, "get_issue 标题与正文（数据）", issue.Title+"\n"+body)}, nil
 		})
@@ -303,7 +303,7 @@ func r3RepoTools(w *Workflow, ctx context.Context, task plugin.Task, pr plugin.P
 		func(ctx context.Context, _ *plugin.ToolDiffIn) (*plugin.ToolDiffOut, error) {
 			if task.Diff != nil {
 				text := task.Diff.Text
-				text = textutil.TruncNote(text, diffMax, "截断")
+				text = textutil.TruncWithNote(text, diffMax, "截断")
 				return &plugin.ToolDiffOut{Diff: DataFence(ctx, "get_diff（数据）", text)}, nil
 			}
 			return &plugin.ToolDiffOut{Diff: ""}, nil

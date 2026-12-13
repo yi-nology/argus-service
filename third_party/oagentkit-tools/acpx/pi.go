@@ -188,7 +188,10 @@ func (s *piStream) finalize(res pkgprocx.RunResult, err error) (*RunResult, erro
 			return nil, lost
 		}
 	}
-	return finalizeStream(res.Stdout, res.Stderr, res.ExitCode, err,
-		&RunResult{Text: s.lastText, SessionID: s.sessionID, Usage: s.usage},
-		s.sawAssistant, streamErr)
+	// partial 是中断路径的部分正文载体：pi 的正文只在 message_end（终态）里
+	// 解析（delta 事件本适配器不解析），故终态前无正文可留——Raw 仍带全部
+	// 字节。中断且无终态时随 err 上抛（Interrupted=true）。
+	partial := &RunResult{Text: s.lastText, SessionID: s.sessionID, Usage: s.usage}
+	return finalizeStream(res.Stdout, res.Stderr, res.ExitCode, err, partial,
+		s.sawAssistant, streamErr, partial)
 }

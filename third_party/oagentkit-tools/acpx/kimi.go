@@ -42,7 +42,7 @@ func (k *Kimi) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		argv = append(argv, "--session", req.SessionID)
 	}
 
-	var lastAssistant string
+	var texts textAccum
 	seen := 0
 	onLine := func(line string) {
 		var msg kimiMessage
@@ -51,7 +51,7 @@ func (k *Kimi) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		}
 		if msg.Role == "assistant" && msg.Content != "" {
 			seen++ // 与 kimiTerminalLine 同判据计数（tools#105 对账基准）
-			lastAssistant = msg.Content
+			texts.add(msg.Content)
 			emitText(req, msg.Content, line)
 		}
 	}
@@ -63,15 +63,22 @@ func (k *Kimi) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	// 是被杀的值而非 0、error 却为 nil，消费方无从察觉）。err 如实上抛，
 	// 部分文本挂 RunResult（Interrupted=true）供排障。
 	if err != nil && isInterruptedExec(err) {
-		return &RunResult{
-			Text: lastAssistant, ExitCode: res.ExitCode, Raw: []byte(res.Stdout),
-			Stderr: stderrTail(res.Stderr), Interrupted: true,
-		}, err
+		// 中断路径：已收到的正文**全部**保留——不只最后一条 assistant 消息
+		//（此前只留最后一条：中间消息被整段丢弃）；末尾被写了一半的行也抢救
+		//（子进程在写 assistant 长消息的中途被杀 ⇒ 该行 JSON 不完整、解析不出
+		//正文，此前这部分文本只落在 Raw 里，Text 侧等于丢了）。
+		partial := texts.join()
+		if tail, ok := truncatedTailLine(res.Stdout); ok {
+			if s, ok := kimiTailPartial(tail); ok {
+				partial = joinPartialText(partial, s)
+			}
+		}
+		return interruptedResult(partial, res, nil), err
 	}
 	// 终态优先（与 claude/codex/pi/mimo 同契约）：已收到 assistant 消息
 	//（agent 正常完成）但进程退出码非零时以结果为准，不丢文本——该路径的
 	// err 是「跑完了但退出码非零」，不是中断
-	if err != nil && lastAssistant == "" {
+	if err != nil && texts.last() == "" {
 		return nil, err
 	}
 	// 正文行对账守门（tools#83/#94/#105）：kimi 无协议终态事件，assistant 消息
@@ -85,11 +92,26 @@ func (k *Kimi) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	if lost := contentLineErr("kimi", res.Stdout, res.StdoutTruncated, seen, kimiTerminalLine); lost != nil {
 		return nil, lost
 	}
+	lastAssistant := texts.last() // 成功路径口径不变：最终文本 = 最后一条 assistant 消息
 	if lastAssistant == "" {
 		// stream-json 不可用（旧版本/文本模式）：全文兜底
 		lastAssistant = strings.TrimSpace(res.Stdout)
 	}
 	return &RunResult{Text: lastAssistant, ExitCode: res.ExitCode, Raw: []byte(res.Stdout), Stderr: stderrTail(res.Stderr)}, nil
+}
+
+// kimiTailPartial 从 stdout 末尾的残行里抢救已写出的正文。
+//
+// 末行有两种形态，处置不同：
+//   - 完整 assistant 消息（只是没带尾换行）：procx 的行缓冲 flush 已把它
+//     补发过、正文已在 texts 里 ⇒ 不重复抢救（否则同一段正文会被拼两遍）；
+//   - 写到一半被杀的残行：JSON 不完整、解析不出正文 ⇒ 抢救已写出的片段。
+func kimiTailPartial(tail string) (string, bool) {
+	var msg kimiMessage
+	if err := json.Unmarshal([]byte(tail), &msg); err == nil && msg.Role == "assistant" && msg.Content != "" {
+		return "", false
+	}
+	return salvageTruncatedLine(tail, "content")
 }
 
 // kimiTerminalLine 正文形状判定（tools#83 守门用）：assistant 消息行（与

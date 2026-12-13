@@ -3,8 +3,11 @@ package acpx
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	pkgprocx "github.com/oekit/pkg/procx"
+
+	"github.com/oagentkit/tools/acpx/codexparse"
 )
 
 // 编译期断言。
@@ -60,41 +63,55 @@ type codexStream struct {
 	req      RunRequest
 	lastMsg  string
 	lastText string
+	texts    textAccum // assistant_message 正文（中断路径的部分正文载体）
 	usage    Usage
 	errMsg   string
-	msgSeen  int // 识别到的 assistant_message 行数（tools#105 对账基准，与 codexTerminalLine 同判据）
+	session  string // 事件流里捕获的会话/线程标识（tools#225：多键名判据单源 codexparse）
+	msgSeen  int    // 识别到的 assistant_message 行数（tools#105 对账基准，与 codexTerminalLine 同判据）
 }
 
 // handleLine 单行 JSONL 事件解析（非事件行忽略）。
+//
+// 协议判定单源 codexparse（tools#225）：会话多键名捕获、失败事件加宽
+// （error / turn.failed / stream_error / 含 failed 的类型——此前只认裸
+// error，turn.failed 的跑会被静默放行）、用量别名归一（snake/camel/
+// prompt/completion 变体都认）。assistant_message 的 emit/msgSeen 判据
+// 保持 typed 窄路径不变——tools#105 的条数对账与 codexTerminalLine 严格
+// 同判据，改宽会破坏对账（transcript 转发语义与全量扫描的消费政策分立，
+// 见 codexparse 包文档）。
 func (s *codexStream) handleLine(line string) {
-	var ev codexEvent
-	if err := json.Unmarshal([]byte(line), &ev); err != nil {
+	fact := codexparse.ScanLine(line)
+	if fact.BadLine != "" {
 		return
 	}
-	switch ev.Type {
-	case "error":
+	if fact.Session != "" && s.session == "" {
+		s.session = fact.Session
+	}
+	if fact.Failure != "" {
 		// 运行期错误全量转发（transcript 可排障）并记录——codex 部分错误形态
 		// exit 仍为 0，结束时如实报错（与 mimo/gemini 同纪律）
-		if ev.Message != "" {
-			s.errMsg = ev.Message
-			emitError(s.req, ev.Message, line)
+		s.errMsg = fact.Failure
+		emitError(s.req, fact.Failure, line)
+	}
+	var ev codexEvent
+	if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &ev); err != nil {
+		return
+	}
+	if ev.Type == "item.completed" && ev.Item != nil && ev.Item.ItemType == "assistant_message" {
+		// 计数与 codexTerminalLine 严格同判据（空 text 的消息行也计入），
+		// 条数对账才严丝合缝（tools#105）
+		s.msgSeen++
+		if ev.Item.Text != "" {
+			s.lastText = ev.Item.Text
+			s.texts.add(ev.Item.Text) // 中断路径的部分正文（此前只留最后一条）
+			emitText(s.req, ev.Item.Text, line)
 		}
-	case "item.completed":
-		if ev.Item != nil && ev.Item.ItemType == "assistant_message" {
-			// 计数与 codexTerminalLine 严格同判据（空 text 的消息行也计入），
-			// 条数对账才严丝合缝（tools#105）
-			s.msgSeen++
-			if ev.Item.Text != "" {
-				s.lastText = ev.Item.Text
-				emitText(s.req, ev.Item.Text, line)
-			}
-		}
-	case "turn.completed":
-		// 多轮任务逐轮累加（与 mimo 适配器一致，只取最后一轮会少计）
-		if ev.Usage != nil {
-			s.usage.InputTokens += ev.Usage.InputTokens
-			s.usage.OutputTokens += ev.Usage.OutputTokens
-		}
+	}
+	if ev.Type == "turn.completed" && fact.HasUsage {
+		// 多轮任务逐轮累加（与 mimo 适配器一致，只取最后一轮会少计）；
+		// 别名归一随单源生效（prompt_tokens 等变体此前会被漏计）
+		s.usage.InputTokens += int(fact.Usage.PromptTokens)
+		s.usage.OutputTokens += int(fact.Usage.CompletionTokens)
 	}
 }
 
@@ -106,7 +123,12 @@ func (s *codexStream) finalize(res pkgprocx.RunResult, err error) (*RunResult, e
 		// 与 claude 族一致：output-last-message 已有最终消息（agent 正常完成但
 		// 退出码非零）时以结果为准
 		if text := readFileTrim(s.lastMsg); text != "" {
-			return &RunResult{Text: text, Usage: s.usage, ExitCode: res.ExitCode, Raw: []byte(res.Stdout), Stderr: stderrTail(res.Stderr)}, nil
+			return &RunResult{Text: text, SessionID: s.session, Usage: s.usage, ExitCode: res.ExitCode, Raw: []byte(res.Stdout), Stderr: stderrTail(res.Stderr)}, nil
+		}
+		if isInterruptedExec(err) {
+			// 中断且无终态文件：事件流里已收到的 assistant 消息挂 RunResult
+			//（Interrupted=true），err 照常上抛——中断不吞、已产出的文本不丢。
+			return interruptedResult(s.texts.join(), res, &RunResult{SessionID: s.session, Usage: s.usage}), err
 		}
 		return nil, err
 	}
@@ -129,7 +151,7 @@ func (s *codexStream) finalize(res pkgprocx.RunResult, err error) (*RunResult, e
 		}
 		text = s.lastText
 	}
-	return &RunResult{Text: text, Usage: s.usage, ExitCode: res.ExitCode, Raw: []byte(res.Stdout), Stderr: stderrTail(res.Stderr)}, nil
+	return &RunResult{Text: text, SessionID: s.session, Usage: s.usage, ExitCode: res.ExitCode, Raw: []byte(res.Stdout), Stderr: stderrTail(res.Stderr)}, nil
 }
 
 // codexTerminalLine 正文形状判定（tools#83 守门用）：assistant_message 的

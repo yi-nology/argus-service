@@ -105,7 +105,7 @@ func (f *AuditForwarder) run() {
 		cancel()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			if f.log != nil {
-				note := textutil.TruncNote(strings.TrimSpace(string(summary)), 200, "截断")
+				note := textutil.TruncWithNote(strings.TrimSpace(string(summary)), 200, "截断")
 				f.log.Warn("argus.audit.forward_failed", "status", resp.StatusCode, "body", note)
 			}
 		}

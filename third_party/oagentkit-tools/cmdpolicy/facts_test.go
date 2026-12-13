@@ -110,9 +110,21 @@ func TestMultiSegmentBypassClosed(t *testing.T) {
 	}
 }
 
+// mustEmptyPolicy 构造**空规则集**的策略（显式逃逸口，tools#236）：空规则集
+// 在默认口径下是构造期错误（整包静默 no-op），而本用例只关心「判不了就不放行」
+// 的解析失败路径，规则集与其无关——逃逸口正是这类场景的出口。
+func mustEmptyPolicy(t *testing.T) *cmdpolicy.Policy {
+	t.Helper()
+	p, err := cmdpolicy.New(nil, cmdpolicy.WithAllowNoRules())
+	if err != nil {
+		t.Fatalf("New (empty ruleset with escape hatch): %v", err)
+	}
+	return p
+}
+
 // 判不了就不放行：AST 未评估（超长 / 解析失败）⇒ 报错，不当作「没命中规则」。
 func TestUnjudgeableFailsClosed(t *testing.T) {
-	p := mustPolicy(t)
+	p := mustEmptyPolicy(t)
 	_, err := p.DecideCommand("echo )")
 	if err == nil || !errors.Is(err, cmdpolicy.ErrUnjudgeable) {
 		t.Fatalf("解析失败必须报 ErrUnjudgeable，实得 %v", err)

@@ -71,6 +71,11 @@ func (m *Mcode) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	res, err := runCLI(ctx, req, m.buildArgv(req), nil)
 	stdout, stderr, code := res.Stdout, res.Stderr, res.ExitCode
 	if err != nil {
+		if isInterruptedExec(err) {
+			// 中断：已写出的字节全部保留（Raw），能从残信封里提取到的正文
+			//挂 Text（Interrupted=true），err 照常上抛——中断不吞、文本不丢。
+			return interruptedResult(envelopePartialText(stdout, "output"), res, nil), err
+		}
 		return nil, err // procx 层失败：启动失败/超时/非零退出（stderr 已嵌入 error）
 	}
 	return m.finalize(req, stdout, stderr, code)

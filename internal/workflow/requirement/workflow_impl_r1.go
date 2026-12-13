@@ -171,7 +171,7 @@ func applyR1Guardrails(w *Workflow, spec *plugin.RequirementSpec, refs []string,
 	}
 	// 单条 AC 文本截断（LLM 偶发把整段原文塞进单条 AC）
 	for i := range spec.ACs {
-		spec.ACs[i].Text = textutil.TruncNote(spec.ACs[i].Text, maxACTextRunes, "截断")
+		spec.ACs[i].Text = textutil.TruncWithNote(spec.ACs[i].Text, maxACTextRunes, "截断")
 	}
 }
 

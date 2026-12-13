@@ -82,6 +82,11 @@ func (g *Gemini) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 
 	res, err := runCLI(ctx, req, argv, nil)
 	if err != nil {
+		if isInterruptedExec(err) {
+			// 中断：已写出的字节全部保留（Raw），能从残信封里提取到的正文
+			//挂 Text（Interrupted=true），err 照常上抛——中断不吞、文本不丢。
+			return interruptedResult(envelopePartialText(res.Stdout, "response"), res, nil), err
+		}
 		return nil, err
 	}
 	stdout, stderr, code := res.Stdout, res.Stderr, res.ExitCode

@@ -66,6 +66,165 @@ func isInterruptedExec(err error) bool {
 	return false
 }
 
+// ---------- 中断路径：已产出文本的保留（tools#46 契约的另一半） ----------
+
+// textAccum 已收到正文的累加器（中断路径的部分正文载体）。
+//
+// 协议形态有两种：独立消息（kimi/codex：一条消息一段正文）与累积快照
+// （部分 CLI 的 text 事件是「到目前为止的全文」）。累加器只做**追加**，
+// 不做累积式去重——去重会误伤「后段恰好以前段开头」的独立消息（两段
+// 都会丢）。中断路径的原则是宁多不丢：多一段可读，多丢一段是排障断链。
+type textAccum struct {
+	parts []string
+}
+
+// add 追加一段正文（空串忽略）。
+func (a *textAccum) add(s string) {
+	if s == "" {
+		return
+	}
+	a.parts = append(a.parts, s)
+}
+
+// join 按到达顺序拼接（段间换行）；无正文返回空串。
+func (a *textAccum) join() string {
+	if len(a.parts) == 0 {
+		return ""
+	}
+	return strings.Join(a.parts, "\n")
+}
+
+// last 最后一段正文（成功路径的「最终文本」语义：取最后一条消息）。
+func (a *textAccum) last() string {
+	if len(a.parts) == 0 {
+		return ""
+	}
+	return a.parts[len(a.parts)-1]
+}
+
+// interruptedResult 中断路径结果装配（tools#46 同族契约的统一出口）。
+//
+// 中断（超时/取消/被信号杀死）= 任务没跑完：err 照常上抛（**中断不吞**），
+// 同时把**已收到的部分正文**挂到 RunResult（Interrupted=true）——
+// 半截文本不得代理终态（不得当成功返回），但更不得被整段丢弃：子进程
+// 已经吐出的东西是排障的唯一现场（tools#46 立这条回归时的另一半承诺，
+// 此前只有 kimi 一家实现，且只留最后一条 assistant 消息）。
+//
+// keep 携带不受中断影响的字段（会话 ID/用量等）；可为 nil。
+func interruptedResult(text string, res pkgprocx.RunResult, keep *RunResult) *RunResult {
+	r := &RunResult{
+		Text: text, ExitCode: res.ExitCode, Raw: []byte(res.Stdout),
+		Stderr: stderrTail(res.Stderr), Interrupted: true,
+	}
+	if keep != nil {
+		r.SessionID = keep.SessionID
+		r.Usage = keep.Usage
+	}
+	return r
+}
+
+// joinPartialText 拼接部分正文的两段（段间换行；前段为空时只取后段）。
+func joinPartialText(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + "\n" + b
+}
+
+// partialTextOf 取部分正文载体里的正文（nil 载体 ⇒ 空串）。
+func partialTextOf(p *RunResult) string {
+	if p == nil {
+		return ""
+	}
+	return p.Text
+}
+
+// truncatedTailLine 取 stdout 末尾被截断的行：进程在写一半时被杀 ⇒ 末行无换行。
+// 返回 (行, true)；stdout 为空或以换行结尾 ⇒ ("", false)（末行是完整行，不是残行）。
+func truncatedTailLine(stdout string) (string, bool) {
+	if stdout == "" || strings.HasSuffix(stdout, "\n") {
+		return "", false
+	}
+	i := strings.LastIndexByte(stdout, '\n')
+	return stdout[i+1:], true
+}
+
+// salvageTruncatedLine 从被截断的事件行里抢救已写出的正文。
+//
+// key 是正文所在的 JSON 键（kimi "content"；claude/codex/mimo "text"）。
+// 抢救口径：定位键 → 取其字符串值的原文 → 去掉尾部被截断的不完整转义 →
+// 按 JSON 串解码。解码不了 ⇒ 返回 false（不硬造内容：原始字节仍在 Raw 里，
+// 排障面不丢；但宁可不猜也不把半截 JSON 当正文）。
+func salvageTruncatedLine(line, key string) (string, bool) {
+	needle := `"` + key + `":"`
+	i := strings.Index(line, needle)
+	if i < 0 {
+		return "", false
+	}
+	body := trimPartialEscape(jsonStringBody(line[i+len(needle):]))
+	var s string
+	if err := json.Unmarshal([]byte(`"`+body+`"`), &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// jsonStringBody 取 JSON 字符串值的原文部分：遇到未转义的闭合引号即止
+// （其后是行内其它字段或垃圾）；串未闭合（被截断）⇒ 返回余下全部。
+func jsonStringBody(s string) string {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++ // 跳过被转义的下一个字节
+		case '"':
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// trimPartialEscape 去掉尾部被截断的不完整转义（落单反斜杠 / 半个 \uXXXX）。
+// 留着它 ⇒ JSON 串解码必失败 ⇒ 已写出的正文被连累丢弃。
+func trimPartialEscape(s string) string {
+	i := len(s)
+	for i > 0 && s[i-1] == '\\' {
+		i--
+	}
+	if (len(s)-i)%2 == 1 {
+		s = s[:i-1] // 落单的续行反斜杠
+	}
+	if k := strings.LastIndex(s, `\u`); k >= 0 && len(s)-k < 6 {
+		s = s[:k] // 不完整的 \uXXXX 转义
+	}
+	return s
+}
+
+// envelopePartialText 中断路径的部分正文提取（单对象信封协议：gemini/opencode/
+// mcode/generic-JSON）。信封能完整解析 ⇒ 取其正文字段；只写了一半 ⇒ 从残行里
+// 抢救已写出的片段；都拿不到 ⇒ 空串（Raw 仍保留全部字节，排障面不丢）。
+func envelopePartialText(stdout, key string) string {
+	if obj := jsonrepair.ExtractObject(stdout); obj != "" {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(obj), &m); err == nil {
+			if raw, ok := m[key]; ok {
+				var s string
+				if err := json.Unmarshal(raw, &s); err == nil {
+					return s
+				}
+			}
+		}
+	}
+	if tail, ok := truncatedTailLine(stdout); ok {
+		if s, ok := salvageTruncatedLine(tail, key); ok {
+			return s
+		}
+	}
+	return ""
+}
+
 // fallbackResult 全文兜底结果：JSON/事件流不可用时把 stdout 整体当文本。
 func fallbackResult(stdout, stderr string, code int) *RunResult {
 	return &RunResult{Text: strings.TrimSpace(stdout), ExitCode: code, Raw: []byte(stdout), Stderr: stderrTail(stderr)}
@@ -296,13 +455,21 @@ func emitError(req RunRequest, text, line string) {
 //
 // term 由调用方在协议终态事件到达时装配；hasTerm=false 时 term 被忽略。
 // streamErr 为流内失败（streamError 产物），nil = 无失败。
-func finalizeStream(stdout, stderr string, code int, execErr error, term *RunResult, hasTerm bool, streamErr error) (*RunResult, error) {
+func finalizeStream(stdout, stderr string, code int, execErr error, term *RunResult, hasTerm bool, streamErr error, partial *RunResult) (*RunResult, error) {
 	if execErr != nil {
 		if hasTerm && term != nil {
 			term.ExitCode = code
 			term.Raw = []byte(stdout)
 			term.Stderr = stderrTail(stderr)
 			return term, nil
+		}
+		if isInterruptedExec(execErr) {
+			// 中断且无终态：已收到的部分正文挂 RunResult（Interrupted=true），
+			// err 照常上抛——中断不吞；半截文本不得代理终态，但不得被丢弃
+			//（此前此处直接 return nil, execErr：部分正文连同 Raw 一起蒸发，
+			// 宿主无从知道「跑到哪一步了」）。
+			return interruptedResult(partialTextOf(partial),
+				pkgprocx.RunResult{Stdout: stdout, Stderr: stderr, ExitCode: code}, partial), execErr
 		}
 		return nil, execErr
 	}

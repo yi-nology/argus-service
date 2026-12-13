@@ -89,6 +89,16 @@ func (g *GenericAgent) Run(ctx context.Context, req RunRequest) (*RunResult, err
 	res, err := runCLI(ctx, req, argv, nil)
 	stdout, stderr, code := res.Stdout, res.Stderr, res.ExitCode
 	if err != nil {
+		if isInterruptedExec(err) {
+			// 中断：已写出的字节全部保留（Raw）；非 JSON 协议（stdout 即正文）
+			//⇒ 残缺 stdout 直接作部分正文，JSON 协议 ⇒ 从残信封里抢救片段。
+			//Text 挂 Interrupted=true，err 照常上抛——中断不吞、文本不丢。
+			partial := envelopePartialText(stdout, "text")
+			if !g.IsJSON {
+				partial = strings.TrimSpace(stdout)
+			}
+			return interruptedResult(partial, res, nil), err
+		}
 		return nil, err
 	}
 	if !g.IsJSON {
