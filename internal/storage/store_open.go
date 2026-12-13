@@ -236,10 +236,22 @@ func migratePGLease(pgl *pglease.PGLeaseStore) error {
 		if err = pgl.Migrate(context.Background()); err == nil {
 			return nil
 		}
-		if !isDuplicateKeyErr(err) {
+		if !isRetryableLeaseMigrateErr(err) {
 			return err
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	return err
+}
+
+// isRetryableLeaseMigrateErr 判租约表迁移失败是否**可重试**。
+//
+// 两类可重试：
+//   - 唯一键冲突（isDuplicateKeyErr）：数据重复，重试后幂等命中。
+//   - **对象已存在**（isDuplicateObjectErr / PG 42710）：并发首启竞态——PG 的
+//     CREATE TABLE IF NOT EXISTS 不原子，两个副本同时建表时后者撞在 PG 为表
+//     自动创建的复合类型上（ERROR: type "agentkit_lease" already exists）
+//     ⇒ 重试一次时表已存在 ⇒ IF NOT EXISTS 跳过 ⇒ 收敛成功。
+func isRetryableLeaseMigrateErr(err error) bool {
+	return isDuplicateKeyErr(err) || isDuplicateObjectErr(err)
 }

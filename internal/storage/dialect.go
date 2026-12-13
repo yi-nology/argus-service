@@ -60,3 +60,23 @@ func isDuplicateKeyErr(err error) bool {
 	return strings.Contains(msg, "unique constraint failed") ||
 		strings.Contains(msg, "duplicate key value violates")
 }
+
+// isDuplicateObjectErr 判「对象已存在」（PostgreSQL SQLSTATE 42710 duplicate_object）。
+//
+// 与 isDuplicateKeyErr 是两码事：前者是**数据唯一键冲突**（行重复），后者是
+// **建对象撞名**（对象已存在）。PG 的 CREATE TABLE IF NOT EXISTS **不原子**——
+// 两个会话都能过存在性检查后各自建表，后者撞在 PG 为表自动创建的复合类型上：
+// ERROR: type "agentkit_lease" already exists (SQLSTATE 42710)
+// ⇒ 并发首启的一方必须把它当「可重试」而不是「启动失败」。
+// 字符串兜底覆盖错误类型被中间层抹掉的形态（pg "already exists"）。
+func isDuplicateObjectErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "42710" {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "already exists")
+}
