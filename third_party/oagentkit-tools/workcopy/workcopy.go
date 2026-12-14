@@ -272,7 +272,12 @@ func (p *Pool) EnsureMergeBase(ctx context.Context, dir string, key WorktreeKey,
 	if baseURL != "" {
 		inject = append(inject, WithCloneSource(baseURL, key.Owner, key.Repo))
 	}
-	return EnsureMergeBase(ctx, dir, baseBranch, timeout, append(inject, opts...)...)
+	// fork 修复（argus 2026-12-14，20 实弹：git.enjoye.top 证书过期 → deepen
+	// fetch 严格 TLS 必败 → 浅历史缺 merge-base → OCR range 审查整组 exit1）：
+	// Pool 持 InsecureTLSOf 却在 deepen 面漏透传（上游仍裸 EnsureMergeBase）。
+	// 与 clone/PR fetch 同纪律走 EnsureMergeBaseTLS。
+	insecureTLS := p.InsecureTLSOf != nil && p.InsecureTLSOf(key.Platform)
+	return EnsureMergeBaseTLS(ctx, dir, baseBranch, timeout, insecureTLS, append(inject, opts...)...)
 }
 
 func prRefspec(platform, number string) string {

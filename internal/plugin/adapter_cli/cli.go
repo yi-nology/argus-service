@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -86,6 +85,7 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	defer p.wc.Release(key)
 
 	argv := append([]string(nil), p.Cmd...)
+	var resultFile string
 	if isOCRReviewCmd(argv) {
 		base := reviewBaseBranch(task.PR)
 		if base != "" && !hasDiffModeFlag(argv) {
@@ -95,7 +95,15 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 				p.log.Warn("cli.workcopy_unshallow_failed",
 					"plugin", p.manifest.Name, "error", logredact.Redact(merr.Error()))
 			}
-			argv = append(argv, "--from", "origin/"+base, "--to", "HEAD")
+			// 父侧预解析 merge-base → 传显式 SHA（2026-12-14 20 实弹：平台证书过期
+			// 致 deepen 失败，OCR 内部 merge-base 必 exit1 整组失败）。父侧能解出
+			// 就不让 OCR 再算、也不触网；解不出回退分支名旧行为。
+			if sha, ok := resolveMergeBase(ctx, dir, "origin/"+base); ok {
+				p.log.Info("cli.ocr_merge_base_resolved", "plugin", p.manifest.Name, "base", base, "merge_base", sha)
+				argv = append(argv, "--from", sha, "--to", "HEAD")
+			} else {
+				argv = append(argv, "--from", "origin/"+base, "--to", "HEAD")
+			}
 		}
 		if title := strings.TrimSpace(task.PR.Title); title != "" && !hasBackgroundFlag(argv) {
 			argv = append(argv, "--background", title)
@@ -103,6 +111,28 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 		if task.Budget != nil && task.Budget.Remaining() > 0 && !hasFlag(argv, "--max-tokens-budget") {
 			argv = append(argv, "--max-tokens-budget", strconv.Itoa(task.Budget.Remaining()))
 		}
+		// 噪声排除（上游 --exclude 最佳实践）：锁文件/依赖/产物不进评审，降本降噪。
+		if !hasFlag(argv, "--exclude") {
+			exclude := strings.TrimSpace(os.Getenv("OCR_EXCLUDE"))
+			if exclude == "" {
+				exclude = defaultOCRExclude
+			}
+			argv = append(argv, "--exclude", exclude)
+		}
+		// --output 文件化结果（上游 README 对 AI host 的推荐用法）：stdout 只留
+		// 进度、失败运行惰性不触写——解析面改读文件，规避进度日志混流与
+		// stdout 8MB 截断误伤；文件缺失/为空时回退 stdout（兼容旧行为）。
+		if !hasOutputFlag(argv) {
+			if f, ferr := os.CreateTemp(dir, ".ocr-result-*.json"); ferr == nil {
+				resultFile = f.Name()
+				_ = f.Close()
+				_ = os.Remove(resultFile) // 惰性创建语义：交给 OCR 首次写入时落地
+				argv = append(argv, "--output", resultFile)
+			}
+		}
+	}
+	if resultFile != "" {
+		defer func() { _ = os.Remove(resultFile) }()
 	}
 
 	env := resolveCLIEnv(p.Env, argv)
@@ -119,6 +149,19 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 		Timeout:   p.manifest.Timeout,
 		MaxStdout: maxCLIStdout,
 	})
+	// 结果来源：优先 --output 文件（单文档、无进度混流、不受 stdout 截断影响），
+	// 文件缺失/空（失败运行惰性不落地）回退 stdout 旧行为。
+	readRaw := func() (string, bool) {
+		if resultFile != "" {
+			if b, rerr := os.ReadFile(resultFile); rerr == nil && len(b) > 0 {
+				if len(b) > maxCLIStdout {
+					return "", true
+				}
+				return string(b), false
+			}
+		}
+		return rr.Stdout, rr.StdoutTruncated
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, execx.ErrProcessTimeout):
@@ -126,11 +169,12 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 		case errors.Is(err, execx.ErrProcessCanceled) || errors.Is(err, context.Canceled):
 			return plugin.Result{}, plugin.NewExecutionError(plugin.StatusCancelled, fmt.Errorf("cli 执行被取消（%s）: %w", p.manifest.Name, err))
 		}
-		// OCR v1.14+ 部分分组超时但其余分组已审完时，会返回 exit 1 并在 stdout 输出
-		// status="partial" 的有效 findings：挽救保留已产出的意见与 token 记账，
-		// 仅在零有效意见时按完整失败上抛。
-		if !rr.StdoutTruncated && strings.TrimSpace(rr.Stdout) != "" {
-			if salvaged, tok, perr := ParseOutput(rr.Stdout); perr == nil && len(salvaged) > 0 {
+		// OCR v1.14+ 部分分组超时但其余分组已审完时，会返回 exit 1 并输出
+		// status="partial" 的有效 findings（--output 文件或 stdout）：挽救保留
+		// 已产出的意见与 token 记账，仅在零有效意见时按完整失败上抛。
+		raw, truncated := readRaw()
+		if !truncated && strings.TrimSpace(raw) != "" {
+			if salvaged, tok, perr := ParseOutput(raw); perr == nil && len(salvaged) > 0 {
 				if task.Budget != nil && tok > 0 {
 					task.Budget.Add(tok)
 				}
@@ -154,11 +198,12 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 		}
 		return plugin.Result{}, fmt.Errorf("cli 执行失败（exit %d）", rr.ExitCode)
 	}
-	if rr.StdoutTruncated {
+	raw, truncated := readRaw()
+	if truncated {
 		return plugin.Result{}, fmt.Errorf("cli 输出超过采集上限被截断，拒绝解析不完整 JSON（%s）", p.manifest.Name)
 	}
 
-	findings, tokensUsed, err := ParseOutput(rr.Stdout)
+	findings, tokensUsed, err := ParseOutput(raw)
 	if err != nil {
 		return plugin.Result{}, fmt.Errorf("解析 cli JSON 输出失败: %w", err)
 	}
@@ -175,131 +220,6 @@ func (p *CLIPlugin) finalizeFindings(findings []domain.Finding) {
 		findings[i].Comment = textutil.TruncWithNote(findings[i].Comment, findingCommentMaxRunes, "截断")
 	}
 }
-
-// isOCRReviewCmd 判定是否为 open-code-review 的 review 子命令调用。
-func isOCRReviewCmd(argv []string) bool {
-	if len(argv) < 2 {
-		return false
-	}
-	base := strings.ToLower(filepath.Base(argv[0]))
-	if base != "ocr" && base != "opencodereview" && base != "open-code-review" &&
-		!strings.HasPrefix(base, "opencodereview-") {
-		return false
-	}
-	for _, a := range argv[1:] {
-		if a == "review" || a == "r" {
-			return true
-		}
-		if !strings.HasPrefix(a, "-") {
-			return false
-		}
-	}
-	return false
-}
-
-// resolveCLIEnv 严格遵守 §8 白名单纪律构建子进程透传环境：
-//   - 保留 plugins.yaml 声明的全部白名单条目；
-//   - 针对 OCR review：确保 HOME 透传（以便读取 ~/.opencodereview/config.json）；
-//   - 若白名单显式授权了 OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL 且 cmd 未显式指定 --provider，
-//     在宿主未单独设置 OCR_LLM_* 时自动回落桥接 Argus 自身的 OPENAI_BASE_URL/OPENAI_API_KEY/OPENAI_MODEL，
-//     并在未显式设置 OCR_LLM_PROTOCOL/OCR_USE_ANTHROPIC 时自动注入 OCR_LLM_PROTOCOL=openai
-//     （避免 OCR v1.14+ 缺省走 Anthropic 协议把 OpenAI 兼容网关打 404）。
-func resolveCLIEnv(allow []string, argv []string) []string {
-	out := make([]string, 0, len(allow)+4)
-	seen := make(map[string]bool, len(allow)+4)
-	addEntry := func(entry string) {
-		k := entry
-		if i := strings.IndexByte(entry, '='); i >= 0 {
-			k = entry[:i]
-		}
-		if k == "" || seen[k] {
-			return
-		}
-		seen[k] = true
-		out = append(out, entry)
-	}
-
-	ocrReview := isOCRReviewCmd(argv)
-	hasProviderFlag := hasFlag(argv, "--provider")
-	bridgedAny := false
-
-	openaiFallbacks := map[string]string{
-		"OCR_LLM_URL":   "OPENAI_BASE_URL",
-		"OCR_LLM_TOKEN": "OPENAI_API_KEY",
-		"OCR_LLM_MODEL": "OPENAI_MODEL",
-	}
-
-	for _, name := range allow {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		if strings.ContainsRune(name, '=') {
-			addEntry(name)
-			continue
-		}
-		if ocrReview && !hasProviderFlag {
-			if fbKey, ok := openaiFallbacks[name]; ok {
-				// 桥接目标（OCR_LLM_URL/TOKEN/MODEL）：宿主未设时从 OPENAI_* 桥；
-				// 桥不出也不注入裸名（空值条目只会误导 OCR 的配置判定）。
-				if strings.TrimSpace(os.Getenv(name)) == "" {
-					if v := strings.TrimSpace(os.Getenv(fbKey)); v != "" {
-						addEntry(name + "=" + v)
-						bridgedAny = true
-					}
-				}
-				continue
-			}
-			// 协议桥接（#OCR 适配修复）：白名单声明 OCR_LLM_PROTOCOL 但宿主未设时
-			// 直接注入 openai——此前裸名 pass-through 先把 seen 占掉，尾部补协议
-			// 永不触发，OCR v1.14+ 缺省 Anthropic 协议打 OpenAI 兼容网关必
-			// "check your LLM configuration"。
-			if name == "OCR_LLM_PROTOCOL" && strings.TrimSpace(os.Getenv("OCR_LLM_PROTOCOL")) == "" &&
-				strings.TrimSpace(os.Getenv("OCR_USE_ANTHROPIC")) == "" {
-				addEntry("OCR_LLM_PROTOCOL=openai")
-				continue
-			}
-		}
-		addEntry(name)
-	}
-
-	if ocrReview {
-		addEntry("HOME")
-		if bridgedAny &&
-			strings.TrimSpace(os.Getenv("OCR_LLM_PROTOCOL")) == "" &&
-			strings.TrimSpace(os.Getenv("OCR_USE_ANTHROPIC")) == "" &&
-			!seen["OCR_LLM_PROTOCOL"] {
-			addEntry("OCR_LLM_PROTOCOL=openai")
-		}
-	}
-	return out
-}
-
-func reviewBaseBranch(pr plugin.PRContext) string {
-	if b := strings.TrimSpace(pr.BaseBranch); b != "" {
-		return b
-	}
-	return strings.TrimSpace(pr.DefaultBranch)
-}
-
-func hasDiffModeFlag(argv []string) bool {
-	return hasFlag(argv, "--from") || hasFlag(argv, "--to") || hasFlag(argv, "--commit") || hasFlag(argv, "-c")
-}
-
-func hasBackgroundFlag(argv []string) bool {
-	return hasFlag(argv, "--background") || hasFlag(argv, "-b") || hasFlag(argv, "--background-file") || hasFlag(argv, "-B")
-}
-
-func hasFlag(argv []string, flag string) bool {
-	prefix := flag + "="
-	for _, a := range argv[1:] {
-		if a == flag || strings.HasPrefix(a, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
 func isNilPool(wc WorkcopyPool) bool {
 	if wc == nil {
 		return true
