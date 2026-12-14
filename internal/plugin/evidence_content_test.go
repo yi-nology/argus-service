@@ -325,3 +325,54 @@ func TestEvidenceRelocateWithinWindow(t *testing.T) {
 		t.Fatalf("窗口内多行匹配有歧义，必须保持 unverified: st=%q", st2)
 	}
 }
+
+// TestEvidenceBasenameResolution 裸文件名补全（2026-12-14 kylin-insights-
+// server!370 实证回归）：模型写裸文件名时按改动集 basename 唯一命中补全为
+// 完整相对路径（此前裸名在工作副本根目录 ENOENT → 全量 E0「文件不存在于
+// 工作副本」，高危连带降级）；同名多文件歧义不猜，保持原判。
+func TestEvidenceBasenameResolution(t *testing.T) {
+	deep := "kylin-insights/server/querier/app/link-trace/application/l7_flow_tracing_core.go"
+	changed := []string{deep, "scripts/make_nested_bundle.py"}
+	r := &fakeReader{
+		files: map[string][]string{
+			deep:                            {"package app", "key := request_type"},
+			"scripts/make_nested_bundle.py": {"def build():", "    pass"},
+		},
+		sha: "abc123",
+	}
+	// 1. 裸名唯一命中 → 补全 → 片段对账 verified（此前=invalid E0）
+	st, refs, note := assessEvidenceStatus("l7_flow_tracing_core.go:2 冲突字段列表含 request_type",
+		changed, nil, r, evidenceContent{Snippet: "key := request_type"}, nil)
+	if st != domain.EvidenceVerified {
+		t.Fatalf("裸名补全后应 verified, got %q note=%q", st, note)
+	}
+	if len(refs) != 1 || refs[0].File != deep {
+		t.Fatalf("ref 应补全为完整路径, got %+v", refs)
+	}
+	// 2. 完整路径行为不变
+	if st, _, _ := assessEvidenceStatus("scripts/make_nested_bundle.py:2 分片对账",
+		changed, nil, r, evidenceContent{Snippet: "pass"}, nil); st != domain.EvidenceVerified {
+		t.Fatalf("完整路径应 verified, got %q", st)
+	}
+	// 3. 歧义裸名（a/util.go 与 b/util.go 同名）→ 不猜 → invalid（保持原判）
+	ambChanged := []string{"a/util.go", "b/util.go"}
+	r2 := &fakeReader{
+		files: map[string][]string{"a/util.go": {"x := 1"}, "b/util.go": {"y := 2"}},
+		sha:   "s",
+	}
+	st2, refs2, note2 := assessEvidenceStatus("util.go:1 同名歧义", ambChanged, nil, r2, evidenceContent{}, nil)
+	if st2 != domain.EvidenceInvalid {
+		t.Fatalf("歧义裸名应保持 invalid, got %q", st2)
+	}
+	if len(refs2) != 1 || refs2[0].File != "util.go" {
+		t.Fatalf("歧义裸名不应补全, got %+v", refs2)
+	}
+	if !strings.Contains(note2, "util.go:1") {
+		t.Fatalf("note 应保留原引用, got %q", note2)
+	}
+	// 4. 触达集也参与索引
+	if st, _, _ := assessEvidenceStatus("make_nested_bundle.py:2 触达集索引",
+		nil, []string{"scripts/make_nested_bundle.py"}, r, evidenceContent{Snippet: "pass"}, nil); st != domain.EvidenceVerified {
+		t.Fatalf("触达集 basename 应可补全, got %q", st)
+	}
+}
