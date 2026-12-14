@@ -158,6 +158,59 @@ func TestAuthzRepoDenialMatrix(t *testing.T) {
 			t.Fatalf("无约束 token 应见全量仓库: %s", body)
 		}
 	})
+
+	// P2-3④ 绑定面仓库维度：单坐标读/绑/解 越仓 403，列表行过滤 total=可见行
+	t.Run("repo_policy_binding_repo_gate", func(t *testing.T) {
+		ctx := context.Background()
+		pid := storage.NewReviewPolicyID()
+		if err := s.store.CreateReviewPolicy(ctx, &storage.ReviewPolicy{
+			TenantID: "default", ID: pid, Slug: "bind-authz", Name: "n",
+			SchemaVersion: "v1", CreatedBy: "t",
+		}); err != nil {
+			t.Fatalf("seed policy: %v", err)
+		}
+		for _, c := range [][2]string{{"myorg", "app"}, {"other", "secret"}} {
+			if err := s.store.UpsertReviewPolicyBinding(ctx, storage.ReviewPolicyBindingUpsert{
+				TenantID: "default", PolicyID: pid,
+				Platform: "gitea", Owner: c[0], Repo: c[1], CreatedBy: "t",
+			}); err != nil {
+				t.Fatalf("seed binding %s/%s: %v", c[0], c[1], err)
+			}
+		}
+		// 单坐标读：约束外 403（不区分有无绑定，无存在性侧信道）
+		code, _ := authzDo(t, s, http.MethodGet,
+			"/repo-policy-binding?platform=gitea&owner=other&repo=secret", "tok-r", "")
+		if code != http.StatusForbidden {
+			t.Fatalf("跨仓绑定读 = %d（期望 403）", code)
+		}
+		code, body := authzDo(t, s, http.MethodGet,
+			"/repo-policy-binding?platform=gitea&owner=myorg&repo=app", "tok-r", "")
+		if code != http.StatusOK || !strings.Contains(body, "myorg") {
+			t.Fatalf("约束内绑定读 = %d body=%s（期望 200 且含绑定）", code, body)
+		}
+		// 列表行过滤：约束内可见、约束外剔除，total=可见行数
+		code, body = authzDo(t, s, http.MethodGet, "/repo-policy-bindings?policy_id="+pid, "tok-r", "")
+		if code != http.StatusOK {
+			t.Fatalf("绑定列表 = %d body=%s", code, body)
+		}
+		if !strings.Contains(body, `"myorg"`) || strings.Contains(body, `"secret"`) {
+			t.Fatalf("绑定列表行过滤失真: %s", body)
+		}
+		// 绑/解（admin 约束 token）越仓同样 403
+		putBody := `{"platform":"gitea","owner":"other","repo":"secret","policy_id":"` + pid + `"}`
+		if code, _ := authzDo(t, s, http.MethodPut, "/repo-policy-binding", "tok-a", putBody); code != http.StatusForbidden {
+			t.Fatalf("跨仓绑定 = %d（期望 403）", code)
+		}
+		if code, _ := authzDo(t, s, http.MethodDelete,
+			"/repo-policy-binding?platform=gitea&owner=other&repo=secret", "tok-a", ""); code != http.StatusForbidden {
+			t.Fatalf("跨仓解绑 = %d（期望 403）", code)
+		}
+		// 无约束 token 读面不回退（向后兼容）
+		if code, _ := authzDo(t, s, http.MethodGet,
+			"/repo-policy-binding?platform=gitea&owner=other&repo=secret", "e2e-token", ""); code != http.StatusOK {
+			t.Fatalf("无约束绑定读 = %d（期望 200）", code)
+		}
+	})
 }
 
 // TestAuthzMatrixCoversIDL 防漂移门禁（P0-02）：IDL 声明的每条非白名单 🔒 路由
