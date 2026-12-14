@@ -87,13 +87,15 @@ func resolveCLIEnv(allow []string, argv []string) []string {
 		}
 		if ocrReview && !hasProviderFlag {
 			if fbKey, ok := openaiFallbacks[name]; ok {
-				// 桥接目标（OCR_LLM_URL/TOKEN/MODEL）：宿主未设时从 OPENAI_* 桥；
-				// 桥不出也不注入裸名（空值条目只会误导 OCR 的配置判定）。
-				if strings.TrimSpace(os.Getenv(name)) == "" {
-					if v := strings.TrimSpace(os.Getenv(fbKey)); v != "" {
-						addEntry(name + "=" + v)
-						bridgedAny = true
-					}
+				// 桥接目标（OCR_LLM_URL/TOKEN/MODEL）：宿主**显式设置**时透传宿主值
+				// （2026-12-14 20 实弹：显式配置被 continue 吞掉，OCR 报"no valid
+				// LLM endpoint"）；宿主未设时从 OPENAI_* 桥，桥不出不注入裸名
+				// （空值条目只会误导 OCR 的配置判定）。
+				if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+					addEntry(name + "=" + v)
+				} else if v := strings.TrimSpace(os.Getenv(fbKey)); v != "" {
+					addEntry(name + "=" + v)
+					bridgedAny = true
 				}
 				continue
 			}

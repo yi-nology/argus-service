@@ -135,3 +135,36 @@ printf '{"status":"success","comments":[]}'
 		t.Fatalf("解析成功后不应再传分支名: %s", probe)
 	}
 }
+
+// TestResolveCLIEnv_ExplicitOCREnvPassthrough 宿主显式 OCR_LLM_* 必须透传
+// （2026-12-14 20 实弹：显式配置被 continue 吞掉 → OCR "no valid LLM endpoint"；
+// 且显式值不得被 OPENAI_* 桥接覆盖）。
+func TestResolveCLIEnv_ExplicitOCREnvPassthrough(t *testing.T) {
+	t.Setenv("OCR_LLM_URL", "http://spark.internal:8000/v1")
+	t.Setenv("OCR_LLM_TOKEN", "spark-noauth")
+	t.Setenv("OCR_LLM_MODEL", "/models/q4")
+	t.Setenv("OCR_LLM_PROTOCOL", "")
+	t.Setenv("OCR_USE_ANTHROPIC", "")
+	t.Setenv("OPENAI_BASE_URL", "http://openai-should-not-win/v1")
+	t.Setenv("OPENAI_API_KEY", "sk-openai")
+	t.Setenv("OPENAI_MODEL", "qwen-x")
+
+	env := resolveCLIEnv(
+		[]string{"OCR_LLM_URL", "OCR_LLM_TOKEN", "OCR_LLM_MODEL", "OCR_LLM_PROTOCOL"},
+		[]string{"ocr", "review", "--format", "json"},
+	)
+	joined := strings.Join(env, "\n")
+	for _, want := range []string{
+		"OCR_LLM_URL=http://spark.internal:8000/v1",
+		"OCR_LLM_TOKEN=spark-noauth",
+		"OCR_LLM_MODEL=/models/q4",
+		"OCR_LLM_PROTOCOL=openai",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("缺 %q；env=%v", want, env)
+		}
+	}
+	if strings.Contains(joined, "openai-should-not-win") {
+		t.Fatalf("显式配置被 OPENAI_* 桥接覆盖: %v", env)
+	}
+}
