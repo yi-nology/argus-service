@@ -99,7 +99,14 @@ func TestInvoke_OCRReviewAutoArgsEnvBridgeAndBudget(t *testing.T) {
 	ocrBin := filepath.Join(dir, "ocr")
 	script := `#!/bin/sh
 printf 'ARGS=%s\nURL=%s\nTOK=%s\nMOD=%s\nPROTO=%s\nLEAK=%s\n' "$*" "$OCR_LLM_URL" "$OCR_LLM_TOKEN" "$OCR_LLM_MODEL" "$OCR_LLM_PROTOCOL" "$ARGUS_GITLAB_TOKEN" > "` + probePath + `"
-printf '{"status":"success","summary":{"total_tokens":4321},"comments":[{"path":"a.go","start_line":10,"severity":"high","content":"发现并发写 map","suggestion_code":"use sync.Mutex"}]}'
+OUT=""
+prev=""
+for a in "$@"; do
+  [ "$prev" = "--output" ] && OUT="$a"
+  prev="$a"
+done
+JSON='{"status":"success","summary":{"total_tokens":4321},"comments":[{"path":"a.go","start_line":10,"severity":"high","content":"发现并发写 map","suggestion_code":"use sync.Mutex"}]}'
+if [ -n "$OUT" ]; then printf '%s' "$JSON" > "$OUT"; else printf '%s' "$JSON"; fi
 `
 	if err := os.WriteFile(ocrBin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -146,6 +153,8 @@ printf '{"status":"success","summary":{"total_tokens":4321},"comments":[{"path":
 		"--from origin/develop --to HEAD",
 		"--background 支持动态限流",
 		"--max-tokens-budget 50000",
+		"--exclude **/node_modules/**",
+		"--output ",
 		"URL=http://llm.internal/v1",
 		"TOK=sk-bridge-test",
 		"MOD=qwen3.8-flash-2",
