@@ -173,3 +173,58 @@ func TestReviewPolicyBindingTrustAnchor(t *testing.T) {
 		t.Fatalf("软删后绑定应 404，得到 %d", status)
 	}
 }
+
+// P2-3③：回滚源配置复校验 + 单事务回滚——脏历史快照（词表废值）拒回滚
+// 400 且零副作用；合法回滚一步发布（publish 事务内同步工作副本 config_json，
+// 原两步「先改写工作副本再发布」的分叉态不复存在）。
+func TestRollbackRecheckAndAtomicity(t *testing.T) {
+	s := reviewBotTestService(t)
+	admin := adminCtx()
+	ctx := context.Background()
+	p := mustCreateReviewPolicy(t, s, admin, "rollback-recheck")
+	// 直插两级历史：v1 合法、v2 词表废值（模拟存量脏快照——存储层不校验词表）
+	good := rpolicyBody(t, "rollback-recheck", nil)
+	if _, err := s.Store.PublishReviewPolicyVersion(ctx, p.ID, 0,
+		string(good), "v1", "t"); err != nil {
+		t.Fatalf("seed v1: %v", err)
+	}
+	if _, err := s.Store.PublishReviewPolicyVersion(ctx, p.ID, 1,
+		`{"severity_floor":"bogus-floor"}`, "v2-legacy", "t"); err != nil {
+		t.Fatalf("seed v2: %v", err)
+	}
+	// 回滚到脏快照 → 400 拒（复校验 fail-closed）
+	if _, status := s.RollbackReviewPolicy(admin, p.ID, 2, "try"); status != 400 {
+		t.Fatalf("回滚到脏快照应 400, got %d", status)
+	}
+	// 拒绝后零副作用：head 仍 v2
+	if np, err := s.Store.GetReviewPolicy(ctx, p.ID); err != nil || np.CurrentVersion != 2 {
+		v := 0
+		if np != nil {
+			v = np.CurrentVersion
+		}
+		t.Fatalf("拒滚后 head 应仍 v2: v=%d err=%v", v, err)
+	}
+	// 回滚到合法 v1 → 200；工作副本与 head 同步（单事务）
+	rb, status := s.RollbackReviewPolicy(admin, p.ID, 1, "ok")
+	if status != 200 {
+		t.Fatalf("回滚到合法快照应 200, got %d resp=%v", status, rb)
+	}
+	np, err := s.Store.GetReviewPolicy(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if np.CurrentVersion != 3 || np.Status != rpolicy.StatusPublished {
+		t.Fatalf("回滚后 head 应 v3 published: v=%d status=%s", np.CurrentVersion, np.Status)
+	}
+	var want rpolicy.Config
+	if err := json.Unmarshal(good, &want); err != nil {
+		t.Fatal(err)
+	}
+	var got rpolicy.Config
+	if err := json.Unmarshal([]byte(np.ConfigJSON), &got); err != nil {
+		t.Fatalf("工作副本 config 应为合法 JSON: %v", err)
+	}
+	if got.SeverityFloor != want.SeverityFloor || got.FindingsCap != want.FindingsCap {
+		t.Fatalf("工作副本未同步回滚源: got=%+v want=%+v", got, want)
+	}
+}

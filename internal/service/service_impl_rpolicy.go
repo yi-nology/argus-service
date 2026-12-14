@@ -233,13 +233,15 @@ func rollbackReviewPolicySvc(s *Service, ctx context.Context, policyID string, v
 	if err != nil {
 		return rpolicyGetErr(err)
 	}
-	// 回滚 = 把历史配置写回工作副本再发布新 head（历史不改写）。
-	if uerr := s.Store.UpdateReviewPolicy(ctx, policyID, storage.ReviewPolicyUpdate{
-		ConfigJSON: &src.ConfigJSON,
-		UpdatedBy:  TokenFPFromContext(ctx),
-	}); uerr != nil {
-		return apiErr("回滚写回失败（内部错误）"), http.StatusInternalServerError
+	// 复校验（P2-3③）：历史快照可能含现行词表已废值/损坏配置——回滚也是
+	// 发布，与 publish 同一道 fail-closed 门（绕过复校验 = 脏配置上 head）。
+	if _, perr := rpolicy.ParseConfig([]byte(src.ConfigJSON)); perr != nil {
+		return apiErr("回滚源配置校验失败（拒绝回滚）: " + perr.Error()), http.StatusBadRequest
 	}
+	// 回滚 = 单事务发布新 head（publish 事务内同步工作副本 config_json，
+	// 历史不改写）。原「先 UpdateReviewPolicy 再 Publish」两步不原子：
+	// 第一步落库后 CAS 失败即留下「工作副本已改写、head 未动」的分叉态，
+	// 且第一步写回不经校验（P2-3③）。
 	v, err := s.Store.PublishReviewPolicyVersion(ctx, policyID, p.CurrentVersion,
 		src.ConfigJSON, "rollback→v"+strconv.Itoa(version)+": "+note, TokenFPFromContext(ctx))
 	if err != nil {

@@ -197,6 +197,10 @@ func publishReviewPolicyVersion(s *Store, ctx context.Context, policyID string,
 				Where("id = ? AND current_version = ?", p.ID, expectedCurrent).
 				Updates(map[string]any{
 					"current_version": next,
+					// 工作副本与快照同事务同步：回滚（发布历史配置）一步到位，
+					// 不再需要发布前单独改写工作副本（P2-3③ 两步不原子）。
+					// 常规发布 configJSON 即工作副本现值，写回等幂。
+					"config_json":     configJSON,
 					"status":          rpolicyStatusPublished,
 					"dirty":           false,
 					"updated_at":      time.Now(),
