@@ -57,6 +57,20 @@ func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, e
 		return domain.EvidenceUnverified, nil, ""
 	}
 	inSet := fileSet(changed, touched)
+	// 裸文件名补全（2026-12-14 kylin-insights-server!370 实证）：模型对深嵌套
+	// 目录习惯只写文件名（builtin prompt 示例 "a.go:12" 即裸名形态），裸名在
+	// 工作副本根目录必 ENOENT → 整条证据 invalid（E0「文件不存在于工作副本」），
+	// 高危意见连带降级 medium——该 MR 7 轮 6/6 全 E0，而 ops 仓模型写了完整
+	// 路径零 E0。改动集/触达集内 basename 唯一命中 → 补全为完整相对路径；
+	// 同名多文件（歧义）不猜，保持原样走既有判定。
+	baseIdx, ambiguous := indexEvidenceBases(changed, touched)
+	for i := range refs {
+		if !strings.Contains(refs[i].File, "/") && !ambiguous[refs[i].File] {
+			if full, ok := baseIdx[refs[i].File]; ok {
+				refs[i].File = full // 原地补全：核验、badRefs、返回面同一路径
+			}
+		}
+	}
 	worst := domain.EvidenceVerified
 	var badRefs []EvidenceRef
 	var reasons []string
@@ -130,6 +144,36 @@ func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, e
 	}
 	note += "）"
 	return worst, refs, note
+}
+
+// indexEvidenceBases 建 basename → 完整相对路径索引（改动集+触达集；同名
+// 多文件进 ambiguous 集合，调用方不猜）。
+func indexEvidenceBases(changed, touched []string) (map[string]string, map[string]bool) {
+	byBase := map[string]string{}
+	ambiguous := map[string]bool{}
+	add := func(f string) {
+		b := f
+		if i := strings.LastIndexByte(b, '/'); i >= 0 {
+			b = b[i+1:]
+		}
+		if b == "" || b == "." {
+			return
+		}
+		if prev, ok := byBase[b]; ok {
+			if prev != f {
+				ambiguous[b] = true
+			}
+			return
+		}
+		byBase[b] = f
+	}
+	for _, f := range changed {
+		add(f)
+	}
+	for _, f := range touched {
+		add(f)
+	}
+	return byBase, ambiguous
 }
 
 // refAssessment 单 ref 核验结果：状态 + 未通过原因 + 读取到的引用行原文。
