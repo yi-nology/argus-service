@@ -210,8 +210,8 @@ func TestLoadPluginsFileMissingFallsBackToBuiltinDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("缺文件应回退内置默认: %v", err)
 	}
-	if len(pf.Agents) != 6 {
-		t.Fatalf("默认插件数 = %d, want 6", len(pf.Agents))
+	if len(pf.Agents) != 7 {
+		t.Fatalf("默认插件数 = %d, want 7（v2026-12-14 起含 schema-consistency）", len(pf.Agents))
 	}
 	names := map[string]plugin.AgentDecl{}
 	for _, a := range pf.Agents {
