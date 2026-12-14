@@ -112,14 +112,14 @@ func rollbackReviewBot(s *Service, ctx context.Context, botID string, version in
 		return apiErr("目标版本 harness 当前不可用：" + msg), status
 	}
 	actor := TokenFPFromContext(ctx)
-	if err := s.Store.UpdateReviewBot(ctx, rb.ID, reviewBotUpdateFromConfig(cfg, true, actor)); err != nil {
-		return apiErr("回写工作副本失败（内部错误）"), http.StatusInternalServerError
-	}
 	cfgJSON, err := reviewBotCanonicalJSON(cfg)
 	if err != nil {
 		return apiErr("配置校验失败：" + err.Error()), http.StatusBadRequest
 	}
-	newV, err := s.Store.PublishReviewBotVersion(ctx, rb.ID, rb.CurrentVersion, cfgJSON, note, actor)
+	// 单事务回滚（P2-3③ 同款）：工作副本派生列与快照/指针同事务落库——
+	// 原「先 UpdateReviewBot 再 Publish」两步在 CAS 失败时留下分叉态。
+	copyUpd := reviewBotUpdateFromConfig(cfg, false, actor)
+	newV, err := s.Store.PublishReviewBotVersionWithCopy(ctx, rb.ID, rb.CurrentVersion, cfgJSON, note, actor, &copyUpd)
 	if err != nil {
 		if errors.Is(err, storage.ErrConflict) {
 			return apiErr("版本已变化（并发发布），请刷新后重试"), http.StatusConflict

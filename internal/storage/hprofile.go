@@ -128,7 +128,18 @@ func (s *Store) SoftDeleteHarnessProfile(ctx context.Context, id string) error {
 // ErrConflict，版本号不跳号）。
 func (s *Store) PublishHarnessProfileVersion(ctx context.Context, profileID string,
 	expectedCurrent int, configJSON, note, createdBy string) (*HarnessProfileVersion, error) {
-	return publishHarnessProfileVersion(s, ctx, profileID, expectedCurrent, configJSON, note, createdBy)
+	return publishHarnessProfileVersion(s, ctx, profileID, expectedCurrent, configJSON, note, createdBy, nil)
+}
+
+// PublishHarnessProfileVersionWithCopy 发布新版本 + 同事务同步工作副本派生列
+// （P2-3③ 同款回滚原子性）：copy 非 nil 时其列（name/description/harness/
+// execution_json/model/schema_version/updated_by）与快照、指针在同一事务落库——
+// 回滚（发布历史配置）一步到位；原「先 UpdateHarnessProfile 再 Publish」两步在
+// CAS 失败时留下「工作副本已改写、head 未动」的分叉态。
+func (s *Store) PublishHarnessProfileVersionWithCopy(ctx context.Context, profileID string,
+	expectedCurrent int, configJSON, note, createdBy string,
+	copy *HarnessProfileUpdate) (*HarnessProfileVersion, error) {
+	return publishHarnessProfileVersion(s, ctx, profileID, expectedCurrent, configJSON, note, createdBy, copy)
 }
 
 // ListHarnessProfileVersions 版本历史（新→旧，分页）。

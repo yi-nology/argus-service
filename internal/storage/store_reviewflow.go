@@ -55,7 +55,14 @@ func (s *Store) SoftDeleteReviewWorkflow(ctx context.Context, id string) error {
 // PublishReviewWorkflowVersion 发布新版本（expectedCurrent CAS）。
 func (s *Store) PublishReviewWorkflowVersion(ctx context.Context, workflowID string, expectedCurrent int,
 	configJSON, note, createdBy string) (*ReviewWorkflowVersion, error) {
-	return publishReviewWorkflowVersion(s, ctx, workflowID, expectedCurrent, configJSON, note, createdBy)
+	return publishReviewWorkflowVersion(s, ctx, workflowID, expectedCurrent, configJSON, note, createdBy, nil)
+}
+
+// PublishReviewWorkflowVersionWithCopy 发布新版本 + 同事务同步工作副本
+// （P2-3③ 同款回滚原子性：config_json 与派生列随快照/指针同事务落库）。
+func (s *Store) PublishReviewWorkflowVersionWithCopy(ctx context.Context, workflowID string, expectedCurrent int,
+	configJSON, note, createdBy string, copy *ReviewWorkflowUpdate) (*ReviewWorkflowVersion, error) {
+	return publishReviewWorkflowVersion(s, ctx, workflowID, expectedCurrent, configJSON, note, createdBy, copy)
 }
 
 // ListReviewWorkflowVersions 版本历史（新→旧）。

@@ -70,7 +70,15 @@ func (s *Store) SoftDeleteReviewBot(ctx context.Context, id string) error {
 // PublishReviewBotVersion 发布新版本：expectedCurrent 与库中不一致返回 ErrConflict。
 func (s *Store) PublishReviewBotVersion(ctx context.Context, botID string, expectedCurrent int,
 	configJSON, note, createdBy string) (*ReviewBotVersion, error) {
-	return publishReviewBotVersion(s, ctx, botID, expectedCurrent, configJSON, note, createdBy)
+	return publishReviewBotVersion(s, ctx, botID, expectedCurrent, configJSON, note, createdBy, nil)
+}
+
+// PublishReviewBotVersionWithCopy 发布新版本 + 同事务同步工作副本派生列
+// （P2-3③ 同款回滚原子性：copy 非 nil 时其列与快照/指针同事务落库，
+// 回滚一步到位，CAS 失败不留分叉态）。
+func (s *Store) PublishReviewBotVersionWithCopy(ctx context.Context, botID string, expectedCurrent int,
+	configJSON, note, createdBy string, copy *ReviewBotUpdate) (*ReviewBotVersion, error) {
+	return publishReviewBotVersion(s, ctx, botID, expectedCurrent, configJSON, note, createdBy, copy)
 }
 
 // ListReviewBotVersions 版本历史（新→旧，分页）。

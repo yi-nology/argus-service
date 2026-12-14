@@ -106,14 +106,14 @@ func rollbackReviewWorkflow(s *Service, ctx context.Context, workflowID string, 
 		return apiErr("目标版本引用的 Bot 当前不可用：" + msg), status
 	}
 	actor := TokenFPFromContext(ctx)
-	if err := s.Store.UpdateReviewWorkflow(ctx, wf.ID, reviewWorkflowUpdateFromConfig(cfg, true, actor)); err != nil {
-		return apiErr("回写工作副本失败（内部错误）"), http.StatusInternalServerError
-	}
 	cfgJSON, err := reviewWorkflowCanonicalJSON(cfg)
 	if err != nil {
 		return apiErr("配置校验失败：" + err.Error()), http.StatusBadRequest
 	}
-	newV, err := s.Store.PublishReviewWorkflowVersion(ctx, wf.ID, wf.CurrentVersion, cfgJSON, note, actor)
+	// 单事务回滚（P2-3③ 同款）：工作副本配置与派生列随快照/指针同事务落库——
+	// 原「先 UpdateReviewWorkflow 再 Publish」两步在 CAS 失败时留下分叉态。
+	copyUpd := reviewWorkflowUpdateFromConfig(cfg, false, actor)
+	newV, err := s.Store.PublishReviewWorkflowVersionWithCopy(ctx, wf.ID, wf.CurrentVersion, cfgJSON, note, actor, &copyUpd)
 	if err != nil {
 		if errors.Is(err, storage.ErrConflict) {
 			return apiErr("版本已变化（并发发布），请刷新后重试"), http.StatusConflict
