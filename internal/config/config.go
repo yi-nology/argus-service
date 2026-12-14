@@ -1,6 +1,10 @@
 // Package config 承载 Argus 全部运行配置（design §6/§12）。
-// 环境变量是唯一配置来源；plugins.yaml 只声明插件清单，不承载服务配置。
+// 配置来源：环境变量（主，12-factor 部署面）+ ARGUS_CONFIG_FILE 可选 YAML
+// 文件层（env 优先，core/config 严格模式未知键 fail-fast）；plugins.yaml
+// 只声明插件清单，不承载服务配置。
 package config
+
+import "os"
 
 // SupportedPlatforms 支持的 git 平台词表（单一事实源）：env 装载（ARGUS_<大写平台>_*）、
 // 启动校验提示、webhook 事件词表完备性、MCP 工具描述口径、部署文档全部以此为准。
@@ -16,6 +20,12 @@ func Load() *Config {
 	applyModelOpsConfig(cfg)
 	applyLLMEmbeddingConfig(cfg)
 	applyPlatformCredentials(cfg)
+	// 配置文件层（oekit core/config 红利，ARGUS_CONFIG_FILE 可选）：env 装配
+	// 完成后叠加——env 优先于文件（12-factor），文件补 env 未设项；严格模式
+	// 未知键 fail-fast（拼写错误不再静默）。文件缺失=降级 nil（env 行为不变）。
+	if err := LoadFileOverlay(cfg); err != nil {
+		panic("argus: 配置文件校验失败（" + os.Getenv("ARGUS_CONFIG_FILE") + "）: " + err.Error())
+	}
 	// v9.7.0：env 装配快照（平台账户覆盖的继承基线与删除回退面）。必须在
 	// LoadPlatformAccounts/运行时写之前固化——之后的 cfg.Platforms 是合并态。
 	snapshotEnvPlatforms(cfg)
