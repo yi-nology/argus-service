@@ -8,8 +8,8 @@ import (
 	"errors"
 	"strings"
 
-	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/oekit/gormx"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
@@ -37,29 +37,19 @@ func postgresOpen(dsn string) gorm.Dialector {
 	return postgres.Open(dsn)
 }
 
-// isDuplicateKeyErr 跨方言唯一/主键冲突判定：MySQL errno 1062、PostgreSQL
-// SQLSTATE 23505、SQLite（glebarez/modernc）"UNIQUE constraint failed"。
-// v6.2.0 补 pg 形态：此前只认 MySQL+SQLite——生产方言 pg（v5.4.8 起）撞
+// isDuplicateKeyErr 跨方言唯一/主键冲突判定（MySQL errno 1062、PostgreSQL
+// SQLSTATE 23505、SQLite "UNIQUE constraint failed"）。
+//
+// 判定单源收编 gormx.IsUniqueViolation（窄判据在案：类型化字段判定优先、
+// 文案只作类型被中间层抹掉时的精确兜底，不加裸子串宽匹配）——上游判定面
+// 严格更宽：多 gorm.ErrDuplicatedKey（TranslateError 形态）、mysql
+// "Duplicate entry" 文案兜底、pg "(SQLSTATE 23505)" 码邻接形态；其 sqlite
+// 分支即以本仓同款 glebarez 纯 Go 驱动实证（gormx 集成测试同驱动）。
+//
+// 历史注记（v6.2.0）：此前只认 MySQL+SQLite——生产方言 pg（v5.4.8 起）撞
 // 唯一键会被当普通错误上抛，MarkCommentDelivery 的幂等命中误报失败、
 // CreateTaskForWebhook/CreateTaskDirectIfIdle 的 duplicate 回退分支永不触发。
-// 字符串兜底覆盖错误类型被中间层抹掉的形态（pg "duplicate key value
-// violates unique constraint"）。
-func isDuplicateKeyErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	var me *mysqldriver.MySQLError
-	if errors.As(err, &me) && me.Number == 1062 {
-		return true
-	}
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "23505" {
-		return true
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique constraint failed") ||
-		strings.Contains(msg, "duplicate key value violates")
-}
+func isDuplicateKeyErr(err error) bool { return gormx.IsUniqueViolation(err) }
 
 // isDuplicateObjectErr 判「对象已存在」（PostgreSQL SQLSTATE 42710 duplicate_object）。
 //
