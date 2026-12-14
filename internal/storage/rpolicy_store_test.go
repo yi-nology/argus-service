@@ -146,3 +146,48 @@ func TestReviewPolicyBindingUpsertAndSwap(t *testing.T) {
 		t.Fatalf("解绑后应 nil: %v %+v", err, b)
 	}
 }
+
+// TestReviewPolicyBindingTxAnchor 钉 P2-3 事务锚：绑定与软删同锁串行化后的
+// 竞态出口——①绑不存在/已删策略被锚拒绝；②有绑定时存储层软删直接
+// ErrConflict（service 预检之外的事务内权威防线，防预检后并发落绑）；
+// ③拒删不产生半删状态。
+func TestReviewPolicyBindingTxAnchor(t *testing.T) {
+	ctx := context.Background()
+	s := newRPolicyStore(t)
+	// ① 绑不存在的策略 → ErrReviewPolicyNotFound
+	if err := s.UpsertReviewPolicyBinding(ctx, ReviewPolicyBindingUpsert{
+		TenantID: "default", PolicyID: "rp-nonexistent",
+		Platform: "gitea", Owner: "o", Repo: "r", CreatedBy: "t",
+	}); !errors.Is(err, ErrReviewPolicyNotFound) {
+		t.Fatalf("绑不存在策略应 ErrReviewPolicyNotFound, got %v", err)
+	}
+	p := &ReviewPolicy{TenantID: "default", ID: NewReviewPolicyID(), Slug: "anchor-tx",
+		Name: "n", SchemaVersion: "v1", CreatedBy: "t"}
+	if err := s.CreateReviewPolicy(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	u := ReviewPolicyBindingUpsert{TenantID: "default", PolicyID: p.ID,
+		Platform: "gitea", Owner: "o", Repo: "r", CreatedBy: "t"}
+	if err := s.UpsertReviewPolicyBinding(ctx, u); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	// ② 有绑定软删 → ErrConflict（事务内绑定计数权威拒删）
+	if err := s.SoftDeleteReviewPolicy(ctx, p.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("有绑定软删应 ErrConflict, got %v", err)
+	}
+	// ③ 拒删回滚不产生半删：策略仍可读
+	if _, err := s.GetReviewPolicy(ctx, p.ID); err != nil {
+		t.Fatalf("拒删后策略应仍在: %v", err)
+	}
+	// 解绑 → 删除成功
+	if err := s.DeleteReviewPolicyBinding(ctx, "gitea", "o", "r"); err != nil {
+		t.Fatalf("unbind: %v", err)
+	}
+	if err := s.SoftDeleteReviewPolicy(ctx, p.ID); err != nil {
+		t.Fatalf("解绑后删除应成功: %v", err)
+	}
+	// 删除后再绑定 → 锚拒绝
+	if err := s.UpsertReviewPolicyBinding(ctx, u); !errors.Is(err, ErrReviewPolicyNotFound) {
+		t.Fatalf("删后绑定应 ErrReviewPolicyNotFound, got %v", err)
+	}
+}

@@ -55,6 +55,10 @@ func upsertReviewPolicyBindingSvc(s *Service, ctx context.Context, req *argus.Up
 		CreatedBy: TokenFPFromContext(ctx),
 	}
 	if err := s.Store.UpsertReviewPolicyBinding(ctx, u); err != nil {
+		if errors.Is(err, storage.ErrReviewPolicyNotFound) {
+			// 事务锚（P2-3）：预检通过后、落库前策略被并发删除
+			return apiErr("策略不存在或已删除"), http.StatusNotFound
+		}
 		s.log().Error("argus.rpolicy.bind_failed", "error", err.Error())
 		return apiErr("绑定失败（内部错误）"), http.StatusInternalServerError
 	}

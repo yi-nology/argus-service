@@ -158,6 +158,10 @@ func deleteReviewPolicySvc(s *Service, ctx context.Context, policyID string) (an
 		if errors.Is(err, storage.ErrReviewPolicyNotFound) {
 			return rpolicyGetErr(err)
 		}
+		if errors.Is(err, storage.ErrConflict) {
+			// 事务锚（P2-3）：预检通过后、落库前新绑定并发落库——拒删防悬空
+			return apiErr("审查策略仍被仓库绑定（先解绑再删除）"), http.StatusConflict
+		}
 		s.log().Error("argus.rpolicy.delete_failed", "error", err.Error())
 		return apiErr("删除失败（内部错误）"), http.StatusInternalServerError
 	}

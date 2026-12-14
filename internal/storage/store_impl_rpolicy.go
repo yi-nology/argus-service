@@ -113,21 +113,45 @@ func updateReviewPolicy(s *Store, ctx context.Context, id string, u ReviewPolicy
 
 // softDeleteReviewPolicy 软删（status=disabled + deleted_at；绑定拒删由
 // service 层先查 ListReviewPolicyBindings 后处置）。
+// softDeleteReviewPolicy 软删（P2-3：绑定拒删与软删同事务原子化——原
+// service 层「查绑定→软删」两步窗口内可落绑产生悬空绑定。锁策略行与
+// 绑定侧 anchorPolicyAlive 同锁序串行化：绑定先落则此处数到绑定 →
+// ErrConflict（service 409），删除先落则绑定锚读不到行 → 404）。
 func softDeleteReviewPolicy(s *Store, ctx context.Context, id string) error {
-	res := s.db.WithContext(ctx).Model(&ReviewPolicy{}).
-		Where("id = ? AND deleted_at IS NULL", id).
-		Updates(map[string]any{
-			"status":     rpolicyStatusDisabled,
-			"deleted_at": time.Now(),
-			"updated_at": time.Now(),
+	return s.withWrite(func() error {
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var p ReviewPolicy
+			q := tx.Where("id = ? AND deleted_at IS NULL", id)
+			if !s.isSQLite() {
+				q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+			}
+			if err := q.First(&p).Error; err != nil {
+				return mapRPolicyErr(err)
+			}
+			var bound int64
+			if err := tx.Model(&ReviewPolicyBinding{}).
+				Where("policy_id = ?", id).Count(&bound).Error; err != nil {
+				return err
+			}
+			if bound > 0 {
+				return fmt.Errorf("%w: 仍被 %d 个仓库绑定", ErrConflict, bound)
+			}
+			res := tx.Model(&ReviewPolicy{}).
+				Where("id = ? AND deleted_at IS NULL", id).
+				Updates(map[string]any{
+					"status":     rpolicyStatusDisabled,
+					"deleted_at": time.Now(),
+					"updated_at": time.Now(),
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return ErrReviewPolicyNotFound
+			}
+			return nil
 		})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrReviewPolicyNotFound
-	}
-	return nil
+	})
 }
 
 // publishReviewPolicyVersion 发布新版本（CAS：行锁读 current_version 对账
