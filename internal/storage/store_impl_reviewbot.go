@@ -154,7 +154,7 @@ func softDeleteReviewBot(s *Store, ctx context.Context, id string) error {
 }
 
 func publishReviewBotVersion(s *Store, ctx context.Context, botID string, expectedCurrent int,
-	configJSON, note, createdBy string) (*ReviewBotVersion, error) {
+	configJSON, note, createdBy string, copy *ReviewBotUpdate) (*ReviewBotVersion, error) {
 	if strings.TrimSpace(configJSON) == "" {
 		return nil, fmt.Errorf("storage: 版本快照为空")
 	}
@@ -189,13 +189,30 @@ func publishReviewBotVersion(s *Store, ctx context.Context, botID string, expect
 				}
 				return err
 			}
+			updates := map[string]any{
+				"current_version": next,
+				"status":          bot.StatusPublished,
+				"dirty":           false,
+				"updated_at":      time.Now(),
+			}
+			// 回滚原子性（P2-3③ 同款）：工作副本派生列与快照同事务同步。
+			if copy != nil {
+				updates["name"] = copy.Name
+				updates["description"] = copy.Description
+				updates["role"] = copy.Role
+				updates["harness"] = copy.Harness
+				updates["execution_mode"] = copy.ExecutionMode
+				updates["gate_mode"] = copy.GateMode
+				updates["instructions"] = copy.Instructions
+				updates["skill_refs_json"] = copy.SkillRefsJSON
+				updates["triggers_json"] = copy.TriggersJSON
+				updates["execution_json"] = copy.ExecutionJSON
+				updates["model"] = copy.Model
+				updates["schema_version"] = copy.SchemaVersion
+				updates["updated_by"] = copy.UpdatedBy
+			}
 			res := tx.Model(&ReviewBot{}).Where("id = ? AND current_version = ?", rb.ID, expectedCurrent).
-				Updates(map[string]any{
-					"current_version": next,
-					"status":          bot.StatusPublished,
-					"dirty":           false,
-					"updated_at":      time.Now(),
-				})
+				Updates(updates)
 			if res.Error != nil {
 				return res.Error
 			}

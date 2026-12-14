@@ -243,14 +243,15 @@ func rollbackHarnessProfileSvc(s *Service, ctx context.Context, profileID string
 		return apiErr("目标版本 harness 当前不可用：" + msg), status
 	}
 	actor := TokenFPFromContext(ctx)
-	if err := s.Store.UpdateHarnessProfile(ctx, hp.ID, harnessProfileUpdateFromConfig(cfg, true, actor)); err != nil {
-		return apiErr("回写工作副本失败（内部错误）"), http.StatusInternalServerError
-	}
 	cfgJSON, err := harnessProfileCanonicalJSON(cfg)
 	if err != nil {
 		return apiErr("配置校验失败：" + err.Error()), http.StatusBadRequest
 	}
-	v, err := s.Store.PublishHarnessProfileVersion(ctx, hp.ID, hp.CurrentVersion, cfgJSON, note, actor)
+	// 单事务回滚（P2-3③ 同款）：工作副本派生列与快照/指针同事务落库——
+	// 原「先 UpdateHarnessProfile 再 Publish」两步在 CAS 失败时留下
+	// 「工作副本已改写、head 未动」的分叉态（第一步还绕过发布面校验）。
+	copyUpd := harnessProfileUpdateFromConfig(cfg, false, actor)
+	v, err := s.Store.PublishHarnessProfileVersionWithCopy(ctx, hp.ID, hp.CurrentVersion, cfgJSON, note, actor, &copyUpd)
 	if err != nil {
 		if errors.Is(err, storage.ErrConflict) {
 			return apiErr("版本已变化（并发发布），请刷新后重试"), http.StatusConflict

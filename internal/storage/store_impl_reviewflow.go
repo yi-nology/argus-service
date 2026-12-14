@@ -133,7 +133,7 @@ func softDeleteReviewWorkflow(s *Store, ctx context.Context, id string) error {
 }
 
 func publishReviewWorkflowVersion(s *Store, ctx context.Context, workflowID string, expectedCurrent int,
-	configJSON, note, createdBy string) (*ReviewWorkflowVersion, error) {
+	configJSON, note, createdBy string, copy *ReviewWorkflowUpdate) (*ReviewWorkflowVersion, error) {
 	if strings.TrimSpace(configJSON) == "" {
 		return nil, fmt.Errorf("storage: workflow 版本快照为空")
 	}
@@ -168,13 +168,25 @@ func publishReviewWorkflowVersion(s *Store, ctx context.Context, workflowID stri
 				}
 				return err
 			}
+			updates := map[string]any{
+				"current_version": next,
+				"status":          bot.StatusPublished,
+				"dirty":           false,
+				"updated_at":      time.Now(),
+				// 工作副本与快照同事务同步（rpolicy 同款）：常规发布写回等幂，
+				// 回滚（发布历史配置）一步到位。
+				"config_json": configJSON,
+			}
+			// 回滚原子性（P2-3③ 同款）：工作副本派生列与快照同事务同步。
+			if copy != nil {
+				updates["name"] = copy.Name
+				updates["description"] = copy.Description
+				updates["schema_version"] = copy.SchemaVersion
+				updates["config_json"] = copy.ConfigJSON
+				updates["updated_by"] = copy.UpdatedBy
+			}
 			res := tx.Model(&ReviewWorkflow{}).Where("id = ? AND current_version = ?", wf.ID, expectedCurrent).
-				Updates(map[string]any{
-					"current_version": next,
-					"status":          bot.StatusPublished,
-					"dirty":           false,
-					"updated_at":      time.Now(),
-				})
+				Updates(updates)
 			if res.Error != nil {
 				return res.Error
 			}

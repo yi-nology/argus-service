@@ -139,7 +139,7 @@ func softDeleteHarnessProfile(s *Store, ctx context.Context, id string) error {
 }
 
 func publishHarnessProfileVersion(s *Store, ctx context.Context, profileID string, expectedCurrent int,
-	configJSON, note, createdBy string) (*HarnessProfileVersion, error) {
+	configJSON, note, createdBy string, copy *HarnessProfileUpdate) (*HarnessProfileVersion, error) {
 	if strings.TrimSpace(configJSON) == "" {
 		return nil, fmt.Errorf("storage: 版本快照为空")
 	}
@@ -174,13 +174,26 @@ func publishHarnessProfileVersion(s *Store, ctx context.Context, profileID strin
 				}
 				return err
 			}
+			updates := map[string]any{
+				"current_version": next,
+				"status":          hprofile.StatusPublished,
+				"dirty":           false,
+				"updated_at":      time.Now(),
+			}
+			// 回滚原子性（P2-3③ 同款）：工作副本派生列与快照同事务同步——
+			// copy 非 nil 时「回写工作副本 + 发布新 head」两步合一，CAS 失败
+			// 整体回滚不留分叉态。
+			if copy != nil {
+				updates["name"] = copy.Name
+				updates["description"] = copy.Description
+				updates["harness"] = copy.Harness
+				updates["execution_json"] = copy.ExecutionJSON
+				updates["model"] = copy.Model
+				updates["schema_version"] = copy.SchemaVersion
+				updates["updated_by"] = copy.UpdatedBy
+			}
 			res := tx.Model(&HarnessProfile{}).Where("id = ? AND current_version = ?", hp.ID, expectedCurrent).
-				Updates(map[string]any{
-					"current_version": next,
-					"status":          hprofile.StatusPublished,
-					"dirty":           false,
-					"updated_at":      time.Now(),
-				})
+				Updates(updates)
 			if res.Error != nil {
 				return res.Error
 			}
