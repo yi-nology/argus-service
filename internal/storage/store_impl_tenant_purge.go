@@ -19,8 +19,10 @@ import (
 )
 
 // purgeTargets 租户业务表清单（裸表名，逐条单 DELETE）。
-// 与 tenantBackfillTables 同源——两清单一致性由
-// TestPurgeTargetsCoverBackfillTables 钉住（防加表漏清）。
+// 与 tenantBackfillTables 同源（回填⊆清理，历史表全可清）——加表漏清由
+// TestPurgeTargetsCoverTenantScopedTables 对 autoMigrateModels 全集核对
+// （P2-3⑤：原两清单互查在新表两边都不登记时空转，V12/V13 三族连同
+// rpolicy 三表正是这样漏的）；刻意不清理的表在 purgeExcluded 随理由。
 var purgeTargets = []string{
 	"tasks", "finding_prints", "pattern_signals", "review_targets",
 	"print_aliases", "repo_settings", "qa_sessions", "usage_events",
@@ -30,6 +32,29 @@ var purgeTargets = []string{
 	// v9.7.0 平台账户改实例级：platform_accounts 不随租户退订删除（canonical
 	// 行 default + 历史行保留回滚）；租户平台开关随租户清理。
 	"tenant_platform_overrides",
+	// P2-3⑤ 补漏：租户业务表后来者居上忘登记（系统性）——
+	// V12 ReviewBot / V13 Workflow / HarnessProfile 三族 + #16 rpolicy 三表。
+	"review_bots", "review_bot_versions", "review_bot_bindings",
+	"review_workflows", "review_workflow_versions", "review_workflow_bindings",
+	"harness_profiles", "harness_profile_versions",
+	"review_policies", "review_policy_versions", "review_policy_bindings",
+	// 租户数据面：仓登记 / 合并操作 / 修复审批票 / webhook 订阅与投递档案。
+	"tenant_repos", "merge_operations", "fix_approval_tickets",
+	"webhook_subscriptions", "webhook_out_deliveries", "webhook_inbound_payloads",
+}
+
+// purgeExcluded 带 tenant_id 列但刻意不入清理面的表（理由随行——豁免必须
+// 显式，死条目/缺理由由 TestPurgeTargetsCoverTenantScopedTables 拦截）。
+var purgeExcluded = map[string]string{
+	// v9.7.0 实例级：canonical default 行 + 历史行保留回滚（清单注释在案）。
+	"platform_accounts": "实例级账户（canonical default + 历史行保留回滚），不随租户删",
+	// 身份面：删用户破坏审计归因（created_by 指向）与登录态；退订租户的
+	// 用户处置是产品决策（禁用/保留待拍板），清理工具不越权代拍。
+	"users":    "身份面：审计归因与登录态依赖，用户处置待产品拍板",
+	"invites":  "身份面（同 users）",
+	"sessions": "身份面（同 users；过期由自身生命周期清理）",
+	// 审计留存：purge 文件头「退订/法务留存的兑现面」——法务要留的恰是审计。
+	"control_plane_audits": "审计留存（法务面）：退订不删审计",
 }
 
 // purgeTenant 的包级实现（转发壳见原文件）。
