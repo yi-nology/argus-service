@@ -14,6 +14,10 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
+// bindingsListAllCap 单策略绑定全量取回上限（P2-3④ 行过滤+内存分页的
+// 有界兜底；仓级配置量级，1 万行远超现实）。
+const bindingsListAllCap = 10000
+
 // rpolicyAnchorPublished 信任锚：policy 必须存在且已发布。
 func rpolicyAnchorPublished(s *Service, ctx context.Context, policyID string) (*storage.ReviewPolicy, int) {
 	p, err := s.Store.GetReviewPolicy(ctx, policyID)
@@ -41,6 +45,12 @@ func upsertReviewPolicyBindingSvc(s *Service, ctx context.Context, req *argus.Up
 	if platform == "" || owner == "" || repo == "" || policyID == "" {
 		return apiErr("platform/owner/repo/policy_id 均不能为空"), http.StatusBadRequest
 	}
+	// P2-3④：admin 档之上的仓库维度——约束 token 不可绑约束外坐标
+	// （repo-settings PUT 同款判定；矩阵 gate=repo）。
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/repo-policy-binding")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
+	}
 	if _, code := rpolicyAnchorPublished(s, ctx, policyID); code != 0 {
 		if code == http.StatusNotFound {
 			return apiErr("策略不存在或已删除"), http.StatusNotFound
@@ -55,6 +65,10 @@ func upsertReviewPolicyBindingSvc(s *Service, ctx context.Context, req *argus.Up
 		CreatedBy: TokenFPFromContext(ctx),
 	}
 	if err := s.Store.UpsertReviewPolicyBinding(ctx, u); err != nil {
+		if errors.Is(err, storage.ErrReviewPolicyNotFound) {
+			// 事务锚（P2-3）：预检通过后、落库前策略被并发删除
+			return apiErr("策略不存在或已删除"), http.StatusNotFound
+		}
 		s.log().Error("argus.rpolicy.bind_failed", "error", err.Error())
 		return apiErr("绑定失败（内部错误）"), http.StatusInternalServerError
 	}
@@ -70,6 +84,12 @@ func upsertReviewPolicyBindingSvc(s *Service, ctx context.Context, req *argus.Up
 func getReviewPolicyBindingSvc(s *Service, ctx context.Context, platform, owner, repo string) (any, int) {
 	if strings.TrimSpace(platform) == "" || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
 		return apiErr("platform/owner/repo 均不能为空"), http.StatusBadRequest
+	}
+	// P2-3④：绑定读面此前免仓库维度——约束 token 可读约束外坐标的绑定
+	// （跨仓元数据泄露）。越仓恒 403（不区分「无绑定」，无存在性侧信道）。
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/repo-policy-binding")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
 	}
 	b, err := s.Store.GetReviewPolicyBinding(ctx, platform, owner, repo)
 	if err != nil {
@@ -89,16 +109,42 @@ func listReviewPolicyBindingsSvc(s *Service, ctx context.Context, policyID strin
 	if limit <= 0 {
 		limit = 50
 	}
-	items, total, err := s.Store.ListReviewPolicyBindings(ctx, policyID, limit, offset)
+	// P2-3④ rows 门：约束 token 只可见约束内绑定。单策略绑定量有界
+	// （仓级配置，非任务级大数据）——全量取回 → 行过滤 → 内存分页，
+	// total=可见行数（先过滤后分页，页不因越权行出现空洞）。
+	items, _, err := s.Store.ListReviewPolicyBindings(ctx, policyID, bindingsListAllCap, 0)
 	if err != nil {
 		s.log().Error("argus.rpolicy.bindings_failed", "error", err.Error())
 		return apiErr("绑定列表读取失败（内部错误）"), http.StatusInternalServerError
 	}
-	out := make([]*argus.ReviewPolicyBinding, 0, len(items))
-	for i := range items {
-		out = append(out, toIDLReviewPolicyBinding(&items[i]))
+	filter := s.AuthorizeRowFilter(ctx)
+	if filter != nil {
+		authzDeniedMetric(ctx, "/repo-policy-bindings") // 行过滤发生（约束外绑定不可见）
 	}
-	return &argus.ListReviewPolicyBindingsResponse{Items: out, Total: total}, http.StatusOK
+	visible := items[:0]
+	for i := range items {
+		b := items[i]
+		if filter != nil && !filter(b.Platform, b.Owner, b.Repo) {
+			continue
+		}
+		visible = append(visible, b)
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(visible) {
+		offset = len(visible)
+	}
+	end := offset + limit
+	if end > len(visible) {
+		end = len(visible)
+	}
+	page := visible[offset:end]
+	out := make([]*argus.ReviewPolicyBinding, 0, len(page))
+	for i := range page {
+		out = append(out, toIDLReviewPolicyBinding(&page[i]))
+	}
+	return &argus.ListReviewPolicyBindingsResponse{Items: out, Total: int64(len(visible))}, http.StatusOK
 }
 
 func deleteReviewPolicyBindingSvc(s *Service, ctx context.Context, platform, owner, repo string) (any, int) {
@@ -111,6 +157,12 @@ func deleteReviewPolicyBindingSvc(s *Service, ctx context.Context, platform, own
 	repo = strings.TrimSpace(repo)
 	if platform == "" || owner == "" || repo == "" {
 		return apiErr("platform/owner/repo 均不能为空"), http.StatusBadRequest
+	}
+	// P2-3④：admin 档之上的仓库维度——约束 token 不可解约束外坐标
+	// （与绑对称；矩阵 gate=repo）。
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/repo-policy-binding")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
 	}
 	if err := s.Store.DeleteReviewPolicyBinding(ctx, platform, owner, repo); err != nil {
 		s.log().Error("argus.rpolicy.unbind_failed", "error", err.Error())

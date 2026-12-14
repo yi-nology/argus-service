@@ -84,3 +84,19 @@ func TestSeverityFloorVocabAndFindingsCapOr(t *testing.T) {
 }
 
 func intp(v int) *int { return &v }
+
+// TestParseFindingsCapZero 钉 P2-3②：findings_cap 的 0=不封顶是文档化
+// 合法值（FindingsCapOr 契约 / rpolicy schema 0=不设限对齐）——repo 层
+// 须能把上层封顶热修回 0；负数仍拒。
+func TestParseFindingsCapZero(t *testing.T) {
+	s, err := Parse([]byte(`{"findings_cap":0}`))
+	if err != nil {
+		t.Fatalf("findings_cap=0 应通过（0=不封顶）: %v", err)
+	}
+	if s.FindingsCapOr(20) != 0 {
+		t.Fatalf("显式 0 应覆盖上层默认 20, got %d", s.FindingsCapOr(20))
+	}
+	if _, err := Parse([]byte(`{"findings_cap":-1}`)); err == nil {
+		t.Fatal("findings_cap=-1 应拒绝")
+	}
+}

@@ -144,6 +144,50 @@ func TestPurgeTargetsCoverBackfillTables(t *testing.T) {
 	}
 }
 
+// TestPurgeTargetsCoverTenantScopedTables（P2-3⑤）系统性防漏：遍历
+// autoMigrateModels 注册全集，凡带 tenant_id 列的表必须 ∈ purgeTargets 或
+// 显式 purgeExcluded（豁免随理由）。原两清单互查测试在「新表两边都不登记」
+// 时空转通过——V12/V13 三族（review_bots/workflows/hprofile）连同 rpolicy
+// 三表正是这样漏掉的。豁免表必须真实存在且确有 tenant_id（防豁免腐烂成
+// 死条目）；purgeTargets 每表必须有 tenant_id 列（裸表 DELETE 谓词依赖）。
+func TestPurgeTargetsCoverTenantScopedTables(t *testing.T) {
+	s := openTestStore(t)
+	type namer interface{ TableName() string }
+	inPurge := map[string]bool{}
+	for _, tb := range purgeTargets {
+		inPurge[tb] = true
+	}
+	covered := map[string]bool{}
+	for _, m := range autoMigrateModels() {
+		n, ok := m.(namer)
+		if !ok {
+			t.Errorf("模型 %T 未实现 TableName()——清理面无法核对", m)
+			continue
+		}
+		table := n.TableName()
+		hasTenant := s.db.Migrator().HasColumn(m, "tenant_id")
+		if hasTenant {
+			covered[table] = true
+			if !inPurge[table] {
+				if _, ok := purgeExcluded[table]; !ok {
+					t.Errorf("租户表 %s 既不在 purgeTargets 也不在 purgeExcluded——退订残留（P2-3⑤）", table)
+				}
+			}
+		}
+		if inPurge[table] && !hasTenant {
+			t.Errorf("purgeTargets 含无 tenant_id 列的表 %s——DELETE 谓词必炸", table)
+		}
+	}
+	for table, reason := range purgeExcluded {
+		if reason == "" {
+			t.Errorf("purgeExcluded[%s] 缺豁免理由", table)
+		}
+		if !covered[table] {
+			t.Errorf("purgeExcluded[%s] 是死条目（模型全集无此租户表）", table)
+		}
+	}
+}
+
 func mustCreate(t *testing.T, s *Store, task *Task) {
 	t.Helper()
 	if err := s.db.Create(task).Error; err != nil {

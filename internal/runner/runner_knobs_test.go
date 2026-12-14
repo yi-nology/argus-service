@@ -318,3 +318,20 @@ func TestLoadAnchoredPolicyKnobsNoDrift(t *testing.T) {
 		t.Fatalf("不存在版本应 nil, got %+v", got)
 	}
 }
+
+// P2-3②：repo 层可把 policy 的 findings_cap 热修回 0（0=不封顶）——
+// 0 曾被 Parse 400 拒，三层叠的「回退不封顶」维度不可表达。
+func TestLoadTaskKnobsFindingsCapClearToZero(t *testing.T) {
+	r, store, ctx := knobsTestRunner(t)
+	task := storage.NewTask(domain.TaskKindCodeReview, "gitea", "acme", "web", "1")
+	cfg := `{"schema_version":"argus.review_policy/v1","slug":"cap","name":"s",` +
+		`"findings_cap":20}`
+	seedBoundPolicy(t, store, "cap", cfg, true)
+	if k := r.loadTaskKnobs(ctx, task); k.findingsCap != 20 {
+		t.Fatalf("policy 层应 20, got %d", k.findingsCap)
+	}
+	seedRepoSetting(t, store, "gitea", "acme", "web", `{"findings_cap":0}`)
+	if k := r.loadTaskKnobs(ctx, task); k.findingsCap != 0 {
+		t.Fatalf("repo findings_cap=0 应覆盖 policy 的 20, got %d", k.findingsCap)
+	}
+}
