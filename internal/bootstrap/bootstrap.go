@@ -293,18 +293,6 @@ func newACPXAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManifest
 	return ap, true
 }
 
-// reviewerFocus 不同 builtin 审查插件的人设差异（§3.2：correctness / security）。
-func reviewerFocus(name string, skills []string) string {
-	switch {
-	case slices.Contains(skills, "security") || strings.Contains(strings.ToLower(name), "security"):
-		return "聚焦安全审查：注入（SQL/命令/XSS）、越权、敏感信息泄漏、不安全反序列化、路径穿越、弱随机、错误处理中的信息泄露。"
-	default:
-		return "聚焦正确性审查：逻辑错误、边界条件、并发与竞态、资源泄漏、错误被吞、空指针/越界；" +
-			"涉及公共库/参数解析迁移时须对照库实现核查边界语义回归（空串参数、未初始化环境变量污染、-- 等特殊标志）；" +
-			"涉及版本号/退出码/契约变更时须核查文档与测试断言中是否残留旧字面量漏改。"
-	}
-}
-
 // loadPluginsFile 插件清单统一加载（缺文件回退内置默认，告警一次）。
 // v3.5.9：原 BuildRegistry 与 Assemble 的 MCP 段各加载一次，收敛为单次解析共用。
 // 深挖修复：区分「文件不存在」（合理兜底）与「存在但解析失败」（fail-fast）——
@@ -336,54 +324,4 @@ func (u *unavailablePlugin) Manifest() plugin.AgentManifest { return u.manifest 
 
 func (u *unavailablePlugin) Invoke(_ context.Context, _ plugin.Task) (plugin.Result, error) {
 	return plugin.Result{}, fmt.Errorf("插件不可用: %s", u.reason)
-}
-
-// defaultPluginsFile 内置默认插件配置（plugins.yaml 缺失时的兜底，等价 design §12 示例）。
-func defaultPluginsFile() *plugin.PluginsFile {
-	yes := true
-	enabledFalse := false
-	return &plugin.PluginsFile{Agents: []plugin.AgentDecl{
-		{
-			Name: "requirement-compliance", Kind: "builtin",
-			Skills: []string{plugin.SkillRequirementCompliance},
-			Needs:  []string{"diff", "repo-file-read", "requirement-spec"},
-			Cost:   plugin.CostHeavy, Timeout: "600s", LockRepoConfig: true,
-			SkillRefs: []string{"ocr-grading"}, Enabled: &yes,
-		},
-		{
-			Name: "correctness", Kind: "builtin",
-			Skills: []string{plugin.SkillCodeReview},
-			Needs:  []string{"diff", "repo-file-read"},
-			// 600s（v5.2.1）：300s 在推理型模型（mimo-v2.6-pro 实测）下频繁
-			// context deadline exceeded——单次审查链含工具核实，推理耗时不可控。
-			Cost: plugin.CostStandard, Timeout: "600s", Enabled: &yes,
-		},
-		{
-			Name: "security", Kind: "builtin",
-			Skills: []string{plugin.SkillCodeReview},
-			Needs:  []string{"diff", "repo-file-read"},
-			// 600s（v5.2.1）：原 120s 对推理模型过紧（同上实测），锁定插件
-			// 超时失败还会打完备性告警。
-			Cost: plugin.CostHeavy, Timeout: "600s", LockRepoConfig: true, Enabled: &yes,
-		},
-		{
-			Name: "ocr", Kind: "cli",
-			Skills: []string{plugin.SkillCodeReview},
-			Needs:  []string{"working-copy"},
-			// 按 PATH 解析（LookPath 失败 → 插件停用且可观测），不硬编码个人机器路径
-			Cmd:  []string{"ocr", "review", "--format", "json"},
-			Mode: "full", Cost: plugin.CostHeavy, Timeout: "300s", Enabled: &yes,
-		},
-		{
-			Name: "review-service", Kind: "remote", Protocol: "mcp",
-			Skills: []string{plugin.SkillCodeReview},
-			Cost:   plugin.CostStandard, Timeout: "180s", Enabled: &yes,
-		},
-		{
-			Name: "frontend-visual", Kind: "remote", Protocol: "a2a",
-			Skills:  []string{plugin.SkillVisualCheck},
-			Needs:   []string{"preview-url"},
-			Enabled: &enabledFalse,
-		},
-	}}
 }
