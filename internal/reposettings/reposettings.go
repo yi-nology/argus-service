@@ -172,13 +172,21 @@ func Parse(data []byte) (*Settings, error) {
 			continue
 		}
 		limit := maxKnobValue
+		lo := 1
 		switch name {
 		case "comment_throttle_minutes":
 			limit = maxCommentThrottleMin
 		case "findings_cap":
+			// findings_cap 的 0 是文档化语义值（0=不封顶，FindingsCapOr 契约；
+			// 与 rpolicy schema 的 0=不设限对齐）——拒 0 会让 repo 层无法把
+			// 上层封顶热修回不设限（P2-3②）。负数仍拒。
 			limit = maxFindingsCap
+			lo = 0
 		}
-		if *v <= 0 || *v > limit {
+		if *v < lo || *v > limit {
+			if lo == 0 {
+				return nil, fmt.Errorf("%s 须为 0~%d 的非负整数，得到 %d", name, limit, *v)
+			}
 			return nil, fmt.Errorf("%s 须为 1~%d 的正整数，得到 %d", name, limit, *v)
 		}
 	}
