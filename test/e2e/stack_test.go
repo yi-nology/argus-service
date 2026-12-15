@@ -494,6 +494,7 @@ type stackOpts struct {
 	commentRouter   bool                // @argus 评论意图路由（含 GitLab note 场景的 gitlab 平台装配）
 	extraPlatforms  []string            // 追加装配的平台（gitlab/github…）：webhook 路由需要 cfg.Platforms 条目
 	squads          []plugin.SquadDecl  // 编队声明（共识/互盲场景）
+	mutexMode       string              // plugins.yaml 顶层 mutexMode（ab = 专岗对比夹具）
 	routerReply     string              // 评论意图分类桩响应（路由 LLM 分支场景；空=回落 ask）
 	routerMark      string              // 分类请求标记句（= 测试评论原文，命中即回 routerReply）
 	personaSeq      map[string][]string // 按人设标记的序列化回复（best-of-N 场景）
@@ -629,8 +630,8 @@ func newStack(t TestingT, opt stackOpts) *stack {
 	}
 	agents = append(agents, opt.extraAgents...)
 	pluginsFile := tmp + "/plugins.yaml"
-	if len(opt.squads) > 0 {
-		mustWrite(t, pluginsFile, marshalPluginsFile(agents, opt.squads))
+	if len(opt.squads) > 0 || opt.mutexMode != "" {
+		mustWrite(t, pluginsFile, marshalPluginsFile(agents, opt.squads, opt.mutexMode))
 	} else {
 		mustWrite(t, pluginsFile, marshalAgents(agents))
 	}
@@ -734,8 +735,14 @@ func newStack(t TestingT, opt stackOpts) *stack {
 	dispatcher := dispatch.NewDispatcher(reg, log)
 	// 编队声明（收尾批修复）：e2e 装配此前漏了 WithSquads——plugins.yaml squads
 	// 段在 e2e 从未生效（生产 bootstrap.Assemble 有此步）
-	if pf, perr := plugin.LoadPluginsFile(cfg.PluginsFile); perr == nil && len(pf.Squads) > 0 {
-		dispatcher.WithSquads(pf.Squads)
+	if pf, perr := plugin.LoadPluginsFile(cfg.PluginsFile); perr == nil {
+		if len(pf.Squads) > 0 {
+			dispatcher.WithSquads(pf.Squads)
+		}
+		// B4 专岗对比：mutexMode=ab 装配（生产 buildOrchestration 同语义）。
+		if pf.MutexMode != "" {
+			dispatcher.WithMutexMode(pf.MutexMode)
+		}
 	}
 	merger := dispatch.NewMerger(store, log)
 	if opt.regretLearning {

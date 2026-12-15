@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -189,5 +190,54 @@ func TestValidateEngineParams(t *testing.T) {
 	}
 	if _, err := ParseConfig([]byte(`{"schema_version":"argus.bot/v1","slug":"sl","name":"n","role":"general","harness":"ocr","engine_params":{"cmd":["rm","-rf"]}}`)); err == nil {
 		t.Fatal("engine_params 未知字段应拒（白名单）")
+	}
+}
+
+// B4 专岗规则集样例（与 OCR 专岗设计稿 §3.1 样例同源）：安全岗叠加规则
+// 必须可解析、可校验、随 bot 版本冻结（round-trip 语义稳定）。
+func TestSpecialistRuleSetExample(t *testing.T) {
+	example := `{
+		"schema_version": "argus.bot/v1",
+		"slug": "ocr-security",
+		"name": "安全审计岗（OCR）",
+		"role": "security",
+		"harness": "ocr",
+		"gate_mode": "blocking",
+		"instructions": "审查注入/越权/密钥泄漏/SSRF；每个问题给出代码证据与可利用性判断。",
+		"engine_params": {
+			"effort": "high",
+			"rules": {
+				"rules": [
+					{
+						"path": "**/*",
+						"rule": "安全审查：硬编码密钥、未校验重定向、缺失鉴权检查。",
+						"merge_system_rule": true
+					},
+					{
+						"path": "**/auth/**",
+						"rule": "会话固定、令牌生命周期与权限提升专项。"
+					}
+				]
+			}
+		}
+	}`
+	cfg, err := ParseConfig([]byte(example))
+	if err != nil {
+		t.Fatalf("文档样例应可解析: %v", err)
+	}
+	if cfg.EngineParams == nil || cfg.EngineParams.Effort != EffortHigh {
+		t.Fatalf("effort 未进配置: %+v", cfg.EngineParams)
+	}
+	rs := cfg.EngineParams.Rules
+	if rs == nil || len(rs.Rules) != 2 || !rs.Rules[0].MergeSystemRule || rs.Rules[1].Path != "**/auth/**" {
+		t.Fatalf("规则集形状失真: %+v", rs)
+	}
+	// round-trip：序列化后仍过校验（导出/导入不漂移）。
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseConfig(raw); err != nil {
+		t.Fatalf("round-trip 应可解析: %v", err)
 	}
 }

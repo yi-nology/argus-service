@@ -1,0 +1,93 @@
+# 场景（B4 专岗评测）：mutexMode=ab 的 A/B 对比编排语义首次入册——同组两专家
+# （alpha/beta，mutex: pair）并跑各出一条不同意见 → 不互认共识 → 报告单行
+# 「⚖️ A/B 对比（pair）：alpha 独有 1 · beta 独有 1 · 共识 0」。这是「OCR 专岗
+# vs builtin 专岗」同岗对比的编排固化面（真实 OCR 对比走 eval-real 通道）；
+# 真实模式计数不可控 → skip_real。
+name: 70-mutex-ab-compare-comment
+scenario: [code-review]
+kind: 1
+mutex_mode: ab
+pr:
+  title: 添加 Add 与 Clamp
+  body: |
+    提供 Add 与 Clamp 两个工具函数
+changed_files:
+  - path: main.go
+    diff: |
+      diff --git a/main.go b/main.go
+      --- a/main.go
+      +++ b/main.go
+      @@ -1,3 +1,7 @@
+       package main
+      +
+      +func Add(a, b int) int {
+      +	return a + b
+      +}
+      +
+       func main() {}
+    additions: 5
+  - path: util/clamp.go
+    diff: |
+      diff --git a/util/clamp.go b/util/clamp.go
+      --- /dev/null
+      +++ b/util/clamp.go
+      @@ -0,0 +1,9 @@
+      +package util
+      +
+      +func Clamp(v, lo, hi int) int {
+      +	if v < lo {
+      +		return lo
+      +	}
+      +	if v > hi {
+      +		return hi
+      +	}
+      +	return v
+      +}
+    additions: 9
+repo_files:
+  main.go: |
+    package main
+
+    func Add(a, b int) int {
+    	return a + b
+    }
+
+    func main() {}
+  util/clamp.go: |
+    package util
+
+    func Clamp(v, lo, hi int) int {
+    	if v < lo {
+    		return lo
+    	}
+    	if v > hi {
+    		return hi
+    	}
+    	return v
+    }
+extra_agents:
+  - name: alpha
+    kind: builtin
+    skills: [code-review]
+    needs: [diff]
+    cost: standard
+    timeout: 60s
+    mutex: pair
+    priority: 10
+  - name: beta
+    kind: builtin
+    skills: [code-review]
+    needs: [diff]
+    cost: standard
+    timeout: 60s
+    mutex: pair
+    priority: 20
+persona_seq:
+  "【Argus alpha】":
+    - '{"findings":[{"file":"main.go","line":3,"severity":"medium","comment":"alpha 意见：Add 缺边界注释"}],"notes":""}'
+  "【Argus beta】":
+    - '{"findings":[{"file":"util/clamp.go","line":4,"severity":"medium","comment":"beta 意见：Clamp 缺 doc comment"}],"notes":""}'
+expect:
+  verdict: comment
+  skip_real: true
+  must_find: ["⚖️ A/B 对比（pair）", "alpha 独有 1", "beta 独有 1", "共识 0"]

@@ -1,7 +1,7 @@
 # OCR 专岗 Bot 对接设计（open-code-review × V12 Bot Studio）
 
 - 日期：2026-12-15
-- 状态：B1/B2/B3 已落地（2026-12-15，PR #200）；B4 评测待实施。批次与验收见 §5
+- 状态：B1–B4 已落地（2026-12-15/16，PR #200）。批次与验收见 §5
 - 上游：alibaba/open-code-review（下称 OCR）——README / Architecture / Review Rules
   三份文档核对（2026-12-15）；Argus 侧现状按源码核对
 - 关联：北极星 `2026-12-15-review-platform-north-star.md`（治理轴）、
@@ -48,7 +48,30 @@ security-only review)」——`--rule` 按次注入就是官方推荐的专岗�
   与 Bot triggers（调度层）双层裁剪互补——triggers 决定「岗是否上岗」，rules 决定
   「上岗后逐文件看什么」；
 - **可验证**：`ocr rules check <file> --rule <资产>` 确定性断言解析结果（单测面）；
-  `ocr review --preview` 零 token 验证 include/exclude 筛选。
+  `ocr review --preview` 零 token 验证 include/exclude 筛选；
+- **样例**（`internal/bot/validate_test.go` 的 `TestSpecialistRuleSetExample` 钉住，
+  round-trip 不漂移）：安全岗叠加规则——
+
+  ```json
+  {
+    "schema_version": "argus.bot/v1",
+    "slug": "ocr-security",
+    "name": "安全审计岗（OCR）",
+    "role": "security",
+    "harness": "ocr",
+    "gate_mode": "blocking",
+    "instructions": "审查注入/越权/密钥泄漏/SSRF；每个问题给出代码证据与可利用性判断。",
+    "engine_params": {
+      "effort": "high",
+      "rules": {
+        "rules": [
+          {"path": "**/*", "rule": "安全审查：硬编码密钥、未校验重定向、缺失鉴权检查。", "merge_system_rule": true},
+          {"path": "**/auth/**", "rule": "会话固定、令牌生命周期与权限提升专项。"}
+        ]
+      }
+    }
+  }
+  ```
 
 ### 3.2 指令层（--background-file 组装）
 
@@ -85,7 +108,7 @@ payload 增 `background` 字段（适配器侧组装后下发，三通道语义�
 | **B1 指令接缝** ✅ | adapter_cli/ocrshim/remote 组装 `--background` 围栏文档（指令+指引+标题，内联注入零临时文件）；payload 增 background 字段 | 单测断言文档内容与围栏；缺省路径回归（纯标题仍走 `--background`） |
 | **B2 规则专岗** ✅ | `engine_params` 白名单（effort+rules）→ `--effort`/`--rule` 注入（内联规则集 JSON 落临时文件）；`ocr rules check` 断言留 B4 夹具 | 校验矩阵（词表/形状/上限/未知字段拒）；注入面单测（显式 flag 不覆盖/坏 JSON 早退） |
 | **B3 模板+画像** ✅ | HarnessProfile effort 档（覆盖 bot effort，「画像以 profile 为准」同语义）+ reviewflow `specialist-matrix` 编队模板 | effort 词表校验 + 合并语义单测；四模板全过 Validate() |
-| **B4 评测** | A/B 对比（OCR 专岗 vs builtin 专岗）+ golden 专岗夹具 | `make eval` 固化；A/B 归因到 bot:slug |
+| **B4 评测** ✅ | golden 夹具 `70-mutex-ab-compare`（mutexMode=ab 编排语义首次入册：A/B 对比行 + 独有/共识计数）+ 规则集样例 round-trip 断言；真实 OCR 对比留 `make eval-real` 通道（本机无 ocr 二进制） | `make eval` 70 例全绿（含新夹具） |
 
 成本治理：多岗 = N 次 OCR 调用——paths triggers 裁剪 + 步骤预算（max_tokens_per_step）
 + 风险路由（低风险 PR 只跑主岗）+ 步骤成本分解（wf_step 归因，已落地）。

@@ -70,12 +70,13 @@ func marshalAgents(agents []plugin.AgentDecl) string {
 	return string(data)
 }
 
-// marshalPluginsFile agents + squads 全量声明（编队场景用）。
-func marshalPluginsFile(agents []plugin.AgentDecl, squads []plugin.SquadDecl) string {
+// marshalPluginsFile agents + squads + mutexMode 全量声明（编队/专岗对比场景用）。
+func marshalPluginsFile(agents []plugin.AgentDecl, squads []plugin.SquadDecl, mutexMode string) string {
 	pf := struct {
-		Agents []plugin.AgentDecl `yaml:"agents"`
-		Squads []plugin.SquadDecl `yaml:"squads"`
-	}{Agents: agents, Squads: squads}
+		MutexMode string             `yaml:"mutexMode,omitempty"`
+		Agents    []plugin.AgentDecl `yaml:"agents"`
+		Squads    []plugin.SquadDecl `yaml:"squads"`
+	}{MutexMode: mutexMode, Agents: agents, Squads: squads}
 	data, _ := yaml.Marshal(pf)
 	return string(data)
 }
