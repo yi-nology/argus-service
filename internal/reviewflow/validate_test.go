@@ -140,7 +140,7 @@ func TestCrossReviewValid(t *testing.T) {
 
 func TestTemplates(t *testing.T) {
 	ts := Templates()
-	if len(ts) != 3 {
+	if len(ts) != 4 {
 		t.Fatalf("templates=%d", len(ts))
 	}
 	for _, tp := range ts {

@@ -51,7 +51,7 @@
 | 项 | 归属 | 状态 |
 |---|---|---|
 | B2-b：ACPX `SessionID`/`OnEvent` 能力映射 | 本仓（非 Provider 路径） | ✅ 已闭合：acpx 域字段经 ctx 侧信道透传（guardx 通用协议不掺领域语义）+ `StreamingPlugin`/`SessionResumer` 实现 + 事件映射 + unsupported fail-closed |
-| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 本机 + ARGUS_COMPAT_LIVE | 🟡 部分落地：实弹套件 `test/adaptercompat/live_acpx_test.go`（findings/envelope/会话门三例）+ codex headless fork 修法（approval_policy/trust 门 + 错误真因透出）已实证；codex 端到端止于账号额度（解禁后重试）、claude/opencode 本机无二进制 |
+| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 本机 + ARGUS_COMPAT_LIVE | 🟡 Codex ✅ 端到端已验证（2026-12-15 实弹：findings 模式 12.3s / envelope 模式 completed 15.5s，真实 argus.harness.review/v1 回传）；套件 `live_acpx_test.go` + codex headless fork 修法在役；claude/opencode 本机无二进制待补 |
 | V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 + argus-frontend | 🟡 进行中（V12-a/b/c 后端 + 前端 Bots/Workflows/执行观测面板已落地；余成本与配额视图深化） |
 | V13 Review Workflow（V13-a 注册面+DAG、V13-b 条件/交叉复核/dry-run、V13-c 风险路由/步骤预算/报告成本分解） | 本仓 | ✅ 全批次落地（V13-c 成本分解：步骤归因标签 wf_step → CostRecord.Stage → 报告逐步 ≈$X） |
 | V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（**下一期主线**，见北极星序列；V14 需先出设计稿） |

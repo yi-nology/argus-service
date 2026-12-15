@@ -54,6 +54,9 @@ type Execution struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 	Sandbox        string `json:"sandbox,omitempty"`
 	MaxReviewN     int    `json:"max_review_n,omitempty"`
+	// Effort 审查深度档（OCR 专岗 B3；词表同 bot.EngineParams.Effort）：
+	// 画像非空时整体覆盖 bot 侧 effort（「执行画像以 profile 为准」同语义）。
+	Effort string `json:"effort,omitempty"`
 }
 
 // Config HarnessProfile 配置（schema v1）。
@@ -102,6 +105,7 @@ func (c *Config) Normalize() {
 	c.Harness = strings.TrimSpace(c.Harness)
 	c.Model = strings.TrimSpace(c.Model)
 	c.Execution.Sandbox = strings.TrimSpace(c.Execution.Sandbox)
+	c.Execution.Effort = strings.TrimSpace(c.Execution.Effort)
 }
 
 // Validate 纯规则校验。model 允许合法格式（保留位），非空由 service 拒绝。
@@ -151,6 +155,9 @@ func (e Execution) Validate() error {
 	}
 	if e.MaxReviewN != 0 && (e.MaxReviewN < 1 || e.MaxReviewN > bot.MaxReviewN) {
 		return fmt.Errorf("hprofile: execution.max_review_n 必须在 [1,%d]（0=部署缺省）", bot.MaxReviewN)
+	}
+	if v := strings.TrimSpace(e.Effort); v != "" && !bot.IsValidEffort(v) {
+		return fmt.Errorf("hprofile: execution.effort 非法（词表 %v）", bot.EffortKeys())
 	}
 	return nil
 }

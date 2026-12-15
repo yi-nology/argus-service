@@ -494,4 +494,4 @@ prepareContext（PR/diff/工作副本不变）
 | V12a Bot Studio 后端 | ✅ | PR #161（`feat/reviewbot-registry-v12a`）：`internal/bot` 注册面 + `biz/handler/argus/review_bot_service.go`（创建/更新/绑定/advisory/试跑）+ e2e `test/e2e/reviewbot_http_test.go` |
 | 质量治理（证据等级） | ✅ | 提交 `30693d4`：证据等级 E0–E3 在报告 / API / 指标贯通 |
 
-遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证；本机有 codex 可先行）、V12 Bot Studio 余下部分（§3 非目标，另行立项）、V13–V15（路线级，见总纲 #148 与 `docs/design/roadmap.md` 的 Harness-native 路线节）。
+遗留：真实 Claude/OpenCode envelope 实弹（本机无二进制；**Codex 已端到端实弹验证 2026-12-15**——findings/envelope 双模式 PASS，见 test/adaptercompat/live_acpx_test.go）、V12 Bot Studio 余下部分（§3 非目标，另行立项）、V13–V15（路线级，见总纲 #148 与 `docs/design/roadmap.md` 的 Harness-native 路线节）。

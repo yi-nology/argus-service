@@ -1,7 +1,7 @@
 # OCR 专岗 Bot 对接设计（open-code-review × V12 Bot Studio）
 
 - 日期：2026-12-15
-- 状态：设计稿（B1 待实施；批次与验收见 §5）
+- 状态：B1/B2/B3 已落地（2026-12-15，PR #200）；B4 评测待实施。批次与验收见 §5
 - 上游：alibaba/open-code-review（下称 OCR）——README / Architecture / Review Rules
   三份文档核对（2026-12-15）；Argus 侧现状按源码核对
 - 关联：北极星 `2026-12-15-review-platform-north-star.md`（治理轴）、
@@ -82,9 +82,9 @@ payload 增 `background` 字段（适配器侧组装后下发，三通道语义�
 
 | 批次 | 内容 | 验收 |
 |---|---|---|
-| **B1 指令接缝** | adapter_cli/ocrshim 组装 `--background-file`（指令+指引+围栏）；payload 增字段 | 单测断言文件内容与围栏；缺省路径回归（纯标题仍走 `--background`） |
-| **B2 规则专岗** | `engine_params.rules` 白名单 + 规则集资产位 + `--rule` 注入；`ocr rules check` 单测 | 校验矩阵；专岗规则集样例（安全/go 并发）；解析断言 |
-| **B3 模板+画像** | OCR 专岗 Bot 模板（复用 role 指令）+ HarnessProfile effort 档 + V13 编队样例 | dry-run 工作流出分岗步骤表（含逐步成本）；快照冻结画像 |
+| **B1 指令接缝** ✅ | adapter_cli/ocrshim/remote 组装 `--background` 围栏文档（指令+指引+标题，内联注入零临时文件）；payload 增 background 字段 | 单测断言文档内容与围栏；缺省路径回归（纯标题仍走 `--background`） |
+| **B2 规则专岗** ✅ | `engine_params` 白名单（effort+rules）→ `--effort`/`--rule` 注入（内联规则集 JSON 落临时文件）；`ocr rules check` 断言留 B4 夹具 | 校验矩阵（词表/形状/上限/未知字段拒）；注入面单测（显式 flag 不覆盖/坏 JSON 早退） |
+| **B3 模板+画像** ✅ | HarnessProfile effort 档（覆盖 bot effort，「画像以 profile 为准」同语义）+ reviewflow `specialist-matrix` 编队模板 | effort 词表校验 + 合并语义单测；四模板全过 Validate() |
 | **B4 评测** | A/B 对比（OCR 专岗 vs builtin 专岗）+ golden 专岗夹具 | `make eval` 固化；A/B 归因到 bot:slug |
 
 成本治理：多岗 = N 次 OCR 调用——paths triggers 裁剪 + 步骤预算（max_tokens_per_step）

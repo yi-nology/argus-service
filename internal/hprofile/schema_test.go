@@ -127,3 +127,32 @@ func TestSlugAndStatusHelpers(t *testing.T) {
 		t.Fatalf("状态词表失真：%v", StatusKeys())
 	}
 }
+
+// B3 专岗画像：execution.effort 词表（与 bot.EngineParams.Effort 同源）。
+func TestEffortVocab(t *testing.T) {
+	for _, e := range bot.EffortKeys() {
+		c := validConfig()
+		c.Execution.Effort = e
+		if err := c.Validate(); err != nil {
+			t.Fatalf("合法 effort %q 被拒: %v", e, err)
+		}
+	}
+	bad := validConfig()
+	bad.Execution.Effort = "ultra"
+	if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "effort 非法") {
+		t.Fatalf("词表外 effort 应拒: %v", err)
+	}
+	// ParseConfig 端到端（含 normalize trim）。
+	c, err := ParseConfig(mustJSON(t, func() Config {
+		v := validConfig()
+		v.Execution.Effort = " high "
+		return v
+	}()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Normalize()
+	if c.Execution.Effort != "high" {
+		t.Fatalf("normalize 未 trim: %q", c.Execution.Effort)
+	}
+}
