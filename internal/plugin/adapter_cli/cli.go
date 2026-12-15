@@ -60,6 +60,9 @@ func New(m plugin.AgentManifest, cmd []string, mode string, env []string,
 	if m.Timeout <= 0 {
 		m.Timeout = 300 * time.Second
 	}
+	// Manifest 身份归一（对齐 builtin）：Kind 恒为本适配器类型，调用方漏填
+	// 不让「身份不完整」的 manifest 流出（契约矩阵 TestAdapterContractMatrix）。
+	m.Kind = plugin.KindCLI
 	if log == nil {
 		log = logx.Nop()
 	}

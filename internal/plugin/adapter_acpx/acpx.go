@@ -102,6 +102,9 @@ func NewWithOptions(m plugin.AgentManifest, opts Options, wc *workcopy.Pool, log
 	if err != nil {
 		return nil, fmt.Errorf("acpx: 执行沙箱装配失败: %w", err)
 	}
+	// Manifest 身份归一（对齐 builtin）：Kind 恒为本适配器类型，调用方漏填
+	// 不让「身份不完整」的 manifest 流出（契约矩阵 TestAdapterContractMatrix）。
+	m.Kind = plugin.KindACPX
 	return &Plugin{manifest: m, agent: agent, guard: guard, wc: wc, log: log}, nil
 }
 
