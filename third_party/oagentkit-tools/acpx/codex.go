@@ -3,6 +3,7 @@ package acpx
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	pkgprocx "github.com/oekit/pkg/procx"
@@ -44,8 +45,15 @@ func (c *Codex) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 }
 
 // buildArgv 构造 codex CLI 参数（协议面固定：exec --json --output-last-message；argv 语义不改）。
+//
+// fork 自修（argus headless 实弹 2026-12-15）：codex 0.174 的 exec 在非交互
+// 下撞 approval 交互门会 exit 1（建议 `--config approval_policy="never"`），
+// 非受信目录（diff-only 无 workcopy）会被 trust 检查拒之门外——两处都是
+// 交互式 UX 门，不是安全边界（安全语义在 --sandbox 与调用方的执行判据）。
+// headless 语义由驱动补齐：approval 恒 never + 跳过 git 信任检查。
 func (c *Codex) buildArgv(req RunRequest, lastMsg string) []string {
-	argv := []string{c.Bin, "exec", promptArg(req.Prompt), "--json", "--output-last-message", lastMsg}
+	argv := []string{c.Bin, "exec", promptArg(req.Prompt), "--json", "--output-last-message", lastMsg,
+		"--skip-git-repo-check", "-c", `approval_policy="never"`}
 	if req.Model != "" {
 		argv = append(argv, "-m", req.Model)
 	}
@@ -129,6 +137,12 @@ func (s *codexStream) finalize(res pkgprocx.RunResult, err error) (*RunResult, e
 			// 中断且无终态文件：事件流里已收到的 assistant 消息挂 RunResult
 			//（Interrupted=true），err 照常上抛——中断不吞、已产出的文本不丢。
 			return interruptedResult(s.texts.join(), res, &RunResult{SessionID: s.session, Usage: s.usage}), err
+		}
+		// fork 自修（argus headless 实弹 2026-12-15）：exit≠0 且事件流已带
+		// 结构化失败（配额耗尽/限流等）时，procx 的 exit-status 尾巴不具行动
+		// 信息——真因并入错误链上抛（原 err 保底，超时/取消哨兵 errors.Is 不破）。
+		if serr := streamError("codex", "运行错误", s.errMsg); serr != nil {
+			return nil, errors.Join(serr, err)
 		}
 		return nil, err
 	}
