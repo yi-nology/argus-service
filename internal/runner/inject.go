@@ -69,6 +69,13 @@ func (r *Runner) injectCodeSearch(ctx context.Context, pr *plugin.PRContext,
 	injectCodeSearch(r, ctx, pr, diff, wf)
 }
 
+// injectDeterministicFacts 确定性事实注入（#203）：冻结清单 sha256 实测对账
+// 注入数据区（转发壳；实现在 inject_facts.go）。
+func (r *Runner) injectDeterministicFacts(ctx context.Context, pr *plugin.PRContext,
+	diff *plugin.DiffContext, ptask *plugin.Task) {
+	injectDeterministicFacts(r, ctx, pr, diff, ptask)
+}
+
 // hasIncludedGoFiles 变更中是否有进入审查文本的 Go 文件。
 func hasIncludedGoFiles(diff *plugin.DiffContext) bool {
 	if diff == nil {

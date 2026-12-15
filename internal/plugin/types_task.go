@@ -157,6 +157,13 @@ const ArtifactImpactView = "impact_view"
 // 影响面为空（无变更/全降级）时无此键。
 const ArtifactImpactSummary = "impact_summary"
 
+// ArtifactDeterministicFacts Task.Artifacts 键：确定性事实段（#203）。
+// runner 在 diff 命中冻结清单/校验和条目（`<sha256>  <path>`）变更时于工作
+// 副本 HEAD 实测 sha256 并与清单新旧值对账，渲染为数据区围栏 section，经
+// guidelinesPrompt 注入 R4——模型据此定性，避免「SHA 变了但文件没改 → 疑似
+// 违规」式脑补（MR!283 复盘）。
+const ArtifactDeterministicFacts = "deterministic_facts"
+
 // 任务级阶段产物 checkpoint 键（v3.12.0 G2 断点续审）：workflow 成功完成 R1/R2
 // 后经 CheckpointSink 持久化到 tasks.stage_artifacts，同任务重试时复用——省掉
 // 已成功阶段的重复 LLM 调用。只在任务内有效，新任务永远全量重跑。

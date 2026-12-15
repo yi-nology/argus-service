@@ -49,8 +49,8 @@ func (s *Service) DecisionBrief(ctx context.Context, in DecisionInput) (string, 
 	b.WriteString("| 声称（来自描述） | 实际（diff/意见证据） | 判定（✅/⚠️/✗） |\n")
 	b.WriteString("|---|---|---|\n")
 	b.WriteString("（描述未声称任何功能时，本节输出一行「描述未包含功能性声称，逐项对照不适用」）\n")
-	b.WriteString("### 风险摘要\n（按严重度聚合的主题行，每行一条：`- [severity] 主题 — 一句影响`）\n")
-	b.WriteString("### 必做清单\n（合入/上线前必须完成的动作；存在任何 medium 及以上未解决意见时必须逐条列出对应动作；仅当无任何未解决意见时才输出一行「（无阻断项）」）\n\n")
+	b.WriteString("### 风险摘要\n（按严重度聚合的主题行，每行一条：`- [severity] 主题 — 一句影响`；medium/low 建议也在此节逐条列出，它们不阻断合入）\n")
+	b.WriteString("### 必做清单\n（**只列阻断项动作**，合入前必须完成：仅 critical/high 级未解决意见对应的动作，逐条列出；medium/low 建议不得写入本节（归「风险摘要」）；无 critical/high 级意见时只输出一行「（无阻断项）」）\n\n")
 	b.WriteString(plugin.DataFence(ctx, "MR 标题与描述（数据）",
 		strings.TrimSpace(in.Title+"\n"+in.Description)))
 	b.WriteString("\n\n")
