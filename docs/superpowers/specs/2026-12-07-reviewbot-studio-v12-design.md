@@ -1,7 +1,9 @@
 # ReviewBot Studio 后端 V12 设计
 
 日期：2026-12-07
-状态：V12-a/V12-b/V12-c 已实施并全门禁验收（2026-12-07）；V12-d 前端待做
+状态：V12-a/V12-b/V12-c 已实施并全门禁验收（2026-12-07）；V12-d 前端
+（argus-frontend：Bots/Workflows/Profiles 管理页 + 任务详情「执行观测」面板
+消费 `GET /tasks/:id/run`）已落地，余成本与配额视图深化
 上游：V11 Harness-native（argus-service#149 / PR #156）
 依赖：PR #158（报告标签 + delegated e2e）、PR #159（V11 设计稿转正）
 

@@ -6,6 +6,8 @@ import (
 
 	"github.com/oagentkit/llm"
 	"github.com/oagentkit/llm/port"
+
+	"github.com/yi-nology/argus/internal/plugin"
 )
 
 // TestCacheAdjustedInput 缓存命中输入单价摊薄（v3.180.0 成本口径修正）。
@@ -64,4 +66,55 @@ func TestRecordPricedCachedExposesHitRatio(t *testing.T) {
 	if math.Abs(s.CacheHitRatio()-0.4) > 1e-9 {
 		t.Fatalf("命中率: got %v want 0.4", s.CacheHitRatio())
 	}
+}
+
+// TestUsageCostStage 成本记录归因 Stage（V13-c 报告成本分解）：wf_step 归因
+// 标签（编排层 llm.WithUsageLabels 注入）优先 → wf:<step>；其次通用 stage
+// 标签；无标签 = 空（未归因不硬凑）。
+func TestUsageCostStage(t *testing.T) {
+	cases := []struct {
+		name   string
+		labels map[string]string
+		want   string
+	}{
+		{"wf_step 归因", map[string]string{"wf_step": "sec", "agent": "bot"}, "wf:sec"},
+		{"wf_step 空白退 stage", map[string]string{"wf_step": "  ", "stage": "R3"}, "R3"},
+		{"仅 stage", map[string]string{"stage": "R1"}, "R1"},
+		{"无标签未归因", nil, ""},
+		{"全空白未归因", map[string]string{"wf_step": " "}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := usageCostStage(tc.labels); got != tc.want {
+				t.Fatalf("usageCostStage(%v)=%q want %q", tc.labels, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFillStepCosts 步骤成本聚合回填（V13-c 报告成本分解）：wf:<step> 记录按
+// 步骤求和回填；未归因记录不摊给任何步骤；无匹配步骤保持 0 不硬凑。
+func TestFillStepCosts(t *testing.T) {
+	ct := llm.NewCostTracker()
+	// InputPerM=1e6 → 每 prompt token $1（算式直观免心算）。
+	usd1 := port.Price{InputPerM: 1e6, OutputPerM: 0}
+	ct.RecordPricedCached("m", "wf:sec", 2, 0, 0, usd1)  // $2
+	ct.RecordPricedCached("m", "wf:sec", 3, 0, 0, usd1)  // $3
+	ct.RecordPricedCached("m", "wf:base", 5, 0, 0, usd1) // $5
+	ct.RecordPricedCached("m", "", 100, 0, 0, usd1)      // 未归因 $100，不得摊进步骤
+
+	w := &plugin.WorkflowRunSummary{Slug: "wf", Version: 1, Steps: []plugin.WorkflowStepSummary{
+		{ID: "base"}, {ID: "sec"}, {ID: "ghost"},
+	}}
+	fillStepCosts(w, ct.Records())
+
+	want := map[string]float64{"base": 5, "sec": 5, "ghost": 0}
+	for _, st := range w.Steps {
+		if math.Abs(st.CostUSD-want[st.ID]) > 1e-9 {
+			t.Fatalf("步骤 %s 成本: got %v want %v", st.ID, st.CostUSD, want[st.ID])
+		}
+	}
+	// nil 安全：无摘要/无记录不 panic。
+	fillStepCosts(nil, ct.Records())
+	fillStepCosts(&plugin.WorkflowRunSummary{}, nil)
 }

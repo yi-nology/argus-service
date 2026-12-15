@@ -2,7 +2,8 @@
 
 - 日期：2026-12-08
 - 状态：V13-a 已实施并部署（PR #167/#168）；V13-b workflow dry-run 已实施；
-  V13-c（风险路由/步骤预算/成本分解）未实施
+  V13-c 已实施（风险路由/步骤预算 PR #170；报告成本分解——步骤归因标签
+  `wf_step` → CostRecord.Stage → 报告逐步 `≈$X`，步骤成本 `WorkflowStepSummary.CostUSD`）
 - 上游：总纲 [#148](https://github.com/yi-nology/argus-service/issues/148)（V13 Review Workflow）、
   V12 ReviewBot Studio 设计稿（`2026-12-07-reviewbot-studio-v12-design.md`）
 - 边界：**Bot 保持单 Harness 的信任锚点不变**；多插件/多步骤只在工作流层组合

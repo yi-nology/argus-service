@@ -149,6 +149,12 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 					}
 				}
 				start := time.Now()
+				// V13-c 报告成本分解：步骤归因标签（llm.WithUsageLabels 快照语义，
+				// 注入即拷贝）——步骤内全部 LLM 调用的 UsageRecord.Labels 携带
+				// wf_step/agent，runner 据此把成本记录聚合到步骤（无标签 = 未归因）。
+				stepCtx := llm.WithUsageLabels(ctx, map[string]string{
+					"wf_step": st.ID, "agent": st.BotSlug,
+				})
 				var outs []dispatch.Outcome
 				var verifyErr error
 				if st.Delegated {
@@ -157,14 +163,14 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 						outs = []dispatch.Outcome{{Name: "bot:" + st.BotSlug,
 							Manifest: st.Selection.Reg.Manifest, Err: derr}}
 					} else {
-						outs = w.Dispatcher.RunViaHarness(ctx, stepTask,
+						outs = w.Dispatcher.RunViaHarness(stepCtx, stepTask,
 							[]dispatch.Selection{st.Selection}, stepBudget)
 						if len(outs) == 1 {
 							verifyErr = verifyDelegatedStep(baseline, scope, outs[0])
 						}
 					}
 				} else {
-					outs = w.Dispatcher.Run(ctx, stepTask, []dispatch.Selection{st.Selection}, stepBudget)
+					outs = w.Dispatcher.Run(stepCtx, stepTask, []dispatch.Selection{st.Selection}, stepBudget)
 				}
 				dur := time.Since(start)
 				if len(outs) == 0 {

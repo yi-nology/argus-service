@@ -24,6 +24,10 @@ func executionModeLine(r Report) string {
 			if st.TokensUsed > 0 {
 				line += fmt.Sprintf("，%d tok", st.TokensUsed)
 			}
+			if st.CostUSD > 0 {
+				// V13-c 报告成本分解：步骤成本（0 = 未计价/未归因，不渲染）。
+				line += fmt.Sprintf("，≈$%.4f", st.CostUSD)
+			}
 			if st.Delegated {
 				line += "，delegated"
 			}

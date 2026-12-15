@@ -30,7 +30,10 @@ type WorkflowStepSummary struct {
 	// TokensUsed 步骤级实际用量（V13-c：配置 max_tokens_per_step 时精确；
 	// Harness 自报用量时取 reported tokens；0 = 未知/未配置）。
 	TokensUsed int
-	Note       string
+	// CostUSD 步骤级成本估算（报告成本分解；runner 按 usage 归因标签 wf_step
+	// 聚合 taskCost 记录填入。0 = 未计价/未归因，与「价格未知」同义不硬凑）。
+	CostUSD float64
+	Note    string
 }
 
 // WorkflowRunSummary 工作流执行摘要（V13-a；nil = 非工作流任务）。

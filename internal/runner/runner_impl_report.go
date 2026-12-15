@@ -137,6 +137,11 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 	rep.Harness = out.Harness
 	rep.BotSummary = out.BotSummary
 	rep.Workflow = out.Workflow
+	// V13-c 报告成本分解：成本记录按 wf:<step> 归因 Stage 聚合回填步骤成本
+	//（记账侧 usageCostStage 归因；未归因/未计价步骤保持 0 不硬凑）。
+	if out.Workflow != nil && taskCost != nil {
+		fillStepCosts(out.Workflow, taskCost.Records())
+	}
 	// 技能互斥注记 + A/B 对比（#OCR 适配；空集自然退化）
 	rep.MutexNotes = out.MutexNotes
 	rep.ABCompare = out.ABCompare
@@ -165,6 +170,28 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 		}
 	}
 	return rep
+}
+
+// fillStepCosts 把成本记录按 wf:<step> 归因 Stage 聚合回填到工作流步骤摘要
+// （V13-c 报告成本分解）；无归因或未计价的步骤 CostUSD 保持 0。
+func fillStepCosts(w *plugin.WorkflowRunSummary, records []llm.CostRecord) {
+	if w == nil {
+		return
+	}
+	byStep := make(map[string]float64, len(w.Steps))
+	for _, rec := range records {
+		if step, ok := strings.CutPrefix(rec.Stage, "wf:"); ok {
+			byStep[step] += rec.CostUSD
+		}
+	}
+	if len(byStep) == 0 {
+		return
+	}
+	for i := range w.Steps {
+		if usd, ok := byStep[w.Steps[i].ID]; ok {
+			w.Steps[i].CostUSD = usd
+		}
+	}
 }
 
 // resolveReportTemplate 的包级实现（转发壳见原文件）。
