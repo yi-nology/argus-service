@@ -1,7 +1,7 @@
 # Harness-native V11：执行协议、Harness 契约与委派审查设计
 
 日期：2026-12-06
-状态：已批准（2026-12-07；B1–B3 已落地，B2-b 阻塞说明见 §11.1）
+状态：已批准（2026-12-07；B1–B3 已落地；B2-b 已闭合 2026-12-15，见 §11.1）
 上游依赖：yi-nology/goagent-kernel#575、yi-nology/goagent-runtime#79
 总纲：yi-nology/argus-service#149
 
@@ -486,7 +486,7 @@ prepareContext（PR/diff/工作副本不变）
 | B1-a | ✅ | PR #152：`ExecutionStatus`/`Coverage`/`ExecutionError` + 四适配器显式落状态 |
 | B1-b | ✅ | PR #153：`execution_partial`/`coverage_gap` + best-of-N 去 `BumpSeverity` + 覆盖范围注记 |
 | B2-a | ✅ | PR #154：`internal/harness` 契约/Registry/FromPlugin + architecture-policy 登记 |
-| B2-b | ⛔ 阻塞 | `acpxsandbox.Request` 到 acpx `RunRequest` 的传参面经过 guardx `sandbox.Request`（外部模块），当前版本无 `SessionID`/`OnEvent` 字段；需上游 guardx 扩展或改走非 Provider 路径，另行立项 |
+| B2-b | ✅ | 非 Provider 路径（2026-12-15）：`acpxsandbox.Request` 增 `SessionID`/`OnEvent` 经 ctx 侧信道落到 `acpx.RunRequest`（guardx `sandbox.Request`/kernel `Job` 是通用协议不掺领域语义）；`adapter_acpx` 实现 `StreamingPlugin`（acpx 事件→harness 事件映射）与 `SessionResumer`（`Capability.Session` 能力映射，非空 SessionID fail-closed 落 `unsupported`）+ 测试 |
 | B3-a | ✅ | PR #155：`review_execution`/`review_harness` 旋钮 + fail-closed 守卫 |
 | B3-b | ✅ | PR #156：`RunDelegated` + envelope 接线 + ACPX envelope 解析 + usage 记账 |
 | 报告标签 | ✅ | PR #158：执行引擎：`name`（delegated） |
@@ -494,4 +494,4 @@ prepareContext（PR/diff/工作副本不变）
 | V12a Bot Studio 后端 | ✅ | PR #161（`feat/reviewbot-registry-v12a`）：`internal/bot` 注册面 + `biz/handler/argus/review_bot_service.go`（创建/更新/绑定/advisory/试跑）+ e2e `test/e2e/reviewbot_http_test.go` |
 | 质量治理（证据等级） | ✅ | 提交 `30693d4`：证据等级 E0–E3 在报告 / API / 指标贯通 |
 
-遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证）、B2-b 上游依赖、V12 Bot Studio 余下部分（§3 非目标，另行立项）、V13–V15（路线级，见总纲 #148 与 `docs/design/roadmap.md` 的 Harness-native 路线节）。
+遗留：真实 Codex/Claude/OpenCode envelope 实弹（需二进制/凭证；本机有 codex 可先行）、V12 Bot Studio 余下部分（§3 非目标，另行立项）、V13–V15（路线级，见总纲 #148 与 `docs/design/roadmap.md` 的 Harness-native 路线节）。

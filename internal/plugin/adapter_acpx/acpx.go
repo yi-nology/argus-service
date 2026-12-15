@@ -112,6 +112,17 @@ func (p *Plugin) Manifest() plugin.AgentManifest { return p.manifest }
 
 // Invoke 执行链：工作副本就绪（可选）→ agent 只读审查 → findings JSON 容错解析。
 func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, error) {
+	return p.invoke(ctx, task, nil)
+}
+
+// invoke 与 Invoke/InvokeStream 共享的执行链（onEvent=nil = 非流式）。
+func (p *Plugin) invoke(ctx context.Context, task plugin.Task, onEvent func(acpx.Event)) (plugin.Result, error) {
+	// B2-b 能力映射 fail-closed：agent 未声明会话续聊（Capability.Session）
+	// 时非空 SessionID 显式落 unsupported，不透传给 SDK 吃一个模糊错误。
+	if task.SessionID != "" && !p.agent.Capabilities().Session {
+		return plugin.Result{}, plugin.NewExecutionError(plugin.StatusUnsupported,
+			fmt.Errorf("acpx agent %s 不支持会话续跑（SessionID 非空）", p.agent.Name()))
+	}
 	workDir, release := p.ensureWorkDir(ctx, task)
 	defer release()
 
@@ -124,6 +135,9 @@ func (p *Plugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, e
 		WorkDir: workDir,
 		// 审查是只读任务：档位决定 acpx 的 provider-native sandbox
 		// （claude→plan / codex→read-only / gemini→default）。
+		// B2-b：会话续跑与流式事件透传（acpx 域字段经 acpxsandbox ctx 侧信道）。
+		SessionID: task.SessionID,
+		OnEvent:   onEvent,
 	})
 	if err != nil {
 		// agentkit v0.7.0 sentinel：超时/取消程序化区分（dispatcher 层 ctx 常先于
