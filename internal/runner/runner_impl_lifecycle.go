@@ -198,7 +198,7 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 	// 跨仓契约快照（v3.90.0）：related 段声明的关联仓契约文件注入 R4。
 	r.injectRelatedContracts(ctx, pr, rc, &ptask)
 	// 确定性事实（#203）：冻结清单 sha256 实测对账注入数据区。
-	r.injectDeterministicFacts(ctx, pr, diff, &ptask)
+	r.injectDeterministicFacts(ctx, task.ID, pr, diff, &ptask)
 
 	// 仓库级行为配置进 workflow（v3.15.0）：min_severity 过滤在 finish 内执行；
 	// RepoConfig 非 nil 时 workflow 不再重复加载（省一次 API 往返）。

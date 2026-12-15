@@ -46,7 +46,7 @@ type checksumFact struct {
 // injectDeterministicFacts 确定性事实注入入口（包级实现，Runner 仅留转发壳——
 // 实质方法数守门阈值 25）：仅当 diff 命中校验和条目才触工作副本（零额外克隆）；
 // 无工作副本池/克隆失败 → 告警降级，不阻断审查。
-func injectDeterministicFacts(r *Runner, ctx context.Context, pr *plugin.PRContext,
+func injectDeterministicFacts(r *Runner, ctx context.Context, taskID string, pr *plugin.PRContext,
 	diff *plugin.DiffContext, ptask *plugin.Task) {
 	if diff == nil || diff.Text == "" || r.WC == nil {
 		return
@@ -71,10 +71,31 @@ func injectDeterministicFacts(r *Runner, ctx context.Context, pr *plugin.PRConte
 	}
 	facts := measureChecksumFacts(dir, changes, changed)
 	if s := renderDeterministicFacts(ctx, facts); s != "" {
-		if ptask.Artifacts == nil {
-			ptask.Artifacts = map[string]string{}
-		}
-		ptask.Artifacts[plugin.ArtifactDeterministicFacts] = s
+		attachDeterministicFacts(r, ctx, taskID, ptask, len(facts), s)
+	}
+}
+
+// attachDeterministicFacts 挂载确定性事实段：写 ptask.Artifacts + 落日志
+// （argus.facts.injected）并 best-effort 持久化到任务 artifacts_json——线上
+// 可确认注入确实触发（DB/任务详情 artifacts 可见），失败只告警不阻断。
+func attachDeterministicFacts(r *Runner, ctx context.Context, taskID string,
+	ptask *plugin.Task, entries int, section string) {
+	if ptask.Artifacts == nil {
+		ptask.Artifacts = map[string]string{}
+	}
+	ptask.Artifacts[plugin.ArtifactDeterministicFacts] = section
+	if r == nil {
+		return
+	}
+	if r.Log != nil {
+		r.Log.Info("argus.facts.injected", "task", taskID, "entries", entries, "bytes", len(section))
+	}
+	if taskID == "" || r.Store == nil {
+		return
+	}
+	if err := r.Store.MergeTaskArtifacts(ctx, taskID,
+		map[string]string{plugin.ArtifactDeterministicFacts: section}); err != nil && r.Log != nil {
+		r.Log.Warn("argus.facts.persist_failed", "task", taskID, "error", err.Error())
 	}
 }
 
