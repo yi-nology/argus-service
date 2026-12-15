@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yi-nology/argus/internal/plugin"
 )
 
 const (
@@ -102,6 +104,22 @@ func TestMeasureAndRenderChecksumFacts(t *testing.T) {
 	}
 	if renderDeterministicFacts(context.Background(), nil) != "" {
 		t.Fatalf("无 fact 应返回空串")
+	}
+}
+
+// TestAttachDeterministicFacts 挂载事实段：写 Artifacts[deterministic_facts]、
+// 保留既有 artifact、nil Runner/Store/Log 均安全（无持久化）。
+func TestAttachDeterministicFacts(t *testing.T) {
+	task := &plugin.Task{Artifacts: map[string]string{"keep": "v"}}
+	attachDeterministicFacts(nil, context.Background(), "t-1", task, 2, "SECTION")
+	if task.Artifacts[plugin.ArtifactDeterministicFacts] != "SECTION" || task.Artifacts["keep"] != "v" {
+		t.Fatalf("nil Runner 仍应挂载并保留既有键: %+v", task.Artifacts)
+	}
+	// nil Artifacts map 惰性初始化；Runner 有 Log 无 Store 安全。
+	var task2 plugin.Task
+	attachDeterministicFacts(&Runner{}, context.Background(), "t-2", &task2, 1, "S2")
+	if task2.Artifacts[plugin.ArtifactDeterministicFacts] != "S2" {
+		t.Fatalf("nil map 应惰性初始化并挂载: %+v", task2.Artifacts)
 	}
 }
 
