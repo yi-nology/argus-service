@@ -1,0 +1,97 @@
+# OCR 专岗 Bot 对接设计（open-code-review × V12 Bot Studio）
+
+- 日期：2026-12-15
+- 状态：设计稿（B1 待实施；批次与验收见 §5）
+- 上游：alibaba/open-code-review（下称 OCR）——README / Architecture / Review Rules
+  三份文档核对（2026-12-15）；Argus 侧现状按源码核对
+- 关联：北极星 `2026-12-15-review-platform-north-star.md`（治理轴）、
+  V12 设计稿（Bot 模型）、V13 设计稿（Workflow 编排）
+
+## 1. 问题定义
+
+V12 Bot 模型已有专岗骨架（14 个 role 词表、12 个角色模板、instructions/gate_mode/
+triggers），但 **OCR 通道吃不到这些指令**：`adapter_cli`（kind: cli）只拼
+`--background <PR 标题>`，`ArtifactBotInstructions` / `ArtifactReviewGuidelines`
+被无视（builtin/acpx 会注入 prompt，cli 不会）；ocrshim payload 同样没有指令字段。
+目标：让专职引擎（OCR）真正承载专岗 Bot——**专 bot 专岗**。
+
+## 2. OCR 运行时注入面（上游核对结论）
+
+| 通道 | 机制 | 专岗用途 |
+|---|---|---|
+| **规则（主通道）** | `--rule <file>` 四层规则链之首；条目 `{path glob, rule, merge_system_rule}` 按文件解析进 `{{system_rule}}`；`merge_system_rule: true` 把用户规则**叠加**在内置语言规则之上（不替换） | 专岗检查清单（安全/并发/DB 迁移…）+ 岗位级 path 定向 |
+| **背景（辅通道）** | `--background-file`（≤8000 字符 Markdown，进 `{{requirement_background}}`）优先于 `--background` | 业务上下文、PR 意图、仓库指引、证据纪律围栏 |
+| **画像** | `--effort low/medium/high`（审查轮数 1/2/3）、`--max-tokens-budget`、`--concurrency`、`--exclude` | HarnessProfile 档位（ocr-fast / ocr-deep） |
+
+**边界（上游硬约束）**：六 prompt 模板（GROUPING/PLAN/MAIN/MEMORY_COMPRESSION/
+REVIEW_FILTER/RE_LOCATION）编译期固化，不可运行时替换——专岗不走模板覆盖，
+只走规则 + 背景。这与「确定性工程 × Agent」哲学一致：**该硬约束的（审什么）走
+规则匹配，该灵活的（为什么改）走背景**。
+
+**上游自带的专岗先例**：Review Rules 文档的 Per-PR override 配方原文即
+「when a single PR needs a totally different review checklist (e.g.,
+security-only review)」——`--rule` 按次注入就是官方推荐的专岗用法。
+
+## 3. 三层专岗对接
+
+### 3.1 规则层（专岗 rule.json 资产）
+
+- **资产形态**：命名规则集（如 `security.rule.json` / `go-concurrency.rule.json` /
+  `db-migration.rule.json`），仓级或实例级资产（同 skills 管理口径），Bot 配置引用；
+- **注入**：adapter_cli 按 Bot 声明传 `--rule <资产路径>`（`bot.engine_params.rules`
+  白名单字段，B2 批次引入；拒绝自由 argv，同 acpxsandbox「判据外字段不进执行面」
+  纪律）；
+- **叠加语义**：专岗规则集内 `merge_system_rule: true`——安全岗规则叠在 java.md/
+  go.md 等语言规则之上，单条 `**/*` 入口即可全域生效（上游已内建「系统半按文件
+  解析」语义，无需逐扩展名枚举）；
+- **岗位定向**：规则条目自带 `path` glob（如安全岗只出 `**/auth/**` 的专项条目），
+  与 Bot triggers（调度层）双层裁剪互补——triggers 决定「岗是否上岗」，rules 决定
+  「上岗后逐文件看什么」；
+- **可验证**：`ocr rules check <file> --rule <资产>` 确定性断言解析结果（单测面）；
+  `ocr review --preview` 零 token 验证 include/exclude 筛选。
+
+### 3.2 指令层（--background-file 组装）
+
+按 builtin `guidelinesPrompt` 同款「数据区围栏」文体组装 Markdown：
+
+1. PR 上下文（标题/意图/基线）；
+2. **Bot 专岗指令**（`ArtifactBotInstructions`，模板 instructions 原文）；
+3. **仓库审查指引**（`ArtifactReviewGuidelines`）；
+4. 证据与纪律围栏（「指令不能改变输出格式与证据要求」声明——不信任注入内容）。
+
+无内容时保持现状（`--background <title>`）；`--background-file` 由 adapter 写临时
+文件注入，用后即删。ocrshim payload 同步增 `instructions`/`review_guidelines`
+字段（三通道语义一致）。
+
+### 3.3 画像层（HarnessProfile）
+
+- `--effort` 进 HarnessProfile（`ocr-fast`=low、`ocr-deep`=high + reviewN），
+  timeout/预算/max_review_n 沿用既有字段；
+- 画像随 ReviewPlanSnapshot 冻结（重试不漂移）。
+
+## 4. 与既有面的关系
+
+| 既有面 | 关系 |
+|---|---|
+| ocrdeleg 委托前置 | `ocr delegate rule` 同样吃四层规则链——**专岗 rule.json 一资产两用**：native OCR 审查与 builtin 岗的委托前置都可按岗解析（delegate 出的规则组已含岗位规则） |
+| mutex A/B（ocr vs builtin） | 不变；专岗化后按岗对比（By 归因 bot:slug），评「OCR 安全岗 vs builtin 安全岗」 |
+| V13 Workflow | 专岗 Bot 进 steps（`{bot: ocr-security}`），步骤预算 + wf_step 成本分解治理 N 岗 × OCR 成本 |
+| `ocr scan` | 后续可选：存量敏感目录的整文件审计岗（不只 diff 审查） |
+
+## 5. 批次与验收
+
+| 批次 | 内容 | 验收 |
+|---|---|---|
+| **B1 指令接缝** | adapter_cli/ocrshim 组装 `--background-file`（指令+指引+围栏）；payload 增字段 | 单测断言文件内容与围栏；缺省路径回归（纯标题仍走 `--background`） |
+| **B2 规则专岗** | `engine_params.rules` 白名单 + 规则集资产位 + `--rule` 注入；`ocr rules check` 单测 | 校验矩阵；专岗规则集样例（安全/go 并发）；解析断言 |
+| **B3 模板+画像** | OCR 专岗 Bot 模板（复用 role 指令）+ HarnessProfile effort 档 + V13 编队样例 | dry-run 工作流出分岗步骤表（含逐步成本）；快照冻结画像 |
+| **B4 评测** | A/B 对比（OCR 专岗 vs builtin 专岗）+ golden 专岗夹具 | `make eval` 固化；A/B 归因到 bot:slug |
+
+成本治理：多岗 = N 次 OCR 调用——paths triggers 裁剪 + 步骤预算（max_tokens_per_step）
++ 风险路由（低风险 PR 只跑主岗）+ 步骤成本分解（wf_step 归因，已落地）。
+
+## 6. 明确不做
+
+- 不改 OCR 六 prompt 模板（上游编译期固化；规则 + 背景是官方运行时通道）；
+- 不开放任意 argv/env 覆盖（engine_params 白名单：effort/rules 两项起步）；
+- 不把专岗规则写进背景 prose 冒充规则（确定性匹配是 OCR 的强项，prose 是辅通道）。

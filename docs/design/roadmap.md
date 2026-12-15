@@ -54,9 +54,16 @@
 | 真实 Codex / Claude Code / OpenCode envelope 实弹 | 本机 + ARGUS_COMPAT_LIVE | 🟡 部分落地：实弹套件 `test/adaptercompat/live_acpx_test.go`（findings/envelope/会话门三例）+ codex headless fork 修法（approval_policy/trust 门 + 错误真因透出）已实证；codex 端到端止于账号额度（解禁后重试）、claude/opencode 本机无二进制 |
 | V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 + argus-frontend | 🟡 进行中（V12-a/b/c 后端 + 前端 Bots/Workflows/执行观测面板已落地；余成本与配额视图深化） |
 | V13 Review Workflow（V13-a 注册面+DAG、V13-b 条件/交叉复核/dry-run、V13-c 风险路由/步骤预算/报告成本分解） | 本仓 | ✅ 全批次落地（V13-c 成本分解：步骤归因标签 wf_step → CostRecord.Stage → 报告逐步 ≈$X） |
-| V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（路线级后续阶段） |
+| V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（**下一期主线**，见北极星序列；V14 需先出设计稿） |
+| OCR 专岗对接（`--rule` 规则层 + `--background-file` 指令层 + effort 画像层） | 本仓 + OCR 上游 | 📝 设计稿已出（`2026-12-15-ocr-specialist-bots-design.md`）；B1 指令接缝待实施 |
 
 ## 0. 结论先行
+
+> **北极星（2026-12-15 定稿）**：终局是**审查域的协议与治理平台**——可信度 /
+> 治理面 / 质量飞轮三条轴心的投资基线、负面清单与风险对冲见
+> [`docs/superpowers/specs/2026-12-15-review-platform-north-star.md`](../superpowers/specs/2026-12-15-review-platform-north-star.md)。
+> 执行序列：**V14 执行平面 → OCR 专岗落地（设计稿
+> `2026-12-15-ocr-specialist-bots-design.md`，B1 指令接缝起步）→ V15 质量飞轮**。
 
 Argus 下一阶段的主线不是继续横向增加功能，而是让现有能力在**多副本、并发修改、失败重试、权限受限**的环境下仍然表现正确。
 
