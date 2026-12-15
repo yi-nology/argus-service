@@ -115,3 +115,79 @@ func TestSandboxRank(t *testing.T) {
 		t.Fatal("unknown sandbox must fall back to readonly rank")
 	}
 }
+
+// B2 规则专岗：engine_params 白名单校验矩阵（effort 词表 / 规则集形状 / 上限）。
+func TestValidateEngineParams(t *testing.T) {
+	base := func() Config {
+		return Config{
+			SchemaVersion: "argus.bot/v1", Slug: "ocr-security", Name: "安全岗",
+			Role: RoleSecurity, Harness: "ocr", GateMode: GateAdvisory,
+		}
+	}
+	ok := base()
+	ok.EngineParams = &EngineParams{
+		Effort: EffortHigh,
+		Rules: &RuleSet{
+			Include: []string{"src/**"},
+			Exclude: []string{"**/*.gen.go"},
+			Rules: []RuleEntry{
+				{Path: "**/*", Rule: "安全审查：硬编码密钥/越权/缺鉴权", MergeSystemRule: true},
+				{Path: "**/auth/**", Rule: "会话固定与令牌生命周期专项"},
+			},
+		},
+	}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("合法 engine_params 被拒: %v", err)
+	}
+	if err := base().Validate(); err != nil {
+		t.Fatalf("nil engine_params 应合法: %v", err)
+	}
+
+	rejects := []struct {
+		name   string
+		mutate func(*EngineParams)
+		want   string
+	}{
+		{"effort 词表外", func(p *EngineParams) { p.Effort = "ultra" }, "effort"},
+		{"glob 空", func(p *EngineParams) { p.Rules.Include = []string{" "} }, "为空"},
+		{"rule path 空", func(p *EngineParams) { p.Rules.Rules[0].Path = "" }, "path 为空"},
+		{"rule 文本空", func(p *EngineParams) { p.Rules.Rules[0].Rule = " " }, "rule 为空"},
+		{"glob 控制字符", func(p *EngineParams) { p.Rules.Include = []string{"a\nb"} }, "控制字符"},
+		{"规则条数超限", func(p *EngineParams) {
+			p.Rules.Rules = make([]RuleEntry, MaxEngineRules+1)
+			for i := range p.Rules.Rules {
+				p.Rules.Rules[i] = RuleEntry{Path: "**/*", Rule: "r"}
+			}
+		}, "超过"},
+		{"glob 超长", func(p *EngineParams) {
+			p.Rules.Include = []string{strings.Repeat("a", MaxEnginePatternByte+1)}
+		}, "超过"},
+		{"rule 文本超长", func(p *EngineParams) {
+			p.Rules.Rules[0].Rule = strings.Repeat("r", MaxEngineRuleByte+1)
+		}, "超过"},
+		{"总量超限", func(p *EngineParams) {
+			p.Rules.Rules[0].Rule = strings.Repeat("r", MaxEngineParamsByte)
+		}, "上限"},
+	}
+	for _, tc := range rejects {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base()
+			p := &EngineParams{Effort: EffortLow, Rules: &RuleSet{
+				Rules: []RuleEntry{{Path: "**/*", Rule: "x"}},
+			}}
+			tc.mutate(p)
+			cfg.EngineParams = p
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("应拒且含 %q: %v", tc.want, err)
+			}
+		})
+	}
+	// ParseConfig 未知字段仍拒（engine_params 是已知字段可解析）。
+	if _, err := ParseConfig([]byte(`{"schema_version":"argus.bot/v1","slug":"sl","name":"n","role":"general","harness":"ocr","engine_params":{"effort":"low","rules":{"rules":[{"path":"**/*","rule":"r"}]}}}`)); err != nil {
+		t.Fatalf("含 engine_params 的配置应可解析: %v", err)
+	}
+	if _, err := ParseConfig([]byte(`{"schema_version":"argus.bot/v1","slug":"sl","name":"n","role":"general","harness":"ocr","engine_params":{"cmd":["rm","-rf"]}}`)); err == nil {
+		t.Fatal("engine_params 未知字段应拒（白名单）")
+	}
+}

@@ -5,6 +5,7 @@ package adapter_cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,4 +179,62 @@ func resolveMergeBase(ctx context.Context, dir, baseRef string) (string, bool) {
 		}
 	}
 	return sha, true
+}
+
+// ocrBackgroundArgs B1 指令接缝：Bot 专岗指令/仓库指引非空时把围栏文体
+// （plugin.ComposeReviewBackground）经 --background 内联注入（与 --background-file
+// 同入 {{requirement_background}} 占位符；argv 数组直传无引号面，8000 字符上限
+// 已在组装侧钳制）。两者皆空保持 --background <title> 旧行为；调用方已设
+// background 类 flag 时不覆盖。
+func ocrBackgroundArgs(argv []string, task plugin.Task) []string {
+	if hasBackgroundFlag(argv) {
+		return nil
+	}
+	doc := plugin.ComposeReviewBackground(task.PR.Title,
+		task.Artifacts[plugin.ArtifactBotInstructions],
+		task.Artifacts[plugin.ArtifactReviewGuidelines])
+	if doc == "" {
+		if title := strings.TrimSpace(task.PR.Title); title != "" {
+			return []string{"--background", title}
+		}
+		return nil
+	}
+	return []string{"--background", doc}
+}
+
+// ocrEngineParamArgs B2 规则专岗：消费 bot_engine_params JSON（effort/rules
+// 白名单，bot.Config.EngineParams 同构）注入 --effort 与 --rule（规则集对齐上游
+// rule.json 格式，只能走文件面——临时文件执行后即清）。调用方已设对应 flag 时
+// 不覆盖；规则文件写失败只跳过 --rule（引擎参数注入失败不阻断审查）。
+func ocrEngineParamArgs(argv []string, task plugin.Task) ([]string, func()) {
+	noop := func() {}
+	raw := strings.TrimSpace(task.Artifacts[plugin.ArtifactBotEngineParams])
+	if raw == "" {
+		return nil, noop
+	}
+	var p struct {
+		Effort string          `json:"effort,omitempty"`
+		Rules  json.RawMessage `json:"rules,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return nil, noop // 形状已在 bot 校验过；此处只透传不重判
+	}
+	var extra []string
+	if e := strings.TrimSpace(p.Effort); e != "" && !hasFlag(argv, "--effort") {
+		extra = append(extra, "--effort", e)
+	}
+	if len(p.Rules) == 0 || hasFlag(argv, "--rule") {
+		return extra, noop
+	}
+	f, err := os.CreateTemp("", "argus-ocr-rule-*.json")
+	if err != nil {
+		return extra, noop
+	}
+	name := f.Name()
+	_ = f.Close()
+	if werr := os.WriteFile(name, p.Rules, 0o600); werr != nil {
+		_ = os.Remove(name)
+		return extra, noop
+	}
+	return append(extra, "--rule", name), func() { _ = os.Remove(name) }
 }

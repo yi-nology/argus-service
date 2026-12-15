@@ -16,6 +16,7 @@ type botSelTestPlugin struct {
 	sawInstructions string
 	sawSlug         string
 	sawGate         string
+	sawEngineParams string
 	finding         domain.Finding
 }
 
@@ -27,6 +28,7 @@ func (p *botSelTestPlugin) Invoke(_ context.Context, task plugin.Task) (plugin.R
 	p.sawInstructions = task.Artifacts[plugin.ArtifactBotInstructions]
 	p.sawSlug = task.Artifacts[plugin.ArtifactBotSlug]
 	p.sawGate = task.Artifacts[plugin.ArtifactBotGateMode]
+	p.sawEngineParams = task.Artifacts[plugin.ArtifactBotEngineParams]
 	return plugin.Result{Findings: []domain.Finding{p.finding}}, nil
 }
 
@@ -45,7 +47,7 @@ func TestBotSelectionWraps(t *testing.T) {
 	ctx := context.Background()
 	sel, err := d.BotSelection(ctx, "codex", BotSpec{
 		Slug: "go-expert", Version: 3, Instructions: "只查并发", GateMode: "advisory", Advisory: true,
-		TimeoutSeconds: 120, MaxReviewN: 3,
+		TimeoutSeconds: 120, MaxReviewN: 3, EngineParamsJSON: `{"effort":"high"}`,
 	})
 	if err != nil {
 		t.Fatalf("BotSelection: %v", err)
@@ -69,6 +71,10 @@ func TestBotSelectionWraps(t *testing.T) {
 	}
 	if inner.sawInstructions != "只查并发" || inner.sawSlug != "go-expert" || inner.sawGate != "advisory" {
 		t.Fatalf("artifacts: instr=%q slug=%q gate=%q", inner.sawInstructions, inner.sawSlug, inner.sawGate)
+	}
+	// B2：专岗引擎参数透传 artifact（OCR 适配器消费注入 --effort/--rule）。
+	if inner.sawEngineParams != `{"effort":"high"}` {
+		t.Fatalf("engine params artifact: %q", inner.sawEngineParams)
 	}
 	if len(res.Findings) != 1 {
 		t.Fatalf("findings=%d", len(res.Findings))

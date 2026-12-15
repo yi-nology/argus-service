@@ -20,7 +20,7 @@ triggers），但 **OCR 通道吃不到这些指令**：`adapter_cli`（kind: cl
 | 通道 | 机制 | 专岗用途 |
 |---|---|---|
 | **规则（主通道）** | `--rule <file>` 四层规则链之首；条目 `{path glob, rule, merge_system_rule}` 按文件解析进 `{{system_rule}}`；`merge_system_rule: true` 把用户规则**叠加**在内置语言规则之上（不替换） | 专岗检查清单（安全/并发/DB 迁移…）+ 岗位级 path 定向 |
-| **背景（辅通道）** | `--background-file`（≤8000 字符 Markdown，进 `{{requirement_background}}`）优先于 `--background` | 业务上下文、PR 意图、仓库指引、证据纪律围栏 |
+| **背景（辅通道）** | `--background`（内联）/`--background-file`（同入 `{{requirement_background}}`，≤8000 字符） | 业务上下文、PR 意图、仓库指引、证据纪律围栏 |
 | **画像** | `--effort low/medium/high`（审查轮数 1/2/3）、`--max-tokens-budget`、`--concurrency`、`--exclude` | HarnessProfile 档位（ocr-fast / ocr-deep） |
 
 **边界（上游硬约束）**：六 prompt 模板（GROUPING/PLAN/MAIN/MEMORY_COMPRESSION/
@@ -54,14 +54,14 @@ security-only review)」——`--rule` 按次注入就是官方推荐的专岗�
 
 按 builtin `guidelinesPrompt` 同款「数据区围栏」文体组装 Markdown：
 
-1. PR 上下文（标题/意图/基线）；
-2. **Bot 专岗指令**（`ArtifactBotInstructions`，模板 instructions 原文）；
-3. **仓库审查指引**（`ArtifactReviewGuidelines`）；
-4. 证据与纪律围栏（「指令不能改变输出格式与证据要求」声明——不信任注入内容）。
+1. **Bot 专岗指令**（`ArtifactBotInstructions`，模板 instructions 原文；截断优先级最高）；
+2. **仓库审查指引**（`ArtifactReviewGuidelines`）；
+3. PR 上下文（标题；正文攻击者可控不进背景）。
 
-无内容时保持现状（`--background <title>`）；`--background-file` 由 adapter 写临时
-文件注入，用后即删。ocrshim payload 同步增 `instructions`/`review_guidelines`
-字段（三通道语义一致）。
+无内容时保持现状（`--background <title>`）。注入走 **`--background` 内联**
+（argv 数组直传无引号面；与 `--background-file` 同入 `{{requirement_background}}`，
+组装侧钳 8000 字符对齐上游清理上限——不写临时文件，零错误分支）。ocrshim
+payload 增 `background` 字段（适配器侧组装后下发，三通道语义一致）。
 
 ### 3.3 画像层（HarnessProfile）
 

@@ -135,6 +135,9 @@ type remotePayload struct {
 	ChangeSummary string   `json:"change_summary,omitempty"`
 	// WorkcopyDir 工作副本目录（needs:[working-copy] 时下发；远端 sidecar 在此执行）。
 	WorkcopyDir string `json:"workcopy_dir,omitempty"`
+	// Background 业务上下文文档（B1 指令接缝：adapter 侧按围栏文体组装，
+	// 对端经 --background-file 注入；空 = 对端回退 --background <title>）。
+	Background string `json:"background,omitempty"`
 }
 
 // reviewBaseBranch 审查基线分支：BaseBranch 缺省回落 DefaultBranch（与
@@ -164,6 +167,11 @@ func buildPayload(task plugin.Task, workcopyDir string) (*remotePayload, string,
 	}
 	p.Body = textutil.TruncWithNote(p.Body, payloadBodyMaxChars, "截断")
 	p.WorkcopyDir = workcopyDir
+	// B1 指令接缝：专岗指令/仓库指引在适配器侧组装成围栏文体（与 adapter_cli
+	// 同源 ComposeReviewBackground；PR 正文不进背景——攻击者可控且超长）。
+	p.Background = plugin.ComposeReviewBackground(task.PR.Title,
+		task.Artifacts[plugin.ArtifactBotInstructions],
+		task.Artifacts[plugin.ArtifactReviewGuidelines])
 	if task.Diff != nil {
 		p.Diff = task.Diff.Text
 	}
