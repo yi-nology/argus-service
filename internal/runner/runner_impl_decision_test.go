@@ -94,11 +94,57 @@ func TestDecisionHeadline(t *testing.T) {
 	if got := decisionHeadline("comment", 1, 2, 3, 0, false); !strings.Contains(got, "阻断") || strings.Contains(got, "非阻断") {
 		t.Fatalf("有高危应阻断: %q", got)
 	}
-	if got := decisionHeadline("request_changes", 0, 0, 0, 0, false); !strings.Contains(got, "阻断") {
-		t.Fatalf("request_changes 应阻断: %q", got)
+	if got := decisionHeadline("request_changes", 0, 0, 0, 0, false); !strings.Contains(got, "阻断") || !strings.Contains(got, "裁决要求修改") {
+		t.Fatalf("request_changes 无高危应标阻断（裁决要求修改）: %q", got)
+	}
+	if got := decisionHeadline("request_changes", 2, 0, 0, 0, false); !strings.Contains(got, "须完成下方必做清单") {
+		t.Fatalf("有无阻断级意见应指向必做清单: %q", got)
 	}
 	if got := decisionHeadline("request_changes", 3, 5, 0, 0, true); !strings.Contains(got, "非阻断（advisory）") {
 		t.Fatalf("advisory 应标非阻断（advisory）: %q", got)
+	}
+}
+
+// TestEnsureRequestChangesChecklist MR#876 实弹回归：request_changes 无
+// critical/high 时必做清单占位替换为裁决要求修改说明（消除「阻断+无阻断项」）。
+func TestEnsureRequestChangesChecklist(t *testing.T) {
+	brief := "### 风险摘要\n- [medium] x\n### 必做清单\n（无阻断项）\n"
+	got := ensureRequestChangesChecklist(brief, "request_changes", 0, 0)
+	if !strings.Contains(got, decisionRequestChangesNote) || strings.Contains(got, "（无阻断项）") {
+		t.Fatalf("request_changes 无高危应替换占位: %q", got)
+	}
+	// 有阻断级 → 原样（交由 ensureDecisionChecklist 派生）
+	if got := ensureRequestChangesChecklist(brief, "request_changes", 1, 0); got != brief {
+		t.Fatalf("有 critical 时不应替换: %q", got)
+	}
+	// 非 request_changes → 原样
+	if got := ensureRequestChangesChecklist(brief, "comment", 0, 0); got != brief {
+		t.Fatalf("comment 时不应替换: %q", got)
+	}
+	// 已有实质清单 → 原样
+	real := "### 必做清单\n- 修复对比口径\n"
+	if got := ensureRequestChangesChecklist(real, "request_changes", 0, 0); got != real {
+		t.Fatalf("实质清单不应被改写: %q", got)
+	}
+}
+
+// TestDecisionReportRequestChangesNoHigh MR#876 回归：request_changes + 1 medium
+// → 结论 No-Go、头部「阻断（裁决要求修改）」、必做清单为裁决说明而非无阻断项。
+func TestDecisionReportRequestChangesNoHigh(t *testing.T) {
+	r := &Runner{Cfg: &config.Config{}}
+	out := &plugin.WorkflowOutput{Verdict: "request_changes", Merged: &plugin.MergedFindings{
+		Findings: []domain.Finding{{Severity: "medium", File: "a.vue", Line: 109, Comment: "估算口径"}},
+	}}
+	got := r.buildDecisionReport(testCtx(), storageTaskStub(), prContextStub(), out,
+		taskKnobs{reportMode: reportmode.Both})
+	if !strings.Contains(got, "结论：**No-Go**") {
+		t.Fatalf("request_changes 应 No-Go，got %q", got)
+	}
+	if !strings.Contains(got, "合入判定：**阻断**（裁决要求修改）｜无 critical/high 级意见") {
+		t.Fatalf("头部硬口径不符，got %q", got)
+	}
+	if !strings.Contains(got, "（简报生成降级：裁决要求修改，无 critical/high 级意见；逐条见下方深度报告）") {
+		t.Fatalf("降级必做清单应说明裁决要求修改，got %q", got)
 	}
 }
 
