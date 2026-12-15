@@ -66,9 +66,14 @@ func decisionHeadline(verdict string, critical, high, medium, low int, advisory 
 	if advisory {
 		return "> 合入判定：**非阻断（advisory）**｜意见仅作参考，不阻断合入\n\n"
 	}
-	if critical > 0 || high > 0 || verdict == "request_changes" {
+	if critical > 0 || high > 0 {
 		return fmt.Sprintf("> 合入判定：**阻断**（须完成下方必做清单）｜critical %d · high %d\n\n",
 			critical, high)
+	}
+	if verdict == "request_changes" {
+		// 裁决要求修改但无 critical/high（如需求复核 R5.1 未达标）：不指向必做清单
+		// （清单只收阻断级），避免「阻断 +（无阻断项）」自相矛盾（MR#876 实弹）。
+		return "> 合入判定：**阻断**（裁决要求修改）｜无 critical/high 级意见\n\n"
 	}
 	return fmt.Sprintf("> 合入判定：**非阻断**（0 高危）｜建议 %d 条（medium %d · low %d），不阻断合入\n\n",
 		medium+low, medium, low)
@@ -159,10 +164,14 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 				critical, high, medium, low)
 		}
 		if critical == 0 && high == 0 {
+			note := "无阻断项，本次无 critical/high 级意见"
+			if out.Verdict == "request_changes" {
+				note = "裁决要求修改，无 critical/high 级意见"
+			}
 			if mode == reportmode.Simple {
-				b.WriteString("\n### 必做清单\n\n（简报生成降级：无阻断项，本次无 critical/high 级意见；完整明细见 Argus 控制台）\n")
+				fmt.Fprintf(&b, "\n### 必做清单\n\n（简报生成降级：%s；完整明细见 Argus 控制台）\n", note)
 			} else {
-				b.WriteString("\n### 必做清单\n\n（简报生成降级：无阻断项，本次无 critical/high 级意见；逐条见下方深度报告）\n")
+				fmt.Fprintf(&b, "\n### 必做清单\n\n（简报生成降级：%s；逐条见下方深度报告）\n", note)
 			}
 		} else if mode == reportmode.Simple {
 			b.WriteString("\n### 必做清单\n\n（简报生成降级：请前往 Argus 控制台任务详情逐条核对意见）\n")
@@ -171,7 +180,9 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 		}
 		return b.String()
 	}
-	b.WriteString(strings.TrimRight(ensureDecisionChecklist(brief, fs), "\n"))
+	finalBrief := ensureDecisionChecklist(brief, fs)
+	finalBrief = ensureRequestChangesChecklist(finalBrief, out.Verdict, critical, high)
+	b.WriteString(strings.TrimRight(finalBrief, "\n"))
 	b.WriteString("\n")
 	return b.String()
 }
@@ -263,6 +274,40 @@ func ensureDecisionChecklist(brief string, fs []domain.Finding) string {
 	b.WriteString(brief[:bodyStart])
 	b.WriteString("\n\n（生成模型未给出清单，按阻断级意见规则派生）\n")
 	b.WriteString(derived)
+	b.WriteString(rest[bodyEnd:])
+	return b.String()
+}
+
+// decisionRequestChangesNote 裁决要求修改但无 critical/high 时的必做清单替身：
+// 必做清单只收阻断级（critical/high），而 request_changes 仍是阻断裁决——
+// 用明确的裁决说明替代「（无阻断项）」，避免「阻断 + 无阻断项」自相矛盾
+// （MR#876 实弹：需求复核 R5.1 未达标 verdict=request_changes、findings 仅 1 medium）。
+const decisionRequestChangesNote = "（裁决要求修改：无 critical/high 级意见，逐条修改项见行内意见与深度报告）"
+
+// ensureRequestChangesChecklist request_changes 且无阻断级意见时，把必做清单
+// 占位替换为裁决要求修改说明；其他形态（有阻断级/非 request_changes/清单已
+// 有实质内容/无该节）原样返回。
+func ensureRequestChangesChecklist(brief, verdict string, critical, high int) string {
+	if verdict != "request_changes" || critical > 0 || high > 0 {
+		return brief
+	}
+	const heading = "### 必做清单"
+	idx := strings.Index(brief, heading)
+	if idx < 0 {
+		return brief
+	}
+	bodyStart := idx + len(heading)
+	rest := brief[bodyStart:]
+	bodyEnd := len(rest)
+	if next := strings.Index(rest, "\n### "); next >= 0 {
+		bodyEnd = next
+	}
+	if !decisionChecklistPlaceholder(rest[:bodyEnd]) {
+		return brief
+	}
+	var b strings.Builder
+	b.WriteString(brief[:bodyStart])
+	b.WriteString("\n\n" + decisionRequestChangesNote + "\n")
 	b.WriteString(rest[bodyEnd:])
 	return b.String()
 }
