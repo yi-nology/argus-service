@@ -30,33 +30,48 @@ const (
 	decisionNoFindings = "（无未解决意见）"
 )
 
-// decisionConclusion 规则结论：verdict 主判 + critical/high/意见总数联动。
+// decisionConclusion 规则结论：verdict 主判 + critical/high 阻断级联动（#202）。
 //   - request_changes 或存在任意 critical 意见 → No-Go（禁止合入）
-//   - approve 且无 critical/high → Go
-//   - comment 且零意见 → Go（图例「有条件 Go=须完成必做清单」要求清单存在，
-//     零意见时无可列清单，归 Go 才是与图例自洽的可复算判定——2026-12-10
-//     43 实弹 run2「有条件 Go+（无阻断项）」措辞张力的规则侧修正）
-//   - 其余（comment 有意见 / approve 但有 high）→ 有条件 Go
+//   - 存在 high 意见（非 request_changes）→ 有条件 Go（须完成必做清单）
+//   - approve / comment 且无 critical/high → Go：必做清单只收阻断级
+//     （critical/high），medium/low 仅建议归风险摘要，不得把 0 高危 MR 读成阻断
+//     （MR!283 复盘：comment+6 medium 被列 7 项必做清单、读成阻断）
+//   - 未知/空裁决 → 保守 有条件 Go
 //
 // advisory（ReviewPolicy 绑定层 #16 后半批次 4）：true=整任务降级 advisory，
-// findings 只作参考不阻断裁决——跳过 No-Go 分支，最高结论 CondGo。
+// findings 只作参考不阻断裁决——跳过 No-Go 分支；仅 critical/high 存在时
+// 有条件 Go（清单仍列阻断级），否则 Go。
 func decisionConclusion(verdict string, critical, high, total int, advisory bool) string {
-	switch {
-	case advisory:
-		// advisory 语义：意见不阻断。零意见 Go；有意见 CondGo（清单可复算）。
-		if total == 0 {
-			return DecisionGo
+	if advisory {
+		if critical > 0 || high > 0 {
+			return DecisionCondGo
 		}
-		return DecisionCondGo
+		return DecisionGo
+	}
+	switch {
 	case verdict == "request_changes" || critical > 0:
 		return DecisionNoGo
-	case verdict == "approve" && critical == 0 && high == 0:
-		return DecisionGo
-	case verdict == "comment" && total == 0:
+	case high > 0:
+		return DecisionCondGo
+	case verdict == "approve" || verdict == "comment":
 		return DecisionGo
 	default:
 		return DecisionCondGo
 	}
+}
+
+// decisionHeadline 简报头部硬口径行（规则可复算）：阻断/非阻断二值化，
+// 避免读者从「有条件 Go」与多行清单里自行揣测是否阻断。
+func decisionHeadline(verdict string, critical, high, medium, low int, advisory bool) string {
+	if advisory {
+		return "> 合入判定：**非阻断（advisory）**｜意见仅作参考，不阻断合入\n\n"
+	}
+	if critical > 0 || high > 0 || verdict == "request_changes" {
+		return fmt.Sprintf("> 合入判定：**阻断**（须完成下方必做清单）｜critical %d · high %d\n\n",
+			critical, high)
+	}
+	return fmt.Sprintf("> 合入判定：**非阻断**（0 高危）｜建议 %d 条（medium %d · low %d），不阻断合入\n\n",
+		medium+low, medium, low)
 }
 
 // riskBelowFloor 任务影响风险低于策略下限（#16 后半批次 4 minImpactRisk
@@ -112,7 +127,8 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 	fmt.Fprintf(&b, "## 📋 合入决策简报\n\n")
 	fmt.Fprintf(&b, "> 结论：**%s**｜意见：critical %d · high %d · medium %d · low %d（共 %d 条）｜head=%s｜task=%s\n\n",
 		conclusion, critical, high, medium, low, len(fs), shortSHA(pr.HeadSHA), task.ID)
-	fmt.Fprintf(&b, "> 结论图例：**Go**=无未解决高危意见可合入 · **有条件 Go**=可合入但须完成必做清单 · **No-Go**=存在严重阻断缺陷或裁决要求修改，禁止合入\n\n")
+	b.WriteString(decisionHeadline(out.Verdict, critical, high, medium, low, knobs.advisory))
+	fmt.Fprintf(&b, "> 结论图例：**Go**=无未解决高危意见可合入 · **有条件 Go**=可合入但须完成必做清单（仅 critical/high）· **No-Go**=存在严重阻断缺陷或裁决要求修改，禁止合入\n\n")
 
 	bundle := r.modelBundle(ctx)
 	var brief string
@@ -142,7 +158,13 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 			fmt.Fprintf(&b, "- critical=%d high=%d medium=%d low=%d —— 逐条见下方深度报告与行内意见\n",
 				critical, high, medium, low)
 		}
-		if mode == reportmode.Simple {
+		if critical == 0 && high == 0 {
+			if mode == reportmode.Simple {
+				b.WriteString("\n### 必做清单\n\n（简报生成降级：无阻断项，本次无 critical/high 级意见；完整明细见 Argus 控制台）\n")
+			} else {
+				b.WriteString("\n### 必做清单\n\n（简报生成降级：无阻断项，本次无 critical/high 级意见；逐条见下方深度报告）\n")
+			}
+		} else if mode == reportmode.Simple {
 			b.WriteString("\n### 必做清单\n\n（简报生成降级：请前往 Argus 控制台任务详情逐条核对意见）\n")
 		} else {
 			b.WriteString("\n### 必做清单\n\n（简报生成降级：请按深度报告逐条核对）\n")
@@ -158,8 +180,8 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 const decisionChecklistMax = 8
 
 // decisionChecklistPlaceholder 判定必做清单节是否为「空/占位」形态：LLM 在
-// 无 critical/high 时常写「（无阻断项）」，即使存在 medium 意见——这与图例
-// 「有条件 Go=可合入但须完成必做清单」自相矛盾（2026-12-10 43 实弹）。
+// 无 critical/high 时写「（无阻断项）」（2026-12-10 43 实弹；#202 后这是
+// 0 高危 MR 的正确形态——medium/low 不再列入必做）。
 func decisionChecklistPlaceholder(body string) bool {
 	s := strings.TrimSpace(body)
 	if s == "" {
@@ -173,29 +195,37 @@ func decisionChecklistPlaceholder(body string) bool {
 	return false
 }
 
-// deriveDecisionChecklist 规则派生必做清单：按 severity 降序（critical→
-// high→medium→low）取前 limit 条意见，行格式 `- [severity] file:line — 摘要`。
-// 清单项必须可复算（同结论段纪律），不依赖生成模型。
+// isBlockingSeverity 必做清单只收阻断级（critical/high）（#202）。
+func isBlockingSeverity(sev string) bool {
+	s := strings.ToLower(strings.TrimSpace(sev))
+	return s == "critical" || s == "high"
+}
+
+// deriveDecisionChecklist 规则派生必做清单：仅取阻断级（critical/high）意见，
+// 按 critical→high 取前 limit 条，行格式 `- [severity] file:line — 摘要`；
+// 无阻断级意见返回空串（medium/low 仅建议归风险摘要，不进必做）。清单项必须
+// 可复算（同结论段纪律），不依赖生成模型。
 func deriveDecisionChecklist(fs []domain.Finding, limit int) string {
-	rank := map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3}
-	ordered := make([]domain.Finding, len(fs))
-	copy(ordered, fs)
-	rankOf := func(f domain.Finding) int {
-		if r, ok := rank[strings.ToLower(strings.TrimSpace(f.Severity))]; ok {
-			return r
+	rank := map[string]int{"critical": 0, "high": 1}
+	var blocking []domain.Finding
+	for _, f := range fs {
+		if isBlockingSeverity(f.Severity) {
+			blocking = append(blocking, f)
 		}
-		return 3
 	}
-	sort.SliceStable(ordered, func(i, j int) bool { return rankOf(ordered[i]) < rankOf(ordered[j]) })
+	if len(blocking) == 0 {
+		return ""
+	}
+	sort.SliceStable(blocking, func(i, j int) bool {
+		return rank[strings.ToLower(strings.TrimSpace(blocking[i].Severity))] <
+			rank[strings.ToLower(strings.TrimSpace(blocking[j].Severity))]
+	})
 	var b strings.Builder
-	for i, f := range ordered {
+	for i, f := range blocking {
 		if i >= limit {
 			break
 		}
 		sev := strings.ToLower(strings.TrimSpace(f.Severity))
-		if sev == "" {
-			sev = "low"
-		}
 		summary := strings.TrimSpace(f.Comment)
 		if runes := []rune(summary); len(runes) > 100 {
 			summary = string(runes[:97]) + "..."
@@ -205,9 +235,10 @@ func deriveDecisionChecklist(fs []domain.Finding, limit int) string {
 	return b.String()
 }
 
-// ensureDecisionChecklist 必做清单确定性兜底：清单空/占位且存在意见 → 用规则
-// 从意见派生（保证「有条件 Go」与「必做清单非空」语义一致）。清单已有实质
-// 内容、无该节、或无意见时原样返回。
+// ensureDecisionChecklist 必做清单确定性兜底：清单空/占位且存在阻断级
+// （critical/high）意见 → 用规则派生（保证「有条件 Go」与「必做清单非空」
+// 语义一致）；无阻断级意见（medium/low 仅建议）时占位原样保留（「（无阻断项）」
+// 是正确形态）。清单已有实质内容、无该节、或无意见时原样返回。
 func ensureDecisionChecklist(brief string, fs []domain.Finding) string {
 	const heading = "### 必做清单"
 	idx := strings.Index(brief, heading)
@@ -224,10 +255,14 @@ func ensureDecisionChecklist(brief string, fs []domain.Finding) string {
 	if !decisionChecklistPlaceholder(rest[:bodyEnd]) {
 		return brief
 	}
+	derived := deriveDecisionChecklist(fs, decisionChecklistMax)
+	if derived == "" {
+		return brief
+	}
 	var b strings.Builder
 	b.WriteString(brief[:bodyStart])
-	b.WriteString("\n\n（生成模型未给出清单，按意见规则派生）\n")
-	b.WriteString(deriveDecisionChecklist(fs, decisionChecklistMax))
+	b.WriteString("\n\n（生成模型未给出清单，按阻断级意见规则派生）\n")
+	b.WriteString(derived)
 	b.WriteString(rest[bodyEnd:])
 	return b.String()
 }

@@ -26,9 +26,10 @@ func TestDecisionConclusion(t *testing.T) {
 		{"approve", 1, 0, 1, DecisionNoGo}, // critical 意见即使 approve 也必须 No-Go
 		{"comment", 2, 0, 2, DecisionNoGo}, // critical 意见强制 No-Go
 		{"approve", 0, 0, 0, DecisionGo},
-		{"approve", 0, 1, 1, DecisionCondGo},
-		{"comment", 0, 0, 3, DecisionCondGo}, // comment 有意见 → 有条件 Go（须完成必做清单）
-		{"comment", 0, 0, 0, DecisionGo},     // comment 零意见 → Go（有条件 Go 要求清单存在，零意见无可列）
+		{"approve", 0, 1, 1, DecisionCondGo}, // high 存在 → 有条件 Go（必做清单非空）
+		{"comment", 0, 0, 3, DecisionGo},     // #202：comment 仅 medium/low → Go（必做清单只收阻断级）
+		{"comment", 0, 1, 1, DecisionCondGo}, // comment 有 high → 有条件 Go
+		{"comment", 0, 0, 0, DecisionGo},     // comment 零意见 → Go
 		{"", 0, 0, 0, DecisionCondGo},
 	}
 	for _, c := range cases {
@@ -38,23 +39,36 @@ func TestDecisionConclusion(t *testing.T) {
 	}
 }
 
-// TestEnsureDecisionChecklist 清单兜底：占位/空且存在意见 → 规则派生且按
-// severity 降序；已有实质清单/无该节/无意见 → 原样。
+// TestEnsureDecisionChecklist 清单兜底（#202）：占位/空且存在阻断级
+// （critical/high）意见 → 规则派生且只列阻断级（critical 先于 high），
+// medium/low 不列入；无阻断级时占位原样保留；已有实质清单/无该节/无意见 → 原样。
 func TestEnsureDecisionChecklist(t *testing.T) {
 	fs := []domain.Finding{
 		{Severity: "low", File: "a.go", Line: 1, Comment: "低危项"},
 		{Severity: "medium", File: "b.go", Line: 2, Comment: "中危项"},
 		{Severity: "high", File: "c.go", Line: 3, Comment: "高危项"},
+		{Severity: "critical", File: "d.go", Line: 4, Comment: "致命项"},
 	}
-	// 占位 → 派生（high 在前）
+	// 占位 → 派生（critical 先于 high；medium/low 不列入）
 	brief := "### 声称 ↔ 实际对照\n…\n### 风险摘要\n…\n### 必做清单\n（无阻断项）\n"
 	got := ensureDecisionChecklist(brief, fs)
-	if !strings.Contains(got, "按意见规则派生") || strings.Contains(got, "（无阻断项）") {
+	if !strings.Contains(got, "按阻断级意见规则派生") || strings.Contains(got, "（无阻断项）") {
 		t.Fatalf("占位清单应被规则派生替换: %q", got)
 	}
-	hi, mid := strings.Index(got, "高危项"), strings.Index(got, "中危项")
-	if hi < 0 || mid < 0 || hi > mid {
-		t.Fatalf("派生清单应按 severity 降序（high 先于 medium）: %q", got)
+	crit, hi := strings.Index(got, "致命项"), strings.Index(got, "高危项")
+	if crit < 0 || hi < 0 || crit > hi {
+		t.Fatalf("派生清单应按 severity 降序（critical 先于 high）: %q", got)
+	}
+	if strings.Contains(got, "中危项") || strings.Contains(got, "低危项") {
+		t.Fatalf("必做清单不得列入 medium/low（仅建议归风险摘要）: %q", got)
+	}
+	// 仅 medium/low（无阻断级）→ 占位原样保留（「（无阻断项）」是正确形态）
+	medOnly := []domain.Finding{
+		{Severity: "medium", File: "b.go", Line: 2, Comment: "中危项"},
+		{Severity: "low", File: "a.go", Line: 1, Comment: "低危项"},
+	}
+	if got := ensureDecisionChecklist(brief, medOnly); got != brief {
+		t.Fatalf("无阻断级意见时占位应原样: %q", got)
 	}
 	// 已有实质清单 → 原样
 	real := "### 必做清单\n- 修复网关信任边界\n"
@@ -69,6 +83,45 @@ func TestEnsureDecisionChecklist(t *testing.T) {
 	noSec := "### 风险摘要\n- [medium] x\n"
 	if got := ensureDecisionChecklist(noSec, fs); got != noSec {
 		t.Fatalf("无必做清单节应原样: %q", got)
+	}
+}
+
+// TestDecisionHeadline 头部硬口径行（#202）：阻断/非阻断二值化。
+func TestDecisionHeadline(t *testing.T) {
+	if got := decisionHeadline("comment", 0, 0, 6, 0, false); !strings.Contains(got, "非阻断") || !strings.Contains(got, "建议 6 条") {
+		t.Fatalf("0 高危应非阻断且标建议条数: %q", got)
+	}
+	if got := decisionHeadline("comment", 1, 2, 3, 0, false); !strings.Contains(got, "阻断") || strings.Contains(got, "非阻断") {
+		t.Fatalf("有高危应阻断: %q", got)
+	}
+	if got := decisionHeadline("request_changes", 0, 0, 0, 0, false); !strings.Contains(got, "阻断") {
+		t.Fatalf("request_changes 应阻断: %q", got)
+	}
+	if got := decisionHeadline("request_changes", 3, 5, 0, 0, true); !strings.Contains(got, "非阻断（advisory）") {
+		t.Fatalf("advisory 应标非阻断（advisory）: %q", got)
+	}
+}
+
+// TestDecisionReportMR283Regression MR!283 复盘回归（#202）：comment + 6 条
+// medium 且 0 高危 → 结论 Go、头部「非阻断（0 高危）｜建议 6 条」、
+// 降级必做清单为「无阻断项」而非把 medium 升格为必做。
+func TestDecisionReportMR283Regression(t *testing.T) {
+	r := &Runner{Cfg: &config.Config{}}
+	out := &plugin.WorkflowOutput{Verdict: "comment", Merged: &plugin.MergedFindings{}}
+	for i, f := range []string{"m1.go", "m2.go", "m3.go", "m4.go", "m5.go", "m6.go"} {
+		out.Merged.Findings = append(out.Merged.Findings,
+			domain.Finding{Severity: "medium", File: f, Line: i + 1, Comment: "中危建议"})
+	}
+	got := r.buildDecisionReport(testCtx(), storageTaskStub(), prContextStub(), out,
+		taskKnobs{reportMode: reportmode.Both})
+	if !strings.Contains(got, "结论：**Go**") {
+		t.Fatalf("0 高危 comment 应 Go，got %q", got)
+	}
+	if !strings.Contains(got, "合入判定：**非阻断**（0 高危）｜建议 6 条（medium 6 · low 0）") {
+		t.Fatalf("头部硬口径不符，got %q", got)
+	}
+	if !strings.Contains(got, "（简报生成降级：无阻断项，本次无 critical/high 级意见") {
+		t.Fatalf("0 高危降级必做清单应标无阻断项，got %q", got)
 	}
 }
 
