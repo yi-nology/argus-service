@@ -45,6 +45,12 @@ type Settings struct {
 	// 留扩展点）> 本层 > ARGUS_REPORT_MODE > detailed（reportmode.Resolve）。
 	ReportMode *string `json:"report_mode,omitempty"`
 
+	// DecisionCIPolicy 合入决策简报的 CI 状态策略（#215）：
+	// display=仅展示流水线状态（默认，不改变现有结论）；
+	// degrade=CI failure/error 时结论至少降为「有条件 Go」并在头部标注原因；
+	// block=CI 失败直接 No-Go。词表 DecisionCIPolicyVocab 单源，Parse 校验。
+	DecisionCIPolicy *string `json:"decision_ci_policy,omitempty"`
+
 	// ---- 回复控制（v8.4.0 仓级「控制回复」） ----
 	// CommentThrottleMinutes 回复频次：同一 PR 总结评论最小间隔分钟。窗口内
 	// 新报告走「更新既有评论」而非新发（防评论刷屏）；未设置=不节流。
@@ -112,6 +118,35 @@ func EffortBudgetScale(effort string) float64 {
 	default: // standard / adaptive（adaptive 的倍率由调用方按风险定，这里给基准）
 		return 1.0
 	}
+}
+
+// DecisionCIPolicyVocab 决策简报 CI 策略词表（#215）单源。
+var DecisionCIPolicyVocab = []string{"display", "degrade", "block"}
+
+// DecisionCIPolicy 策略常量与默认档（display 不改变既有结论）。
+const (
+	DecisionCIPolicyDisplay = "display"
+	DecisionCIPolicyDegrade = "degrade"
+	DecisionCIPolicyBlock   = "block"
+	DecisionCIPolicyDefault = DecisionCIPolicyDisplay
+)
+
+// IsValidDecisionCIPolicy 词表校验。
+func IsValidDecisionCIPolicy(v string) bool {
+	for _, k := range DecisionCIPolicyVocab {
+		if k == v {
+			return true
+		}
+	}
+	return false
+}
+
+// DecisionCIPolicyOf 取生效策略（未设置/非法回落 display）；nil receiver 安全。
+func (s *Settings) DecisionCIPolicyOf() string {
+	if s == nil || s.DecisionCIPolicy == nil || !IsValidDecisionCIPolicy(*s.DecisionCIPolicy) {
+		return DecisionCIPolicyDefault
+	}
+	return *s.DecisionCIPolicy
 }
 
 // 执行模式词表（V11 B3）：native=现有 R1→R5；delegated=单 Harness 全量审查。
@@ -204,6 +239,10 @@ func Parse(data []byte) (*Settings, error) {
 	if s.ReviewExecution != nil && !IsValidReviewExecution(*s.ReviewExecution) {
 		return nil, fmt.Errorf("review_execution 非法（词表 %v）: %q", ReviewExecutionVocab, *s.ReviewExecution)
 	}
+	// decision_ci_policy 词表校验（#215）：写错档位等于静默无效。
+	if s.DecisionCIPolicy != nil && !IsValidDecisionCIPolicy(*s.DecisionCIPolicy) {
+		return nil, fmt.Errorf("decision_ci_policy 非法（词表 %v）: %q", DecisionCIPolicyVocab, *s.DecisionCIPolicy)
+	}
 	// review_harness 形状校验：非空、≤64、无空白/控制字符；是否存在/启用由
 	// runner 装配面判定（delegated 时 fail-closed，不回退 native）。
 	if s.ReviewHarness != nil {
@@ -240,6 +279,7 @@ func (s *Settings) Normalize() ([]byte, error) { return json.Marshal(s) }
 func (s *Settings) IsZero() bool {
 	return s == nil || (s.MonthlyTokenBudget == nil && s.TaskTokenBudget == nil &&
 		s.MaxDiffChars == nil && s.ReportTemplate == nil && s.ReportMode == nil &&
+		s.DecisionCIPolicy == nil &&
 		s.CommentThrottleMinutes == nil && s.FindingsCap == nil &&
 		s.SeverityFloor == nil && s.OCRDelegateEnabled == nil &&
 		s.Effort == nil && s.ReviewExecution == nil && s.ReviewHarness == nil)

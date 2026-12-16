@@ -25,6 +25,9 @@ type DecisionInput struct {
 	Description string
 	// Verdict 审查裁决词表（approve|comment|request_changes；空 = 无裁决）。
 	Verdict string
+	// CIStatus 流水线状态展示文本（#215；空 = 未取到/平台无能力——不写该段，
+	// 保持既有提示词零漂移）。非空值走 DataFence，防注入。
+	CIStatus string
 	// Findings 合并去重后的意见清单（severity 三档词表）。
 	Findings []domain.Finding
 }
@@ -57,6 +60,11 @@ func (s *Service) DecisionBrief(ctx context.Context, in DecisionInput) (string, 
 	b.WriteString(plugin.DataFence(ctx, "审查意见清单（数据）", findingsDigest(in.Findings)))
 	if in.Verdict != "" {
 		fmt.Fprintf(&b, "\n审查裁决词：%s\n", in.Verdict)
+	}
+	if ci := strings.TrimSpace(in.CIStatus); ci != "" {
+		b.WriteString("\n")
+		b.WriteString(plugin.DataFence(ctx, "流水线状态（数据）", ci))
+		b.WriteString("\n流水线状态为事实数据：若为 CI 失败/进行中/已取消，风险摘要必须如实说明，不得声称 CI 通过或忽略。\n")
 	}
 	msgs := []*schema.Message{schema.UserMessage(b.String())}
 	msg, err := s.LLM.Generate(ctx, "decision_brief", msgs)

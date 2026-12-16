@@ -62,6 +62,10 @@ func loadTaskKnobs(r *Runner, ctx context.Context, task *storage.Task) taskKnobs
 			"repo", task.Owner+"/"+task.Repo, "value", k.reportMode)
 		k.reportMode = ""
 	}
+	// #215 决策简报 CI 策略：Parse 已校验词表；未设置保持空（消费端落 display）。
+	if rs.DecisionCIPolicy != nil {
+		k.decisionCIPolicy = rs.DecisionCIPolicyOf()
+	}
 	// G7 effort 分档：预算倍率在此生效（low×0.5/strict×2）。adaptive 预算侧
 	// 恒基准——预算先闸后建（budgetGate 在 prepareContext 之前），diff 体量
 	// 此刻不可得；adaptive 的升档（strict 语义）在 buildPluginTask 按 diff
@@ -90,6 +94,7 @@ func loadTaskKnobs(r *Runner, ctx context.Context, task *storage.Task) taskKnobs
 	r.Log.Info("argus.runner.knobs_repo_override",
 		"task", task.ID, "repo", task.Owner+"/"+task.Repo,
 		"monthly_budget", k.monthlyBudget, "task_budget", k.taskTokenBudget,
-		"max_diff_chars", k.maxDiffChars, "report_template", k.reportTemplate)
+		"max_diff_chars", k.maxDiffChars, "report_template", k.reportTemplate,
+		"decision_ci_policy", k.decisionCIPolicy)
 	return k
 }

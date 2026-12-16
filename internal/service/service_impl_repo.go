@@ -82,9 +82,10 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 	// report_mode 生效值透出（#137 易用性）：配置了不知道生效是什么等于没配。
 	// 裁决链与 runner 消费同判据（reportmode.Resolve：repo > env > detailed）。
 	effectiveStr := map[string]string{
-		"report_mode":     reportmode.Resolve("", s.Cfg.ReportMode),
-		"report_template": reporttmpl.Resolve("", s.Cfg.ReportTemplate),
-		"severity_floor":  "",
+		"report_mode":        reportmode.Resolve("", s.Cfg.ReportMode),
+		"report_template":    reporttmpl.Resolve("", s.Cfg.ReportTemplate),
+		"severity_floor":     "",
+		"decision_ci_policy": reposettings.DecisionCIPolicyDefault,
 	}
 	effectiveNum["findings_cap"] = 0
 	effectiveNum["comment_throttle_minutes"] = 0
@@ -115,6 +116,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 			effectiveStr["report_mode"] = reportmode.Resolve(rs.ReportModeOr(""), s.Cfg.ReportMode)
 			effectiveStr["report_template"] = reporttmpl.Resolve(rs.ReportTemplateOr(""), s.Cfg.ReportTemplate)
 			effectiveStr["severity_floor"] = rs.SeverityFloorOr("")
+			effectiveStr["decision_ci_policy"] = rs.DecisionCIPolicyOf()
 			out["found"] = true
 			out["source"] = "repo_override"
 		}

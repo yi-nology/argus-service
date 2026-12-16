@@ -126,13 +126,22 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 		fs = out.Merged.Findings
 	}
 	critical, high, medium, low := severityCounts(fs)
-	conclusion := decisionConclusion(out.Verdict, critical, high, len(fs), knobs.advisory)
+	baseConclusion := decisionConclusion(out.Verdict, critical, high, len(fs), knobs.advisory)
+	ci := applyDecisionCIPolicy(baseConclusion, pr.CIStatus, knobs.decisionCIPolicy)
+	conclusion := ci.Conclusion
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "## 📋 合入决策简报\n\n")
-	fmt.Fprintf(&b, "> 结论：**%s**｜意见：critical %d · high %d · medium %d · low %d（共 %d 条）｜head=%s｜task=%s\n\n",
-		conclusion, critical, high, medium, low, len(fs), shortSHA(pr.HeadSHA), task.ID)
-	b.WriteString(decisionHeadline(out.Verdict, critical, high, medium, low, knobs.advisory))
+	fmt.Fprintf(&b, "> 结论：**%s**｜流水线：%s｜意见：critical %d · high %d · medium %d · low %d（共 %d 条）｜head=%s｜task=%s\n\n",
+		conclusion, ci.Label, critical, high, medium, low, len(fs), shortSHA(pr.HeadSHA), task.ID)
+	if ci.HeadlineOverride != "" {
+		b.WriteString(ci.HeadlineOverride)
+	} else {
+		b.WriteString(decisionHeadline(out.Verdict, critical, high, medium, low, knobs.advisory))
+		if ci.Reason != "" {
+			fmt.Fprintf(&b, "> ⚠️ %s\n\n", ci.Reason)
+		}
+	}
 	fmt.Fprintf(&b, "> 结论图例：**Go**=无未解决高危意见可合入 · **有条件 Go**=可合入但须完成必做清单（仅 critical/high）· **No-Go**=存在严重阻断缺陷或裁决要求修改，禁止合入\n\n")
 
 	bundle := r.modelBundle(ctx)
@@ -145,6 +154,7 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 			Title:       pr.Title,
 			Description: pr.Body,
 			Verdict:     out.Verdict,
+			CIStatus:    decisionCILlmStatus(pr.CIStatus),
 			Findings:    fs,
 		})
 	}
@@ -154,6 +164,9 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 				"error", err.Error(), "mode", mode)
 		}
 		b.WriteString("### 风险摘要\n\n")
+		if ci.Failing {
+			fmt.Fprintf(&b, "- 流水线：%s（CI 失败，请先确认流水线兜底）\n", ci.Label)
+		}
 		if len(fs) == 0 {
 			b.WriteString(decisionNoFindings + "\n")
 		} else if mode == reportmode.Simple {
@@ -178,10 +191,11 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 		} else {
 			b.WriteString("\n### 必做清单\n\n（简报生成降级：请按深度报告逐条核对）\n")
 		}
-		return b.String()
+		return ensureDecisionCIChecklist(b.String(), ci)
 	}
 	finalBrief := ensureDecisionChecklist(brief, fs)
 	finalBrief = ensureRequestChangesChecklist(finalBrief, out.Verdict, critical, high)
+	finalBrief = ensureDecisionCIChecklist(finalBrief, ci)
 	b.WriteString(strings.TrimRight(finalBrief, "\n"))
 	b.WriteString("\n")
 	return b.String()

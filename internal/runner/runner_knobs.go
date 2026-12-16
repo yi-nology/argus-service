@@ -26,6 +26,9 @@ type taskKnobs struct {
 	// 链：repo > ARGUS_REPORT_MODE > detailed）。词表复核在 loadTaskKnobs
 	// （reportmode.IsValid），非法值告警回退空。
 	reportMode string
+	// decisionCIPolicy 决策简报 CI 策略（#215；空/display=仅展示，不改变既有
+	// 结论；degrade/block 见 runner_decision_ci.go）。词表归 reposettings。
+	decisionCIPolicy string
 	// commentThrottleMin 回复频次：同 PR 上次审查完成后 N 分钟内的新任务跳过
 	// 回帖（报告仍落库，任务 done；0 = 不节流）。
 	commentThrottleMin int
