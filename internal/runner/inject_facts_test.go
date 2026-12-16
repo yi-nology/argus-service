@@ -45,6 +45,32 @@ func TestParseChecksumChanges(t *testing.T) {
 	}
 }
 
+// TestParseChecksumChangesArgusHeader GitLab 纯 hunk 无 +++ 头，清洗层归属头
+// `=== path（性质） ===` 必须能解析出 Manifest（2026-12-16 43 实测）。
+func TestParseChecksumChangesArgusHeader(t *testing.T) {
+	diff := strings.Join([]string{
+		"=== docs/releases.md（修改） ===",
+		"@@ -1,2 +1,2 @@",
+		"-" + tOldHash + "  iam/space/version/501.sql.tpl",
+		"+" + tNewHash + "  iam/space/version/501.sql.tpl",
+		"=== new/manifest.lock（新增） ===",
+		"+" + tNewHash + "  other/file.txt",
+	}, "\n")
+	got := parseChecksumChanges(diff)
+	if len(got) != 2 {
+		t.Fatalf("应解析 2 条（=== 归属头），got %d: %+v", len(got), got)
+	}
+	if got[0].Manifest != "docs/releases.md" || got[0].OldHash != tOldHash || got[0].NewHash != tNewHash {
+		t.Fatalf("首条 manifest/新旧值不符: %+v", got[0])
+	}
+	if got[1].Manifest != "new/manifest.lock" || got[1].Path != "other/file.txt" {
+		t.Fatalf("第二条 manifest/path 不符: %+v", got[1])
+	}
+	if m, ok := diffManifestOfLine("+++ /dev/null"); !ok || m != "" {
+		t.Fatalf("+++ /dev/null 应返回空 manifest: %q %v", m, ok)
+	}
+}
+
 func TestParseChecksumChangesIgnoresNonChecksum(t *testing.T) {
 	diff := "+not-a-sha  path\n+abc123  short\n+++ b/a.sha256\n"
 	if got := parseChecksumChanges(diff); len(got) != 0 {
