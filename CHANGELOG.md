@@ -3,6 +3,59 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.2.0] — 2026-12-17
+
+### fix: #218/#219/#221/#222/#223 评审 playbook 单源、issue 引用解析、分片补审、Helm/YAML 影响面语义
+
+- #218 + #223 评审 playbook 单源：
+- 新增 internal/reporttmpl/playbook.go：12 类坏味词表 + section 渲染，版本/校验和常量
+- synthesis.go 综合提示词注入坏味词表与内聚检查锚点；builtin 适配器恒定注入坏味段
+- 新增受控 skills/review-playbook/SKILL.md（版本/校验和注释头锚定）
+- playbook_drift_test.go 漂移核对；plugins.example.yaml 绑定 review-playbook
+- #219 issue 引用解析扩展：
+- r1.go 支持 #N、owner/repo#N、GitHub/GitLab issue URL、Fixes/Closes/Resolves，
+- 颜色上下文/引号/锚点守卫防 #123456 误判；跨仓引用按 owner/repo 调 SDK.GetIssue
+- analyst.go 注入【关联需求】段（DataFence 包裹）
+- 新增 r1_issueref_test.go 表驱动测试
+- #221 diff 分片补审：
+- 新增 internal/plugin/diff_shard.go 分片构建与覆盖核算
+- DiffContext 保留 Omitted 原文与 Unreviewed 未审清单；Report 结构化字段并渲染到报告
+- ARGUS_DIFF_SHARD_REVIEW 默认关 opt-in；workflow 接入 diffShardReview
+- #222 影响面 Helm/YAML 语义：
+- impactview 词法级解析 YAML kind/metadata.name/refs/values 占位符与 sed 目标
+- 新增 stack_helm.go：技术栈探测、资源节点、并行定义漂移边
+- 新增 stack_helm_test.go 三路径测试
+
+### fix(report): #217 PR 状态元数据（merged/closed/draft/conflict）进报告与决策简报
+
+
+### fix(plugin): #216 既有讨论/提交列表上下文对齐 ACPX/remote/CLI(OCR)
+
+- ACPX buildPrompt：注入 MR 已有讨论与提交列表数据区段（empty 零漂移；数据区围栏由 runner 提供，注入不可越界）
+- remote MCP create_review args 增可选 existing_discussions / commits（空不写键向后兼容）；remotePayload 同步两字段覆盖 working-copy/A2A 通道
+- CLI(OCR)：OCR review 执行期间把上下文 best-effort 写入工作副本 .argus-context.md，结束即清理，同名文件不覆盖（上游无 prompt 入口的边界在注释注明；R2/analyst 仍直接消费 artifact）
+- 测试：ACPX 上下文段/零漂移/注入不出数据区、remote 参数与 payload 有/无上下文、CLI 文件渲染/清理/不覆盖/OCR 运行期可见；plugin 全包与 arch/docgen 门禁全绿
+
+### fix(decision): #215 合入决策简报补 CI/流水线状态 + decision_ci_policy 三档策略
+
+- 决策简报头行固定展示流水线状态（✅ 通过/❌ 失败/⏹ 已取消/⏳ 进行中/— 未取到），复用深度报告词表，无 CI 能力平台不阻塞
+- DecisionInput 携带 CI 状态文本（DataFence 包裹）并指示 LLM 风险摘要如实说明 CI 失败/进行中，避免三段正文与头部矛盾
+- 新增按仓配置 decision_ci_policy（display 默认零行为漂移 / degrade: CI failure|error 时结论至少降为有条件 Go 并头部标注原因 / block: CI 失败直接 No-Go）；degrade/block 时规则派生必做清单 CI 修复项，消除『有条件 Go + 无阻断项』矛盾
+- 配置视图 effective 透出 decision_ci_policy；Parse 词表校验 + 测试覆盖三档策略/各 CI 态/未取到/降级简报/配置读取；reposettings/writing/runner/service 全量测试与 archcheck 全绿
+
+### fix(trace): #220 追溯链测试映射深度修复——多语言识别 + 词边界/跨风格配对 + 零测试面不适用
+
+- 测试面识别从 Go-only 扩展为语言模式表：Go/Python/Ruby/Rust/Dart/Lua/Elixir/Erlang/Clojure/Solidity/YAML-Helm/BDD/FEATURE/Robot，JS-TS 的 .test./.spec./.cy./__tests__，Shell bats，JVM(CamelCase Test/Tests/IT/Spec/TestFoo)，C#/F#/VB/Swift/ObjC/Scala/PHP/Haskell，C/C++ test_/_test/FooTest，目录约定 test/tests/__tests__；支撑文件(conftest/helpers/utils/testdata/__snapshots__ 等)计入测试面但不产出 stem
+- 配对改为词边界 + 跨命名风格归一化（UserCard↔user-card、user_service↔userService 可配；stem user 不再误配 superuser.go/user_service.go/userService.ts/username；扩展名不再当 stem 命中）
+- 整仓零测试面：TraceChain.TestsAbsent + TestStatus=n/a，不逐条 no_test_mapping；报告输出「测试映射：不适用（仓内未见测试文件）」；code_missing 断链照常保留
+- 测试：多语言识别/stem/配对/误配反例/零测试面/渲染零漂移与不适用；internal/plugin、runner、workflow/requirement、reportview 全量测试与 archcheck/docgen/arch/golden 全绿
+
+### fix(review): 确定性事实注入补齐综合段/R3 + 绝对路径与符号链接越界证据（43 实弹）
+
+- 43 实弹（v10.1.0）analyst 报告把 deterministic_facts 已实测「文件缺失/路径越界已拒绝」写成「未见证据/未实现」：事实此前只注入 R4 插件提示词，analyst 综合段与 R3 完成度判定输入缺席。buildAnalystInput / r3Query 补注入 ArtifactDeterministicFacts；综合段提示词补「确定性事实优先」与「不把已有讨论中他人意见当需求声明」纪律
+- parseChecksumChanges 不再丢弃绝对路径条目（/etc/passwd 此前完全不进事实区）；resolveFactPath 增符号链接逃逸判定——相对路径无 .. 但经 symlink 指到工作副本外时标 Rejected，不读取不哈希；仓内 symlink 仍放行
+- 测试：绝对路径 Rejected、symlink 逃逸/仓内允许、analyst与R3事实注入、提示词纪律；internal/runner + internal/workflow/requirement + internal/reporttmpl 全量单测全绿
+
 ## [v10.1.0] — 2026-12-16
 
 ### feat(review): #208/#209/#210/#211/#212 评审上下文接入既有讨论与提交列表 + 深度报告输出契约补全
