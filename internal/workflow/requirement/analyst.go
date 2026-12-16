@@ -72,12 +72,6 @@ func (w *Workflow) synthesisAnalyst(ctx context.Context, task plugin.Task,
 	return synthesisAnalyst(w, ctx, task, merged, summary)
 }
 
-// designEmpty design 段是否毫无内容（未触发且无子列表无迁移建议）。
-func designEmpty(d *plugin.Design) bool {
-	return d == nil || (!d.Triggered && len(d.ObjectGraph) == 0 &&
-		len(d.Cohesion) == 0 && len(d.Coupling) == 0 && strings.TrimSpace(d.Migration) == "")
-}
-
 // degradeAnalyst 综合段失败降级：留痕 + 报告降级注明（merged.Degraded 渲染为
 // 折叠段——报告照常发出，不因综合段故障损失主审查产物）。
 func (w *Workflow) degradeAnalyst(merged *plugin.MergedFindings, reason string) {
@@ -95,6 +89,18 @@ func buildAnalystInput(ctx context.Context, task plugin.Task, merged *plugin.Mer
 		b.WriteString("\n\n")
 	} else {
 		b.WriteString("【MR 描述】（空——按纪律 claims 可为空数组，不要编造声明。）\n\n")
+	}
+	// #208/#209 评审上下文增量：既有讨论与提交列表（runner 侧已 DataFence 包裹，
+	// 空/降级时不写 artifact——此段整体缺席，既有输入零漂移）。
+	if d := strings.TrimSpace(task.Artifacts[plugin.ArtifactExistingDiscussions]); d != "" {
+		b.WriteString("【已有讨论】\n")
+		b.WriteString(d)
+		b.WriteString("\n\n")
+	}
+	if c := strings.TrimSpace(task.Artifacts[plugin.ArtifactPRCommits]); c != "" {
+		b.WriteString("【提交列表】\n")
+		b.WriteString(c)
+		b.WriteString("\n\n")
 	}
 	if s := strings.TrimSpace(summary); s != "" {
 		s, _ = textutil.TruncRunes(s, analystSummaryMaxRunes)

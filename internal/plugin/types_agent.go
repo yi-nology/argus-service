@@ -53,6 +53,31 @@ type PRContext struct {
 	// failure|error|canceled，空 = 未取到/平台无能力——渲染层省略该段）。best-effort
 	// 获取（capability 门 + 超时 + 静默降级），不参与任何裁决。
 	CIStatus string
+	// Commits MR 提交列表（#209；best-effort 拉取，超时/失败/无能力静默降级为空，
+	// 上限 50 条按时间正序）。标题可作声明抽取/变更动机/scope creep 核对线索。
+	Commits []CommitBrief
+	// Discussions MR 既有讨论（#208；已剔除 argus 自身评论与纯噪音，按时间正序
+	// 截断；best-effort 拉取，失败静默降级为空）。人类与其他 bot 的评审意见。
+	Discussions []DiscussionBrief
+	// DiscussionsOmitted 因条数/总量上限从略的更早讨论条数（#208 截断留痕；
+	// 渲染层在首部注明「更早 N 条从略」）。
+	DiscussionsOmitted int
+}
+
+// CommitBrief MR 提交摘要（#209）：短 SHA/标题/作者/日期，供提示词与报告头展示。
+type CommitBrief struct {
+	SHA    string
+	Title  string
+	Author string
+	Date   string
+}
+
+// DiscussionBrief MR 既有评审讨论条目（#208）：作者/正文/时间（已过滤与截断）。
+type DiscussionBrief struct {
+	ID     int64
+	Author string
+	Body   string
+	Date   string
 }
 
 // Key 返回 PR 唯一键（storage/staleness 共用）。

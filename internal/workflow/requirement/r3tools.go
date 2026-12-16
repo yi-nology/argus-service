@@ -44,6 +44,7 @@ type r3Toolset struct {
 	getFile, getIssue, getDiff              tool.BaseTool
 	getSymbol, getRefs, getCallers, getPoly tool.BaseTool
 	getTrace, getSymCtx, searchSem          tool.BaseTool
+	gitLog, gitBlame                        tool.BaseTool
 }
 
 // r3PriorityTable 优先级表组装：三层决策约束（指引/排序/限制），见

@@ -39,21 +39,28 @@ func buildPRContext(r *Runner, ctx context.Context, task *storage.Task) (*plugin
 	if headSHA == "" {
 		headSHA = task.HeadSHA
 	}
+	// #208/#209 评审上下文增量：MR 既有讨论与提交列表（best-effort，15s 超时，
+	// 失败/无能力静默降级为空；不参与任何裁决）。
+	discussions, omitted := fetchPRDiscussions(r, ctx, task.Platform, task.Owner, task.Repo, task.Number)
+	commits := fetchPRCommits(r, ctx, task.Platform, task.Owner, task.Repo, task.Number, cr.SourceBranch)
 	return &plugin.PRContext{
-		Platform:      task.Platform,
-		Owner:         task.Owner,
-		Repo:          task.Repo,
-		Number:        task.Number,
-		Title:         cr.Title,
-		Body:          cr.Description,
-		Author:        authorName(cr.Author),
-		Labels:        cr.Labels,
-		HeadSHA:       headSHA,
-		BaseBranch:    cr.TargetBranch,
-		HeadBranch:    cr.SourceBranch,
-		DefaultBranch: repo.DefaultBranch,
-		EventType:     task.EventType,
-		CIStatus:      r.fetchCIStatus(ctx, task.Platform, task.Owner, task.Repo, headSHA),
+		Platform:           task.Platform,
+		Owner:              task.Owner,
+		Repo:               task.Repo,
+		Number:             task.Number,
+		Title:              cr.Title,
+		Body:               cr.Description,
+		Author:             authorName(cr.Author),
+		Labels:             cr.Labels,
+		HeadSHA:            headSHA,
+		BaseBranch:         cr.TargetBranch,
+		HeadBranch:         cr.SourceBranch,
+		DefaultBranch:      repo.DefaultBranch,
+		EventType:          task.EventType,
+		CIStatus:           r.fetchCIStatus(ctx, task.Platform, task.Owner, task.Repo, headSHA),
+		Commits:            commits,
+		Discussions:        discussions,
+		DiscussionsOmitted: omitted,
 	}, nil
 }
 

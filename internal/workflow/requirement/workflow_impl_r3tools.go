@@ -36,11 +36,13 @@ func r3Tools(w *Workflow, ctx context.Context, task plugin.Task,
 		return nil, "", err
 	}
 	searchSem := w.r3SemSearchTool()
+	gitLog, gitBlame := w.gitTools()
 
 	table, err := w.r3PriorityTable(ctx, spec, r3Toolset{
 		getFile: getFile, getIssue: getIssue, getDiff: getDiff,
 		getSymbol: getSymbol, getRefs: getRefs, getCallers: getCallers, getPoly: getPoly,
 		getTrace: getTrace, getSymCtx: getSymCtx, searchSem: searchSem,
+		gitLog: gitLog, gitBlame: gitBlame,
 	})
 	if err != nil {
 		return nil, "", err
@@ -99,6 +101,14 @@ func r3PriorityTable(w *Workflow, ctx context.Context, spec *plugin.RequirementS
 	if st := w.r3SearchTool(); st != nil {
 		table.Add(toolprior.Entry{Tool: st, Priority: toolprior.PriorityCore,
 			When: "跨文件找调用方/相似实现/字符串或配置线索（符号定位之外的词法线索，含非 Go 文件）时使用", Cost: "low"})
+	}
+	if tl.gitLog != nil {
+		table.Add(toolprior.Entry{Tool: tl.gitLog, Priority: toolprior.PrioritySupport,
+			When: "需查某函数/行范围/文件的提交历史（判断是否本 MR 新引入或演化过程）时使用", Cost: "low"})
+	}
+	if tl.gitBlame != nil {
+		table.Add(toolprior.Entry{Tool: tl.gitBlame, Priority: toolprior.PrioritySupport,
+			When: "需查某几行代码由哪次提交引入（是否本 MR 新增）时使用", Cost: "low"})
 	}
 	if w.Knowledge != nil {
 		if kt := w.Knowledge.AsTool(); kt != nil {

@@ -104,6 +104,14 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 	// standard 骨架）。
 	rep.Template = out.ReportTemplate
 	rep.Analyst = out.Analyst
+	// #210 变更总结可见（R2 摘要）+ #212 报告头元信息（项目/分支/提交数）。
+	rep.Summary = out.Summary
+	if pr != nil {
+		rep.Project = pr.Owner + "/" + pr.Repo
+		rep.Branch = pr.HeadBranch
+		rep.BaseBranch = pr.BaseBranch
+		rep.CommitCount = len(pr.Commits)
+	}
 	if taskCost != nil {
 		var usd float64
 		for _, ms := range taskCost.Summary() {

@@ -164,6 +164,16 @@ const ArtifactImpactSummary = "impact_summary"
 // 违规」式脑补（MR!283 复盘）。
 const ArtifactDeterministicFacts = "deterministic_facts"
 
+// ArtifactExistingDiscussions Task.Artifacts 键：MR 既有讨论段（#208）。runner
+// best-effort 拉取 MR 评论、剔除 argus 自身评论与噪音后按时间正序截断，以
+// plugin.DataFence 包裹（含数据区纪律声明）；无讨论/拉取失败/无能力时无此键。
+const ArtifactExistingDiscussions = "existing_discussions"
+
+// ArtifactPRCommits Task.Artifacts 键：MR 提交列表段（#209）。runner 经平台
+// 提交接口 best-effort 拉取（上限 50 条），以 plugin.DataFence 包裹；供 R2
+// 变更摘要、R3 scope_creep 核对与 analyst 综合段引用。无提交/失败时无此键。
+const ArtifactPRCommits = "pr_commits"
+
 // 任务级阶段产物 checkpoint 键（v3.12.0 G2 断点续审）：workflow 成功完成 R1/R2
 // 后经 CheckpointSink 持久化到 tasks.stage_artifacts，同任务重试时复用——省掉
 // 已成功阶段的重复 LLM 调用。只在任务内有效，新任务永远全量重跑。

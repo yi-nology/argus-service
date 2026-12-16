@@ -178,6 +178,18 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 			"pr", fmt.Sprintf("%s/%s/%s#%s", pr.Platform, pr.Owner, pr.Repo, pr.Number),
 			"bytes", len(prev))
 	}
+	// #208 既有讨论 / #209 提交列表：runner 装配期 best-effort 已拉入 PRContext，
+	// 此处以 DataFence 包裹注入任务 artifacts（空/降级时不写键，提示词零漂移）。
+	if d := existingDiscussionsSection(ctx, pr); d != "" {
+		ptask.Artifacts[plugin.ArtifactExistingDiscussions] = d
+		r.Log.Info("argus.runner.discussions_injected", "task", task.ID,
+			"count", len(pr.Discussions), "omitted", pr.DiscussionsOmitted, "bytes", len(d))
+	}
+	if c := commitsSection(ctx, pr); c != "" {
+		ptask.Artifacts[plugin.ArtifactPRCommits] = c
+		r.Log.Info("argus.runner.commits_injected", "task", task.ID,
+			"count", len(pr.Commits), "bytes", len(c))
+	}
 	// OCR delegate 委托前置（design §2）：确定性文件分诊 + 仓库规则注入 R4。
 	r.injectOCRDelegate(ctx, pr, diff, &ptask, knobs)
 	// SAST 确定性前置（v3.15.0）：gitleaks/semgrep 工作副本扫描，产出直进 Merger。

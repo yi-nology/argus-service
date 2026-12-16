@@ -47,8 +47,9 @@ func synthesisAnalyst(w *Workflow, ctx context.Context, task plugin.Task,
 	// 不可验证时降级 partial（状态错误比缺失更有害，但降级而非删除保留线索）。
 	plugin.VerifyClaimsEvidence(&sec, changedPaths(task), touchedPaths(task))
 	// 全空产出（模型按纪律对空洞输入返回零值段）= 未产出，降级注明。design
-	// 的 triggered=false 是「判定未命中」语义——只有连同内容全空才算空产出。
-	if len(sec.Claims) == 0 && len(sec.TestGaps) == 0 && len(sec.OpenQuestions) == 0 && designEmpty(sec.Design) {
+	// 的 triggered=false 是「判定未命中」语义——只有连同内容（含 #210/#212
+	// 新增 summary/impact/risk_grades/checked）全空才算空产出。
+	if sec.IsEmpty() {
 		w.degradeAnalyst(merged, "产出为空")
 		return nil
 	}

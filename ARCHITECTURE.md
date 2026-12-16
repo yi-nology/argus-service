@@ -118,7 +118,7 @@
 | internal/waitctx | （无） | 轮询等待单源（select ctx/interval）——copilot poll/A2A/迁移租约等 4 处收敛 |
 | internal/webhookout | domain, outbound, service, storage, tenant, ext:github.com/cloudwego/hertz, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/middleware | G4 出站 webhook——订阅管理/事件发布/签名投递/重试死信；SSRF 复用 outbound 半可信档，裸 goroutine 走 async.GoSafe |
 | internal/worker | storage | - |
-| internal/workflow/requirement | argusctx, codesearch, dispatch, domain, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/toolgate, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/goagent-runtime, loopadapt, obs, plugin, reporttmpl, semsearch, toolpool | - |
+| internal/workflow/requirement | argusctx, codesearch, dispatch, domain, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/toolgate, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/goagent-runtime, loopadapt, obs, plugin, reporttmpl, semsearch, toolpool | - |
 | internal/writing | ext:github.com/cloudwego/eino, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx, domain, plugin | - |
 | scripts/openapi-gen | （无） | OpenAPI 生成工具（D7，离线跑）；不得被 internal/** 反向 import |
 
