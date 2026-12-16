@@ -19,6 +19,12 @@ modules:
     owner: argus
     managed: true
     notes: OpenSandbox 远端沙箱执行面（#37 C2 补格）——任务式后端照抄（宿主抄它）+ pkgprocx.Executor 沙箱实现（agent 整链进沙箱）；隔离/出站自报随部署形态走
+  - id: archanalysis
+    roots: [internal/archanalysis]
+    requires: [execx, plugin]
+    owner: argus
+    managed: true
+    notes: Archify 静态架构诊断适配（#229）——可选外置 code-analysis 前置，JS/TS/Python/Java 增量结构事实经 DataFence 注入 R4；不替代 Go AST 影响面与 R5 裁决
   - id: agentstream
     roots: [internal/agentstream]
     requires: [ext:github.com/oagentkit/goagent-kernel]
@@ -353,7 +359,7 @@ modules:
     managed: true
   - id: runner
     roots: [internal/runner]
-    requires: [argusctx, bot, codeowners, config, dispatch, domain, hprofile, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, severity, requirement, reviewflow, rpolicy, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
+    requires: [archanalysis, argusctx, bot, codeowners, config, dispatch, domain, hprofile, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, severity, requirement, reviewflow, rpolicy, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout]
     owner: argus
     managed: true
   - id: sastscan
@@ -578,6 +584,7 @@ thresholds:
   enforce: true
   scan_roots:
     - internal/acpxsandbox
+    - internal/archanalysis
     - internal/rpolicy
     - internal/severity
     - internal/agentstream

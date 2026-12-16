@@ -167,6 +167,12 @@ const ArtifactImpactSummary = "impact_summary"
 // 违规」式脑补（MR!283 复盘）。
 const ArtifactDeterministicFacts = "deterministic_facts"
 
+// ArtifactArchAnalysis Task.Artifacts 键：可选静态架构诊断段（#229）。
+// runner 经 internal/archanalysis 调用可选 Archify code-analysis 产出增量
+// 结构事实（循环依赖/分层越界/耦合集中/高复杂度），已由 plugin.DataFence
+// 包裹；未配置 ARGUS_ARCHIFY_BIN / 语言不命中 / 失败降级时无此键。
+const ArtifactArchAnalysis = "arch_analysis"
+
 // ArtifactExistingDiscussions Task.Artifacts 键：MR 既有讨论段（#208）。runner
 // best-effort 拉取 MR 评论、剔除 argus 自身评论与噪音后按时间正序截断，以
 // plugin.DataFence 包裹（含数据区纪律声明）；无讨论/拉取失败/无能力时无此键。

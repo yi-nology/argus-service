@@ -199,6 +199,8 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 	// 影响面快照（v3.183.0）：分层管线产出快照（复用 codegraph 索引），JSON 即时
 	// 落库 + prompt 段注入 R4；报告影响段在 buildReport 时从快照渲染。
 	r.injectImpactView(ctx, task.ID, pr, diff, &ptask, wf)
+	// 可选静态架构诊断（#229）：Archify code-analysis 增量事实注入 R4（未配置静默降级）。
+	r.injectArchAnalysis(ctx, pr, diff, &ptask)
 	// 全文检索（v3.84.0）：search_code 受控 grep 工具的工作副本路径注入。
 	r.injectCodeSearch(ctx, pr, diff, wf)
 	if wf.CodeSearchDir != "" {

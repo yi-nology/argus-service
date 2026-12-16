@@ -111,7 +111,7 @@ func guidelinesPrompt(task plugin.Task) string {
 	}
 	// #218 代码坏味检查表（十二类，与 analyst 综合段单源）：R4 builtin 恒定注入。
 	b.WriteString(reporttmpl.SmellChecklistSection)
-	for _, key := range []string{plugin.ArtifactOCRTriage, plugin.ArtifactOCRRules, plugin.ArtifactCodegraphTouched, plugin.ArtifactRelatedContracts, plugin.ArtifactImpactSummary, plugin.ArtifactDeterministicFacts} {
+	for _, key := range []string{plugin.ArtifactOCRTriage, plugin.ArtifactOCRRules, plugin.ArtifactCodegraphTouched, plugin.ArtifactRelatedContracts, plugin.ArtifactImpactSummary, plugin.ArtifactDeterministicFacts, plugin.ArtifactArchAnalysis} {
 		if s := strings.TrimSpace(task.Artifacts[key]); s != "" {
 			b.WriteString("\n\n")
 			b.WriteString(s)
