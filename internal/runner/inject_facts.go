@@ -125,9 +125,12 @@ func parseChecksumChanges(diffText string) []checksumChange {
 			continue
 		}
 		sign, hash, path := m[1], strings.ToLower(m[2]), strings.TrimSpace(m[3])
-		if path == "" || strings.HasPrefix(path, "/") {
+		if path == "" {
 			continue
 		}
+		// 绝对路径条目不再在解析期丢弃：保留为 fact 并由 resolveFactPath 拒绝
+		// （Rejected=true → 渲染「路径非法，已拒绝读取」），避免模型在事实区
+		// 完全看不到该条目而臆测内容漂移（43 实弹 docs/absolute.sha256）。
 		key := manifest + "\x00" + path
 		c := idx[key]
 		if c == nil {
@@ -208,20 +211,72 @@ func resolveFactPath(dir, manifest, p string) (string, bool) {
 		}
 	}
 	primary := ""
+	escaped := false
 	for _, cand := range candidates {
 		cand = pathpkg.Clean(cand)
 		if cand == "" || cand == "." || strings.HasPrefix(cand, "..") || strings.HasPrefix(cand, "/") ||
 			hasDotDotSegment(cand) {
 			continue
 		}
+		full := filepath.Join(dir, filepath.FromSlash(cand))
+		st, lerr := os.Lstat(full)
+		if lerr != nil {
+			if primary == "" {
+				primary = cand
+			}
+			continue
+		}
+		// 符号链接逃逸防线：路径本身不含 ..，但父目录/文件经符号链接指向
+		// 工作副本之外——拒绝读取并标 Rejected（与普通缺失区分）。
+		if inside, resolved := evalWithinRoot(dir, full); resolved && !inside {
+			escaped = true
+			continue
+		}
+		if st.IsDir() {
+			if primary == "" {
+				primary = cand
+			}
+			continue
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			fst, ferr := os.Stat(full)
+			if ferr != nil || fst.IsDir() {
+				if primary == "" {
+					primary = cand
+				}
+				continue
+			}
+		}
 		if primary == "" {
 			primary = cand
 		}
-		if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(cand))); err == nil && !st.IsDir() {
-			return cand, true
-		}
+		return cand, true
+	}
+	if escaped {
+		return "", false
 	}
 	return primary, false
+}
+
+// evalWithinRoot 解析符号链接后判断 full 是否仍位于 root 内。
+// resolved=false 表示路径无法解析（不存在/断链），交给调用方按缺失处理。
+func evalWithinRoot(root, full string) (inside, resolved bool) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = root
+	}
+	realFull, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return false, false
+	}
+	rel, err := filepath.Rel(realRoot, realFull)
+	if err != nil {
+		return false, true
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false, true
+	}
+	return true, true
 }
 
 func hasDotDotSegment(p string) bool {

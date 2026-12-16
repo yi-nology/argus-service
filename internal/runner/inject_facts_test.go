@@ -29,10 +29,11 @@ func TestParseChecksumChanges(t *testing.T) {
 		"+" + tNewHash + "  iam/space/version/501.sql.tpl",
 		" " + tZeroHash + "  context/only.txt",
 		"+" + strings.ToUpper(tNewHash) + " *bin/data.bin",
+		"+" + tNewHash + "  /etc/passwd",
 	}, "\n")
 	got := parseChecksumChanges(diff)
-	if len(got) != 2 {
-		t.Fatalf("应解析 2 条变更条目（忽略上下文行），got %d: %+v", len(got), got)
+	if len(got) != 3 {
+		t.Fatalf("应解析 3 条变更条目（忽略上下文行），got %d: %+v", len(got), got)
 	}
 	if got[0].Manifest != "docs/releases.md" || got[0].Path != "iam/space/version/501.sql.tpl" {
 		t.Fatalf("首条 manifest/path 不符: %+v", got[0])
@@ -42,6 +43,9 @@ func TestParseChecksumChanges(t *testing.T) {
 	}
 	if got[1].Path != "bin/data.bin" || got[1].NewHash != tNewHash {
 		t.Fatalf("第二条目 path/小写归一大写哈希不符: %+v", got[1])
+	}
+	if got[2].Path != "/etc/passwd" || got[2].NewHash != tNewHash {
+		t.Fatalf("绝对路径条目应保留解析（交 resolveFactPath 拒绝）: %+v", got[2])
 	}
 }
 
@@ -97,6 +101,7 @@ func TestMeasureAndRenderChecksumFacts(t *testing.T) {
 		{Manifest: "docs/releases.md", Path: "missing/file.tpl", OldHash: tOldHash, NewHash: tNewHash},
 		{Manifest: "docs/releases.md", Path: rel, NewHash: tZeroHash}, // 不一致（同路径不同 key 场景单测渲染）
 		{Manifest: "docs/releases.md", Path: "../escape.txt", NewHash: tNewHash},
+		{Manifest: "docs/absolute.sha256", Path: "/etc/passwd", NewHash: tNewHash},
 	}
 	facts := measureChecksumFacts(dir, changes, map[string]bool{rel: true})
 	if !facts[0].Exists || facts[0].Measured != measured {
@@ -116,6 +121,9 @@ func TestMeasureAndRenderChecksumFacts(t *testing.T) {
 	}
 	if facts[1].Rejected {
 		t.Fatalf("合法路径但文件缺失不应标 Rejected: %+v", facts[1])
+	}
+	if !facts[4].Rejected || facts[4].Resolved != "" {
+		t.Fatalf("绝对路径条目应标 Rejected 且不解析: %+v", facts[4])
 	}
 
 	out := renderDeterministicFacts(context.Background(), facts)
@@ -150,6 +158,40 @@ func TestAttachDeterministicFacts(t *testing.T) {
 	attachDeterministicFacts(&Runner{}, context.Background(), "t-2", &task2, 1, "S2")
 	if task2.Artifacts[plugin.ArtifactDeterministicFacts] != "S2" {
 		t.Fatalf("nil map 应惰性初始化并挂载: %+v", task2.Artifacts)
+	}
+}
+
+// TestResolveFactPathSymlinkEscape 符号链接越界：相对路径本身合法（无 ..），
+// 但经符号链接指向工作副本之外时也必须拒绝（Rejected），不得读取/哈希仓外文件；
+// 指向仓内的符号链接仍允许解析。
+func TestResolveFactPathSymlinkEscape(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(dir, "docs", "link.txt")); err != nil {
+		t.Skipf("symlink 不支持: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docs", "inside.txt"), []byte("inside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("inside.txt", filepath.Join(dir, "docs", "goodlink.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if rel, found := resolveFactPath(dir, "docs/locks.sha256", "link.txt"); found || rel != "" {
+		t.Fatalf("符号链接逃逸应拒绝解析: rel=%q found=%v", rel, found)
+	}
+	facts := measureChecksumFacts(dir, []checksumChange{{Manifest: "docs/locks.sha256", Path: "link.txt", NewHash: tNewHash}}, nil)
+	if len(facts) != 1 || !facts[0].Rejected || facts[0].Exists {
+		t.Fatalf("符号链接逃逸应标 Rejected 且不读取: %+v", facts)
+	}
+	if rel, found := resolveFactPath(dir, "docs/locks.sha256", "goodlink.txt"); !found || rel != "docs/goodlink.txt" {
+		t.Fatalf("仓内符号链接应正常解析: rel=%q found=%v", rel, found)
 	}
 }
 

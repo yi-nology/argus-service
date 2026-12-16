@@ -102,6 +102,14 @@ func buildAnalystInput(ctx context.Context, task plugin.Task, merged *plugin.Mer
 		b.WriteString(c)
 		b.WriteString("\n\n")
 	}
+	// #203 确定性事实（工作副本实测 sha256/缺失/路径拒绝）：R4 插件早已注入，
+	// 综合段此前缺席导致 43 实弹把已实测「文件缺失/路径已拒绝」写成「未见证据」。
+	// 事实段由 runner 以 DataFence 包裹；空/降级时不写键，既有输入零漂移。
+	if f := strings.TrimSpace(task.Artifacts[plugin.ArtifactDeterministicFacts]); f != "" {
+		b.WriteString("【确定性事实】\n")
+		b.WriteString(f)
+		b.WriteString("\n\n")
+	}
 	if s := strings.TrimSpace(summary); s != "" {
 		s, _ = textutil.TruncRunes(s, analystSummaryMaxRunes)
 		b.WriteString("【变更摘要】\n")

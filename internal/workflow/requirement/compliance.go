@@ -35,6 +35,12 @@ func r3Query(ctx context.Context, task plugin.Task, spec *plugin.RequirementSpec
 		user.WriteString(c)
 		user.WriteString("\n")
 	}
+	// #203 确定性事实：AC 涉及冻结清单/哈希/文件存在性时以实测为准（DataFence
+	// 由 runner 包裹）；空/降级时不写键，既有 query 零漂移。
+	if f := strings.TrimSpace(task.Artifacts[plugin.ArtifactDeterministicFacts]); f != "" {
+		user.WriteString(f)
+		user.WriteString("\n")
+	}
 	if task.Diff != nil {
 		user.WriteString(DataFence(ctx, "git diff（已清洗）", task.Diff.Text))
 		user.WriteString("\n")
