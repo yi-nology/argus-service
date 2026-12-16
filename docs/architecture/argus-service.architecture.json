@@ -1,0 +1,334 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Argus Service Architecture",
+    "subtitle": "Harness-native code review platform — layered facts mirrored from ARCHITECTURE.md and architecture-policy.yaml",
+    "output": "docs/architecture/argus-service.architecture.html",
+    "locale": "zh-CN"
+  },
+  "components": [
+    {
+      "id": "clients",
+      "type": "external",
+      "label": "Git Platforms & Webhooks",
+      "sublabel": "GitHub · GitLab · Gitea",
+      "pos": [
+        40,
+        260
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "http",
+      "type": "frontend",
+      "label": "HTTP API / MCP Channel",
+      "sublabel": "Hertz routes + mcpserver",
+      "pos": [
+        260,
+        260
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "main",
+      "type": "backend",
+      "label": "main (argus)",
+      "sublabel": "进程生命周期 + HTTP 接线",
+      "pos": [
+        480,
+        260
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "bootstrap",
+      "type": "backend",
+      "label": "bootstrap",
+      "sublabel": "L1 组合根（单向装配）",
+      "pos": [
+        700,
+        260
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "composition root"
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "runner",
+      "sublabel": "审查执行编排",
+      "pos": [
+        920,
+        170
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "service",
+      "type": "backend",
+      "label": "service",
+      "sublabel": "业务用例与受控写",
+      "pos": [
+        920,
+        270
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "worker",
+      "sublabel": "异步任务消费",
+      "pos": [
+        920,
+        370
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "workflow",
+      "type": "backend",
+      "label": "workflow / requirement",
+      "sublabel": "R1–R5 编排 + poster",
+      "pos": [
+        700,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "plugin",
+      "type": "backend",
+      "label": "plugin / domain",
+      "sublabel": "L4 契约单源（Task/Outcome/Registry）",
+      "pos": [
+        700,
+        370
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "storage",
+      "type": "database",
+      "label": "storage",
+      "sublabel": "GORM · SQLite / MySQL / PostgreSQL",
+      "pos": [
+        480,
+        390
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "obs",
+      "type": "cloud",
+      "label": "obs / config / learning",
+      "sublabel": "L0 横切件：指标 · 配置 · 学习模型",
+      "pos": [
+        260,
+        390
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "external",
+      "label": "LLM Providers",
+      "sublabel": "OpenAI-compatible · OCR shim",
+      "pos": [
+        480,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "sandbox",
+      "type": "security",
+      "label": "acpxsandbox / osbsandbox",
+      "sublabel": "执行沙箱与出站策略",
+      "pos": [
+        700,
+        520
+      ],
+      "size": [
+        180,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "L1 组合根（不被任何人 import）",
+      "wraps": [
+        "bootstrap"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "L2 编排 / 入口",
+      "wraps": [
+        "runner",
+        "service",
+        "worker"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "L3 能力层",
+      "wraps": [
+        "workflow",
+        "storage",
+        "obs"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "L4 核心域",
+      "wraps": [
+        "plugin"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "clients",
+      "to": "http",
+      "label": "webhook / PR 事件",
+      "variant": "emphasis"
+    },
+    {
+      "from": "http",
+      "to": "service"
+    },
+    {
+      "from": "http",
+      "to": "main"
+    },
+    {
+      "from": "main",
+      "to": "bootstrap",
+      "label": "Assemble + StartSubsystems"
+    },
+    {
+      "from": "bootstrap",
+      "to": "runner",
+      "label": "装配"
+    },
+    {
+      "from": "bootstrap",
+      "to": "service",
+      "label": "装配"
+    },
+    {
+      "from": "bootstrap",
+      "to": "worker",
+      "label": "装配"
+    },
+    {
+      "from": "runner",
+      "to": "workflow",
+      "label": "R1–R5"
+    },
+    {
+      "from": "runner",
+      "to": "plugin",
+      "label": "契约"
+    },
+    {
+      "from": "service",
+      "to": "storage",
+      "label": "持久化"
+    },
+    {
+      "from": "service",
+      "to": "plugin",
+      "label": "契约"
+    },
+    {
+      "from": "worker",
+      "to": "storage"
+    },
+    {
+      "from": "runner",
+      "to": "sandbox",
+      "label": "受控执行"
+    },
+    {
+      "from": "runner",
+      "to": "llm",
+      "label": ""
+    },
+    {
+      "from": "storage",
+      "to": "obs",
+      "label": "",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "分层纪律",
+      "items": [
+        "main → L1 bootstrap → L2 runner/service/worker → L3 能力层 → L4 plugin/domain",
+        "bootstrap 是组合根，单向依赖，不被任何 internal 包 import",
+        "依赖方向以 architecture-policy.yaml 与 make arch 为可执行守卫"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "核心能力",
+      "items": [
+        "workflow/requirement 承载 R1–R5 审查编排",
+        "storage 通过 GORM 支持 SQLite/MySQL/PostgreSQL",
+        "plugin 单源定义 Task / Outcome / Registry / Hook 词表"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "外部边界",
+      "items": [
+        "Git 平台用户数据仅经平台 SDK 与受控回写访问",
+        "LLM/OCR 通过可替换 provider 接入",
+        "acpxsandbox/osbsandbox 隔离执行与出站策略"
+      ]
+    }
+  ]
+}

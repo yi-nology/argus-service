@@ -170,6 +170,22 @@ Makefile 构建入口与 hz 根布局生成物（router*.go），影响面大。
 6. **数据防线上移**：半可信输入（diff/issue/模型输出）进提示词必须过 DataFence，
    输出面必须过 fence.EscapeUntrusted——单一出处，禁止本地转义克隆。
 
+## Archify Architecture IR 与架构诊断（#228）
+
+机器可读的架构基线在 `docs/architecture/argus-service.architecture.json`（与上文分层事实及
+`architecture-policy.yaml` 对齐）。Archify 是**可选外部工具**，不进入纯 Go 的 `make` 门禁：
+
+```bash
+scripts/archify-check.sh                 # 校验 IR + code-analysis check --language go
+scripts/archify-check.sh --validate-only # 只校验 Architecture IR
+```
+
+- 工具解析顺序：`ARGUS_ARCHIFY_BIN` > `PATH` 中的 `archify` > `ARGUS_ARCHIFY_HOME/archify/bin/archify.mjs`；
+  工具缺失时脚本打印提示并退出 0，不阻断纯 Go 构建。
+- 报告默认写到 `.archify-report/`（已 gitignore，可用 `ARCHIFY_REPORT_DIR` 覆盖），
+  输出模块耦合 / 循环依赖 / 高复杂度热点；默认 `--fail-on error`（可用 `ARCHIFY_FAIL_ON` 覆盖）。
+- 本仓的 `make arch` 仍是分层依赖方向的权威可执行守卫；Archify IR 用于跨仓可视化和漂移诊断。
+
 ## 守卫
 
 ```bash
