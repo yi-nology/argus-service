@@ -60,7 +60,7 @@ if [[ -f "$report" ]]; then
   echo "[archify-check] 报告: $report"
 fi
 if [[ $rc -ne 0 ]]; then
-  echo "✗ code-analysis check 未通过（rc=$rc, fail-on=$fail_on）" >&2
+  echo "✗ code-analysis check 未通过（rc=$rc, fail-on=${fail_on}）" >&2
   exit $rc
 fi
 echo "[archify-check] ✓ code-analysis check 通过"
