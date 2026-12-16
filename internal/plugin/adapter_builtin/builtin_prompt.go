@@ -109,6 +109,8 @@ func guidelinesPrompt(task plugin.Task) string {
 			"未决讨论的处置可在报告的「已核」段交代。文件路径仍须遵守【路径纪律】。\n")
 		b.WriteString(d)
 	}
+	// #218 代码坏味检查表（十二类，与 analyst 综合段单源）：R4 builtin 恒定注入。
+	b.WriteString(reporttmpl.SmellChecklistSection)
 	for _, key := range []string{plugin.ArtifactOCRTriage, plugin.ArtifactOCRRules, plugin.ArtifactCodegraphTouched, plugin.ArtifactRelatedContracts, plugin.ArtifactImpactSummary, plugin.ArtifactDeterministicFacts} {
 		if s := strings.TrimSpace(task.Artifacts[key]); s != "" {
 			b.WriteString("\n\n")

@@ -49,6 +49,13 @@ type scriptFile struct {
 	tokens    map[string]bool // 词元集（调用检测用）
 	writesTbl []string        // SQL 写表（CREATE/INSERT/UPDATE/DELETE/ALTER）
 	readsTbl  []string        // SQL 读表（FROM/JOIN，不含自身写表）
+	// #222 YAML/Helm 语义面（parseYAMLScript / parseShellScript 填充）
+	resKind      string
+	resName      string
+	refNames     []string
+	valuesRefs   []string
+	placeholders []string
+	sedTargets   []string
 }
 
 type scriptGraph struct {
@@ -77,6 +84,13 @@ var (
 	// 路径引用：kustomization resources/patches/bases 列表项、patches[].path、
 	// 以及任意 "- x.yaml" 清单项（启发式：显式 .yaml/.yml 才入图）。
 	reYAMLPathRef = regexp.MustCompile(`(?m)^\s*(?:-\s+path:\s*|path:\s*|-\s+)["']?([A-Za-z0-9_./-]+\.ya?ml)["']?\s*$`)
+	// #222 YAML/Helm 语义解析（词法级，不做完整 YAML parser）：
+	reYAMLKind        = regexp.MustCompile(`(?m)^[ \t]*kind:[ \t]*["']?([A-Za-z][A-Za-z0-9]*)["']?[ \t]*$`)
+	reYAMLMetaName    = regexp.MustCompile(`(?ms)^[ \t]*metadata:[ \t]*\n(?:[ \t]+.*\n){0,6}?[ \t]+name:[ \t]*([^\n#]+)`)
+	reYAMLRef         = regexp.MustCompile(`(?m)(?:configMapRef|secretRef|configMap|secret|claimName|serviceName|service|persistentVolumeClaim|roleRef|serviceAccountName)[ \t]*:[ \t]*(?:\n[ \t]*)?(?:name:[ \t]*)?["']?([A-Za-z0-9][A-Za-z0-9._-]*)["']?`)
+	reYAMLValuesKey   = regexp.MustCompile(`\{\{-?[^}]*?\.Values\.([A-Za-z0-9_.-]+)`)
+	reYAMLPlaceholder = regexp.MustCompile(`(__[A-Z][A-Z0-9_]+__)|\$\{([A-Z][A-Z0-9_]+)\}`)
+	reSedPair         = regexp.MustCompile(`s[|/#]([A-Za-z0-9_${}.-]+)[|/#][^|/#]*[|/#]g?`)
 	// Rust：mod 声明（带分号=文件模块；inline `mod x {` 不产生文件不入图）/
 	// use 路径（crate::/super::/self::，外部 crate 不入图）/ fn 定义
 	reRustMod  = regexp.MustCompile(`(?m)^[ \t]*(?:pub(?:\([\w ]+\))?[ \t]+)?mod[ \t]+([a-zA-Z_]\w*)[ \t]*;`)
@@ -154,15 +168,25 @@ func buildScriptLayer(ctx context.Context, dir string, s *Snapshot, deadline tim
 		applySQLLineage(k, sg, c, sf)
 	}
 
-	if k.edges == 0 {
+	semEdges, drift := applyYAMLSemantics(k, sg)
+	if k.edges == 0 && semEdges == 0 {
 		return 0, 0
 	}
-	note := "词法图补充：source/import 装载、函数调用、SQL 血缘边 " + strconv.Itoa(k.edges) + " 条"
-	if k.truncated {
-		s.Stats.Truncated = true
-		note += "（超封顶已截断）"
+	if k.edges > 0 {
+		note := "词法图补充：source/import 装载、函数调用、SQL 血缘边 " + strconv.Itoa(k.edges) + " 条"
+		if k.truncated {
+			s.Stats.Truncated = true
+			note += "（超封顶已截断）"
+		}
+		s.Notes = append(s.Notes, note)
 	}
-	s.Notes = append(s.Notes, note)
+	if semEdges > 0 {
+		note := "YAML/Helm 语义图补充：资源定义/引用/values/sed 边 " + strconv.Itoa(semEdges) + " 条"
+		if drift > 0 {
+			note += "（并行定义漂移 " + strconv.Itoa(drift) + " 处）"
+		}
+		s.Notes = append(s.Notes, note)
+	}
 	return k.affected, k.callSites
 }
 

@@ -220,6 +220,7 @@ func buildWorkflow(r *Runner, ctx context.Context, budget *llm.Budget) *requirem
 		ReflectEvidence:    r.ReflectEvidence,
 		CompletenessPolicy: r.CompletenessPolicy,
 		CompletenessRetry:  r.CompletenessRetry,
+		DiffShardReview:    r.DiffShardReview,
 	}
 }
 

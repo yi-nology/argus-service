@@ -246,6 +246,7 @@ func buildRunner(cfg *config.Config, log logx.Logger, store *storage.Store, sdk 
 		// G4 完备性裁判（v3.11.0）：annotate 默认只注明；demote 降级门；retry 受限补审
 		CompletenessPolicy: cfg.CompletenessPolicy,
 		CompletenessRetry:  cfg.CompletenessRetry,
+		DiffShardReview:    cfg.DiffShardReview,
 		// 模式级后悔学习环（v3.5）：默认关闭；阈值单源自 cfg.LearningConfig()
 		Learning: cfg.LearningConfig(),
 		// 评审记忆内核（v3.151.0 引入；v5.0.0 起记忆唯一路径）

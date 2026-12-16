@@ -92,6 +92,8 @@ type Report struct {
 	//（issue→AC→代码→测试四环+断链摘要），空 = 整段省略。零裁决影响。
 	TraceSection string
 
+	// UnreviewedFiles 因 diff 长度预算未纳入审查的文件路径（#221；空 = 无截断）。
+	UnreviewedFiles []string
 	// Completeness 完备性失败项（G4 v3.11.0；nil = 全部通过或未启用）。
 	// 独立段而非 Degraded：完备性是覆盖事实（审得全不全），与插件降级说明分开展示。
 	Completeness []string

@@ -15,14 +15,21 @@ const (
 	RelCaller = "caller"  // 受影响方调用了改动符号（L2）
 	RelTestOf = "test_of" // 受影响测试覆盖改动包（L3）
 	RelCouple = "coupled" // 历史共变（P2，方向对称）
+	// #222 YAML/Helm 语义层边词表：
+	RelDefines = "defines"  // 文件定义资源（file → resource）
+	RelYAMLRef = "yaml_ref" // 资源引用资源（Deployment → Service/ConfigMap/Secret/PVC）
+	RelValues  = "values"   // 模板 → values.yaml 键引用
+	RelSed     = "sed"      // YAML 占位符 → 部署脚本 sed 替换方
+	RelDrift   = "drift"    // 同 (kind,name) 跨部署路径并行定义漂移
 )
 
 // 节点种类词表（Node.Kind）。
 const (
-	KindFile    = "file"
-	KindPackage = "package"
-	KindSymbol  = "symbol"
-	KindTest    = "test"
+	KindFile     = "file"
+	KindPackage  = "package"
+	KindSymbol   = "symbol"
+	KindTest     = "test"
+	KindResource = "resource" // YAML/Helm 语义资源节点（#222）
 )
 
 // 风险词表（Risk.Level）。
@@ -54,6 +61,7 @@ type Snapshot struct {
 	Coupling    []Couple    `json:"coupling,omitempty"`   // 历史共变 Top（P2；未开/未命中无此字段）
 	FuncDiffs   []FuncDiff  `json:"func_diffs,omitempty"` // 函数/方法级图 diff（v3.185.0；无 base 参照/非 Go 变更无此字段）
 	Stats       Stats       `json:"stats"`
+	Stack       []string    `json:"stack,omitempty"` // 技术栈画像多标签（#222）
 	Notes       []string    `json:"notes,omitempty"` // 降级/截断注明（逐层失败不阻断）
 }
 

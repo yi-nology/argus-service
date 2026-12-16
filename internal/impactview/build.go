@@ -77,6 +77,11 @@ func Build(ctx context.Context, in Input) *Snapshot {
 		scriptAffected, scriptCalls = buildScriptLayer(ctx, in.Dir, s, deadline)
 	}
 
+	// ---- #222 技术栈画像（多标签，进快照/报告头/R3·R4 提示词） ----
+	if in.Dir != "" {
+		s.Stack = detectStack(in.Dir)
+	}
+
 	// ---- 风险分（确定性） ----
 	scoreBuildRisk(s, in, affected, syms, callTotal, scriptAffected, scriptCalls)
 

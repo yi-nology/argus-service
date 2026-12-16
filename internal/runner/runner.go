@@ -120,6 +120,7 @@ type Runner struct {
 	// Retry=受限补审开关（ARGUS_COMPLETENESS_RETRY，默认关）。
 	CompletenessPolicy string
 	CompletenessRetry  bool
+	DiffShardReview    bool
 	// Learning 模式级后悔学习环（ARGUS_REGRET_LEARNING，默认关闭）。
 	Learning learning.Config
 

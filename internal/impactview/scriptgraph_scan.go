@@ -166,6 +166,12 @@ func parseShellScript(sf *scriptFile, rel, text string) {
 	for _, tk := range reToken.FindAllString(text, -1) {
 		sf.tokens[tk] = true
 	}
+	// #222 部署脚本 sed 替换目标（s|<占位符>|<值>|g / s/<占位符>/<值>/g）
+	for _, m := range reSedPair.FindAllStringSubmatch(text, -1) {
+		if m[1] != "" {
+			sf.sedTargets = appendUnique(sf.sedTargets, m[1])
+		}
+	}
 }
 
 // parsePyScript Python：import 面（v5.6.3，相对/绝对模块 → 仓内文件解析，
@@ -248,6 +254,34 @@ func parseYAMLScript(sf *scriptFile, rel, text string, fileSet map[string]bool) 
 	for _, m := range reYAMLPathRef.FindAllStringSubmatch(text, -1) {
 		if p := resolveYAMLRel(rel, m[1], fileSet); p != "" {
 			sf.srcs = appendUnique(sf.srcs, p)
+		}
+	}
+	// #222 YAML/Helm 语义面：apiVersion/kind/metadata.name → 资源节点；资源引用
+	// 名（configMapRef/secretRef/claimName/serviceName 等）；模板 .Values 键引用；
+	// 占位符（__X__ / ${X}）供部署脚本 sed 配对。
+	if m := reYAMLKind.FindStringSubmatch(text); len(m) > 1 {
+		sf.resKind = strings.TrimSpace(m[1])
+	}
+	if m := reYAMLMetaName.FindStringSubmatch(text); len(m) > 1 {
+		sf.resName = strings.Trim(strings.TrimSpace(m[1]), `"'`)
+	}
+	for _, m := range reYAMLRef.FindAllStringSubmatch(text, -1) {
+		if m[1] != "" {
+			sf.refNames = appendUnique(sf.refNames, m[1])
+		}
+	}
+	for _, m := range reYAMLValuesKey.FindAllStringSubmatch(text, -1) {
+		if m[1] != "" {
+			sf.valuesRefs = appendUnique(sf.valuesRefs, m[1])
+		}
+	}
+	for _, m := range reYAMLPlaceholder.FindAllStringSubmatch(text, -1) {
+		name := m[1]
+		if name == "" {
+			name = m[2]
+		}
+		if name != "" {
+			sf.placeholders = appendUnique(sf.placeholders, name)
 		}
 	}
 }

@@ -107,6 +107,7 @@ func applyModelOpsConfig(cfg *Config) {
 	// （注释/commit 都说「缺省 demote」，代码走样）。显式 annotate 可回退旧行为。
 	cfg.CompletenessPolicy = normalizeCompletenessPolicy(envStr("ARGUS_COMPLETENESS_POLICY", "demote"))
 	cfg.CompletenessRetry = envBool("ARGUS_COMPLETENESS_RETRY", false)
+	cfg.DiffShardReview = envBool("ARGUS_DIFF_SHARD_REVIEW", false)
 	cfg.ReflectEvidence = normalizeEvidenceMode(envStr("ARGUS_REFLECTION_EVIDENCE", "off"))
 	cfg.RegretLearning = envBool("ARGUS_REGRET_LEARNING", false)
 	cfg.RegretMinSamples = envInt("ARGUS_REGRET_MIN_SAMPLES", 3)

@@ -6,13 +6,20 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
 // issueRefRe 从分支名/PR 描述中提取关联 issue（需求源三入口之一）。
-var issueRefRe = regexp.MustCompile(`#(\d{1,8})`)
+// #219 扩展解析面：裸 #N、跨仓 owner/repo#N、GitHub/GitLab issue 完整 URL、
+// Fixes/Closes/Resolves 前缀；颜色值等误匹配由 extractIssueRefs 的上下文守卫排除。
+var (
+	issueHashRe  = regexp.MustCompile(`([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#(\d{1,8})\b`)
+	issueURLRe   = regexp.MustCompile(`https?://[^\s"'<>\])]+/(?:issues|merge_requests|pull)/(\d{1,8})\b`)
+	issueFixesRe = regexp.MustCompile(`(?i)\b(?:fixes|closes|resolves|fixed|closed|resolved)\s*:?\s*(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?(\d{1,8})\b`)
+)
 
 // maxIssueRefs 关联 issue 数量上限（防恶意刷引用）。
 const maxIssueRefs = 5
@@ -66,20 +73,100 @@ func (w *Workflow) digestSegment(ctx context.Context, seg reqSegment, chunkSize 
 	return digestSegment(w, ctx, seg, chunkSize)
 }
 
+type issueRefHit struct {
+	pos int
+	ref string // "123" 或 "owner/repo#123"
+}
+
+// extractIssueRefs 从文本提取关联 issue（#219）：#N / owner/repo#N / issue URL /
+// Fixes|Closes|Resolves 前缀；保持上限与去重，颜色值（#123456）等误匹配不采信。
 func extractIssueRefs(s string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, m := range issueRefRe.FindAllStringSubmatch(s, -1) {
-		if seen[m[1]] || m[1] == "0" {
+	var hits []issueRefHit
+	for _, m := range issueHashRe.FindAllStringSubmatchIndex(s, -1) {
+		prefix := ""
+		if m[2] >= 0 {
+			prefix = s[m[2]:m[3]]
+		}
+		num := s[m[4]:m[5]]
+		start := m[0]
+		if prefix == "" {
+			if !issueHashValidContext(s, start, num) {
+				continue
+			}
+			hits = append(hits, issueRefHit{pos: start, ref: num})
 			continue
 		}
-		seen[m[1]] = true
-		out = append(out, m[1])
+		if start > 0 && isWordByte(s[start-1]) {
+			continue
+		}
+		hits = append(hits, issueRefHit{pos: start, ref: prefix + "#" + num})
+	}
+	for _, m := range issueURLRe.FindAllStringSubmatchIndex(s, -1) {
+		hits = append(hits, issueRefHit{pos: m[0], ref: s[m[2]:m[3]]})
+	}
+	for _, m := range issueFixesRe.FindAllStringSubmatchIndex(s, -1) {
+		prefix := ""
+		if m[2] >= 0 {
+			prefix = s[m[2]:m[3]]
+		}
+		num := s[m[4]:m[5]]
+		ref := num
+		if prefix != "" {
+			ref = prefix + "#" + num
+		}
+		hits = append(hits, issueRefHit{pos: m[0], ref: ref})
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].pos < hits[j].pos })
+	seen := map[string]bool{}
+	var out []string
+	for _, h := range hits {
+		if seen[h.ref] || h.ref == "0" || strings.HasSuffix(h.ref, "#0") {
+			continue
+		}
+		seen[h.ref] = true
+		out = append(out, h.ref)
 		if len(out) >= maxIssueRefs {
 			break
 		}
 	}
 	return out
+}
+
+func isWordByte(b byte) bool {
+	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// issueHashValidContext 裸 #N 的上下文守卫：排除紧邻词字符/实体/锚点，以及
+// CSS 颜色值上下文（如 color: #123456）与引号包裹的色值。
+func issueHashValidContext(s string, start int, num string) bool {
+	if start > 0 {
+		switch s[start-1] {
+		case '&', '/', '#', '_', '-', '.', '\\':
+			return false
+		}
+		if isWordByte(s[start-1]) {
+			return false
+		}
+	}
+	if len(num) == 3 || len(num) == 4 || len(num) == 6 || len(num) == 8 {
+		lineStart := strings.LastIndexByte(s[:start], '\n') + 1
+		prefix := strings.ToLower(strings.TrimSpace(s[lineStart:start]))
+		if prefix != "" {
+			last := prefix[len(prefix)-1]
+			if last == ':' || last == '=' || last == '(' || last == ',' {
+				return false
+			}
+			for _, prop := range []string{"color", "background", "border", "fill", "stroke", "outline"} {
+				if strings.HasSuffix(prefix, prop) || strings.HasSuffix(prefix, prop+":") {
+					return false
+				}
+			}
+		}
+		if start > 0 && (s[start-1] == '"' || s[start-1] == '\'') {
+			return false
+		}
+	}
+	return true
 }
 
 func refs2source(refs []string) string {
@@ -88,7 +175,11 @@ func refs2source(refs []string) string {
 	}
 	parts := make([]string, 0, len(refs))
 	for _, r := range refs {
-		parts = append(parts, "issue #"+r)
+		if strings.Contains(r, "#") {
+			parts = append(parts, "issue "+r)
+		} else {
+			parts = append(parts, "issue #"+r)
+		}
 	}
 	return strings.Join(parts, ",")
 }

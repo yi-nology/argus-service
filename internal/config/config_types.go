@@ -103,14 +103,14 @@ type Config struct {
 	// DeltaStream agent.delta 分发/授权开关（#67，内嵌提升字段，见 config_delta.go）。
 	DeltaStream
 	// CompletenessPolicy 完备性裁判策略（ARGUS_COMPLETENESS_POLICY，v3.11.0 G4；
-	// 缺省 demote 自 v6.3.0——外部评估 P1：annotate 下部分插件失败仍可 APPROVE，
-	// 合并门禁必须 fail-closed；显式 annotate 可回退旧行为）：
-	//   demote   = 缺省，任一完备性检查不过时 APPROVE→COMMENT（rule=R5.C）；
-	//   annotate = 失败项只追加报告降级注记，不改 verdict（不推荐作合并门禁）。
+	// 缺省 demote（fail-closed）：任一完备性检查不过时 APPROVE→COMMENT；
+	// annotate = 失败项只追加降级注记，不改 verdict（不推荐作合并门禁）。
 	CompletenessPolicy string
-	// CompletenessRetry 受限补审（ARGUS_COMPLETENESS_RETRY，默认关闭）：
-	// 执行失败的插件在剩余预算内重试一次，成功替换原结果（不叠加 findings）。
+	// CompletenessRetry 受限补审（ARGUS_COMPLETENESS_RETRY，默认关）：失败插件重试一次。
 	CompletenessRetry bool
+	// DiffShardReview diff 超预算分片补审（ARGUS_DIFF_SHARD_REVIEW，默认关）：
+	// 超出 totalLimit 被排除的文件按分片再跑 R4 审查，findings 合并去重（#221）。
+	DiffShardReview bool
 	// RegretLearning 模式级后悔学习环（ARGUS_REGRET_LEARNING，默认关闭）。
 	// 开启后：Merger 按置信度标注/丢弃 low 条目，R4 注入历史误报模式提示词。
 	RegretLearning bool

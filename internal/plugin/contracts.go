@@ -60,6 +60,8 @@ type WorkflowOutput struct {
 	// 综合段未触发或产出失败降级）。claims/design/test_gaps/open_questions 仅供
 	// 报告渲染，不参与 R5 裁决（裁决仍只读 findings+AC，行为不变）。
 	Analyst *AnalystSections
+	// UnreviewedFiles 因 diff 长度预算未纳入审查的文件路径（#221 报告清单）。
+	UnreviewedFiles []string
 	// ReportTemplate 本任务裁决后的报告模板键（v6.10.0；runner 装配时写入
 	// Artifacts，finish 回声到 Output 供 buildReport 渲染分发）。空 = standard。
 	ReportTemplate string
