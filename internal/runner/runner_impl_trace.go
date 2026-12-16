@@ -24,7 +24,7 @@ func traceSection(artifacts map[string]string) string {
 			rows = append(rows, tr)
 		}
 	}
-	if len(rows) == 0 && len(tc.Broken) == 0 {
+	if len(rows) == 0 && len(tc.Broken) == 0 && !tc.TestsAbsent {
 		return ""
 	}
 	var tb strings.Builder
@@ -32,10 +32,17 @@ func traceSection(artifacts map[string]string) string {
 	if tc.SourceRef != "" {
 		tb.WriteString("- 来源锚: " + tc.SourceRef + "\n")
 	}
+	// #220 整仓零测试面：整面说一次「不适用」，不逐条 no_test_mapping。
+	if tc.TestsAbsent {
+		tb.WriteString("- 测试映射：不适用（仓内未见测试文件）\n")
+	}
 	if len(rows) > 0 {
 		tb.WriteString("\n| AC | 代码 | 测试 | 断链 |\n|---|---|---|---|\n")
 		for _, tr := range rows {
 			tests := tr.TestStatus
+			if tr.TestStatus == plugin.TestStatusNA {
+				tests = "不适用"
+			}
 			if len(tr.Tests) > 0 {
 				tests = strings.Join(tr.Tests, ",") + "（" + tr.TestStatus + "）"
 			}
