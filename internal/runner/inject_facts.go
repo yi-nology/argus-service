@@ -100,20 +100,18 @@ func attachDeterministicFacts(r *Runner, ctx context.Context, taskID string,
 }
 
 // parseChecksumChanges 从清洗后的 diff 文本解析校验和条目变更（按出现顺序
-// 去重；同一条目的 +/- 行合并为新旧值；Manifest 取所在文件 `+++ b/...` 头）。
+// 去重；同一条目的 +/- 行合并为新旧值；Manifest 取所在文件归属头——GitHub/Gitea
+// 等保留 `+++ b/...`，GitLab diffs API 为纯 hunk（无 +++ 头），argus 清洗层会
+// 加 `=== path（性质） ===` 归属头（2026-12-16 43 实测：只认 +++ 时 GitLab 上
+// Manifest 为空））。
 func parseChecksumChanges(diffText string) []checksumChange {
 	idx := map[string]*checksumChange{}
 	var order []string
 	manifest := ""
 	for _, line := range strings.Split(diffText, "\n") {
 		line = strings.TrimRight(line, "\r")
-		if strings.HasPrefix(line, "+++ ") {
-			p := strings.TrimSpace(strings.TrimPrefix(line, "+++ "))
-			if p == "/dev/null" {
-				manifest = ""
-				continue
-			}
-			manifest = strings.TrimSpace(strings.TrimPrefix(p, "b/"))
+		if m, ok := diffManifestOfLine(line); ok {
+			manifest = m
 			continue
 		}
 		if strings.HasPrefix(line, "--- ") {
@@ -145,6 +143,28 @@ func parseChecksumChanges(diffText string) []checksumChange {
 		out = append(out, *idx[k])
 	}
 	return out
+}
+
+// diffManifestOfLine 识别 diff 文本中的文件归属头：`+++ b/<path>`（原生 git
+// diff，删除侧 /dev/null 归空）或 argus 清洗层归属头 `=== <path>（性质） ===`。
+// 返回 (manifest, 是否属归属头)。
+func diffManifestOfLine(line string) (string, bool) {
+	if strings.HasPrefix(line, "+++ ") {
+		p := strings.TrimSpace(strings.TrimPrefix(line, "+++ "))
+		if p == "/dev/null" {
+			return "", true
+		}
+		return strings.TrimSpace(strings.TrimPrefix(p, "b/")), true
+	}
+	if strings.HasPrefix(line, "=== ") && strings.HasSuffix(line, " ===") {
+		inner := strings.TrimSuffix(strings.TrimPrefix(line, "=== "), " ===")
+		// 剥离尾部「（修改/新增/删除/重命名）」性质标注。
+		if i := strings.LastIndex(inner, "（"); i > 0 && strings.HasSuffix(strings.TrimSpace(inner), "）") {
+			inner = strings.TrimSpace(inner[:i])
+		}
+		return inner, true
+	}
+	return "", false
 }
 
 // measureChecksumFacts 在工作副本实测每条清单条目的目标文件 sha256。
