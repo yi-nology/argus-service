@@ -142,6 +142,16 @@ func (s *Service) RepoMapHTML(ctx context.Context, platform, owner, repo string)
 	return repoMapHTML(s, ctx, platform, owner, repo)
 }
 
+// RepoMapJSON HTTP 面（#230）：仓库地图 JSON 数据面。
+func (s *Service) RepoMapJSON(ctx context.Context, platform, owner, repo string) (map[string]any, error) {
+	return repoMapJSON(s, ctx, platform, owner, repo)
+}
+
+// RepoMapArchifyIR HTTP 面（#230）：仓库地图 Archify Architecture JSON IR。
+func (s *Service) RepoMapArchifyIR(ctx context.Context, platform, owner, repo string) ([]byte, error) {
+	return repoMapArchifyIR(s, ctx, platform, owner, repo)
+}
+
 // repoMap 缓存主路。in-flight 占位防并发双克隆；失败短因缓存半程 TTL。
 // v6.7.0（P1-04 锁范围）：freshness 探测（git 子进程 + 网络往返，10s 上界）
 // 移出全局锁——此前探测持 repoMaps.mu，一个仓库的慢 ls-remote 拖住所有仓库

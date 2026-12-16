@@ -16,31 +16,37 @@ import (
 
 // WorkflowOutput R1→R5 workflow 产出（plugin.WorkflowOutput 的 canonical 定义，
 // requirement 侧保留同名别名）。
-// WorkflowStepSummary 工作流单步执行摘要（V13-a；报告/审计用）。
+// WorkflowStepSummary 工作流单步执行摘要（V13-a；报告/审计/观测用）。
+// JSON 字段名走 snake_case（#226 Layer 3：/tasks/:id/run 与前端瀑布图/Archify IR
+// 导出消费 result_json.workflow；Go 字段名保持原样，不破坏报告渲染侧）。
 type WorkflowStepSummary struct {
-	ID         string
-	Bot        string
-	Version    int
-	Mode       string
-	Status     string
-	Findings   int
-	DurationMS int64
+	ID         string `json:"id"`
+	Bot        string `json:"bot"`
+	Version    int    `json:"version,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Status     string `json:"status"`
+	Findings   int    `json:"findings,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+	// StartedAtMS / EndedAtMS 步骤起止时间（Unix 毫秒；秒级瀑布图/耗时分布用；
+	// skipped 步骤无执行区间，字段缺省）。
+	StartedAtMS int64 `json:"started_at_ms,omitempty"`
+	EndedAtMS   int64 `json:"ended_at_ms,omitempty"`
 	// Delegated 该步由外部 Harness 完整委派执行（V13-c）。
-	Delegated bool
+	Delegated bool `json:"delegated,omitempty"`
 	// TokensUsed 步骤级实际用量（V13-c：配置 max_tokens_per_step 时精确；
 	// Harness 自报用量时取 reported tokens；0 = 未知/未配置）。
-	TokensUsed int
+	TokensUsed int `json:"tokens_used,omitempty"`
 	// CostUSD 步骤级成本估算（报告成本分解；runner 按 usage 归因标签 wf_step
 	// 聚合 taskCost 记录填入。0 = 未计价/未归因，与「价格未知」同义不硬凑）。
-	CostUSD float64
-	Note    string
+	CostUSD float64 `json:"cost_usd,omitempty"`
+	Note    string  `json:"note,omitempty"`
 }
 
 // WorkflowRunSummary 工作流执行摘要（V13-a；nil = 非工作流任务）。
 type WorkflowRunSummary struct {
-	Slug    string
-	Version int
-	Steps   []WorkflowStepSummary
+	Slug    string                `json:"slug"`
+	Version int                   `json:"version"`
+	Steps   []WorkflowStepSummary `json:"steps,omitempty"`
 }
 
 type WorkflowOutput struct {

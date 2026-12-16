@@ -1,0 +1,114 @@
+// archify_format.go —— Archify IR 的 ID 清洗、排序、截断与单行化辅助（#230）。
+
+package impactview
+
+import (
+	"fmt"
+	"hash/fnv"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/yi-nology/argus/internal/domain"
+)
+
+func archifySanitizeID(raw string, used map[string]int) string {
+	var b strings.Builder
+	for _, r := range raw {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	id := b.String()
+	if id == "" {
+		id = "node"
+	}
+	if id[0] < 'A' || (id[0] > 'Z' && id[0] < 'a') || id[0] > 'z' {
+		id = "n_" + id
+	}
+	if utf8.RuneCountInString(id) > archifyMaxIDRunes {
+		// id 只允许 [A-Za-z0-9_-]，不能带省略号；截断后拼 8 位指纹保唯一。
+		id = string([]rune(id)[:archifyMaxIDRunes-9]) + "_" + archifyHash8(raw)
+	}
+	if used[id] == 0 {
+		used[id] = 1
+		return id
+	}
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s_%d", id, n)
+		if used[candidate] == 0 {
+			used[id] = n
+			used[candidate] = 1
+			return candidate
+		}
+	}
+}
+
+func archifyHash8(s string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	return fmt.Sprintf("%08x", h.Sum32())
+}
+
+func archifySortFindings(in []domain.Finding) []domain.Finding {
+	out := append([]domain.Finding(nil), in...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Severity != b.Severity {
+			return a.Severity < b.Severity
+		}
+		return a.Comment < b.Comment
+	})
+	return out
+}
+
+func archifyFindingLine(f domain.Finding) string {
+	loc := f.File
+	if loc == "" {
+		loc = "(unknown)"
+	}
+	if f.Line > 0 {
+		loc = fmt.Sprintf("%s:%d", loc, f.Line)
+	}
+	sev := f.Severity
+	if sev == "" {
+		sev = "info"
+	}
+	return fmt.Sprintf("%s [%s] %s", loc, sev, archifyOneLine(f.Comment))
+}
+
+func archifyCapItems(items []string) []string {
+	if len(items) <= archifyMaxCardItems {
+		return items
+	}
+	out := append([]string(nil), items[:archifyMaxCardItems-1]...)
+	out = append(out, fmt.Sprintf("…（另 %d 条）", len(items)-(archifyMaxCardItems-1)))
+	return out
+}
+
+func archifyTruncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	r := []rune(s)
+	if max == 1 {
+		return string(r[:1])
+	}
+	return string(r[:max-1]) + "…"
+}
+
+func archifyOneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}

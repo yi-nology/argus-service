@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
@@ -169,6 +170,27 @@ func TaskImpact(ctx context.Context, c *app.RequestContext) {
 		mw.ErrorResp(c, consts.StatusBadRequest, "缺少 taskId")
 		return
 	}
+	// #230：?format=json（前端交互图数据面）/ ?format=archify（Archify IR 导出）；
+	// 缺省/其他值保持既有 text/html 行为不变。
+	switch strings.ToLower(strings.TrimSpace(c.Query("format"))) {
+	case "json":
+		data, ok := Svc.ImpactViewJSON(ctx, taskID)
+		if !ok {
+			mw.ErrorResp(c, consts.StatusNotFound, "任务不存在或尚无影响面快照")
+			return
+		}
+		mw.SuccessRespMsg(c, data, "ok")
+		return
+	case "archify":
+		raw, ok := Svc.ImpactArchifyIR(ctx, taskID)
+		if !ok {
+			mw.ErrorResp(c, consts.StatusNotFound, "任务不存在或尚无影响面快照")
+			return
+		}
+		c.Header("Content-Disposition", `attachment; filename="argus-impact.architecture.json"`)
+		c.Data(consts.StatusOK, "application/json; charset=utf-8", raw)
+		return
+	}
 	page, ok := Svc.ImpactViewHTML(ctx, taskID)
 	if !ok {
 		mw.ErrorResp(c, consts.StatusNotFound, "任务不存在或尚无影响面快照")
@@ -207,18 +229,42 @@ func RepoMap(ctx context.Context, c *app.RequestContext) {
 		mw.ErrorResp(c, consts.StatusBadRequest, err.Error())
 		return
 	}
-	page, err := Svc.RepoMapHTML(ctx, platform, owner, repo)
-	if err != nil {
-		// 仓库约束拒绝 = 客户端无权（403）；生成中/克隆失败/空图统一 502
-		//（上游 git/扫描面故障，非客户端错误）
-		if errors.Is(err, service.ErrAuthzDenied) {
-			mw.ErrorResp(c, consts.StatusForbidden, err.Error())
+	// #230：?format=json（前端代码地图数据面）/?format=archify（Archify IR 导出）。
+	switch strings.ToLower(strings.TrimSpace(c.Query("format"))) {
+	case "json":
+		data, err := Svc.RepoMapJSON(ctx, platform, owner, repo)
+		if err != nil {
+			repoMapErrorResp(c, err)
 			return
 		}
-		mw.ErrorResp(c, consts.StatusBadGateway, err.Error())
+		mw.SuccessRespMsg(c, data, "ok")
+		return
+	case "archify":
+		raw, err := Svc.RepoMapArchifyIR(ctx, platform, owner, repo)
+		if err != nil {
+			repoMapErrorResp(c, err)
+			return
+		}
+		c.Header("Content-Disposition", `attachment; filename="argus-repo-map.architecture.json"`)
+		c.Data(consts.StatusOK, "application/json; charset=utf-8", raw)
+		return
+	}
+	page, err := Svc.RepoMapHTML(ctx, platform, owner, repo)
+	if err != nil {
+		repoMapErrorResp(c, err)
 		return
 	}
 	c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
+}
+
+// repoMapErrorResp RepoMap 错误映射：仓库约束拒绝 = 客户端无权（403）；
+// 生成中/克隆失败/空图统一 502（上游 git/扫描面故障，非客户端错误）。
+func repoMapErrorResp(c *app.RequestContext, err error) {
+	if errors.Is(err, service.ErrAuthzDenied) {
+		mw.ErrorResp(c, consts.StatusForbidden, err.Error())
+		return
+	}
+	mw.ErrorResp(c, consts.StatusBadGateway, err.Error())
 }
 
 // QualityConsole 质量控制台（#27，v7.1）：误报/插件表现/Token 消费/失败原因

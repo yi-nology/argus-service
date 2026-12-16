@@ -2,6 +2,9 @@
 // 上反向推导受影响范围（blast radius），产出版本化快照 + 三出口渲染
 // （PR 评论 mermaid / MCP get_impact / 自包含交互 HTML）。
 //
+// 第四出口（#230）：BuildArchifyIR / MarshalArchifyIR 把快照与 ViewOpts 映射为
+// Archify Architecture JSON IR（供离线交互交付、前端导出与外部工具消费）。
+//
 // 分层管线（每层独立可用，高层失败逐层降级并记入 Notes）：
 //
 //	L0 文件层  变更文件 → 同包聚合（零成本，任何仓库可用）

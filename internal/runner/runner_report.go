@@ -66,6 +66,9 @@ type ResultPayload struct {
 	MutexNotes []string `json:"mutex_notes,omitempty"`
 	// ABCompare A/B 对比（mutexMode=ab；结构化计数供副驾/选型消费）。
 	ABCompare *plugin.ABCompareReport `json:"ab_compare,omitempty"`
+	// Workflow 工作流执行摘要（V13-a；#226 Layer 3：/tasks/:id/run 从 result_json
+	// 透出步骤状态/耗时/成本，供观测瀑布图、工作流 DAG 与 Archify IR 导出消费）。
+	Workflow *plugin.WorkflowRunSummary `json:"workflow,omitempty"`
 }
 
 func toResultPayload(out *plugin.WorkflowOutput, diffText string) *ResultPayload {
@@ -85,6 +88,7 @@ func toResultPayload(out *plugin.WorkflowOutput, diffText string) *ResultPayload
 	p.ReportTemplate = out.ReportTemplate
 	p.MutexNotes = out.MutexNotes
 	p.ABCompare = out.ABCompare
+	p.Workflow = out.Workflow
 	return p
 }
 
