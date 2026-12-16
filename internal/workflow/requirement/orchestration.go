@@ -148,7 +148,7 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 						stepBudget = llm.NewBudget(limit)
 					}
 				}
-				start := time.Now()
+				started := time.Now()
 				// V13-c 报告成本分解：步骤归因标签（llm.WithUsageLabels 快照语义，
 				// 注入即拷贝）——步骤内全部 LLM 调用的 UsageRecord.Labels 携带
 				// wf_step/agent，runner 据此把成本记录聚合到步骤（无标签 = 未归因）。
@@ -172,7 +172,7 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 				} else {
 					outs = w.Dispatcher.Run(stepCtx, stepTask, []dispatch.Selection{st.Selection}, stepBudget)
 				}
-				dur := time.Since(start)
+				dur := time.Since(started)
 				if len(outs) == 0 {
 					outs = []dispatch.Outcome{{Name: "bot:" + st.BotSlug, Manifest: st.Selection.Reg.Manifest,
 						SkippedReason: "未返回执行结果"}}
@@ -200,6 +200,7 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 				summary := plugin.WorkflowStepSummary{
 					ID: st.ID, Bot: st.BotSlug, Version: st.BotVersion, Mode: st.Mode,
 					Status: status, Findings: findings, DurationMS: dur.Milliseconds(),
+					StartedAtMS: started.UnixMilli(), EndedAtMS: started.Add(dur).UnixMilli(),
 					Delegated: st.Delegated,
 				}
 				if stepBudget != nil && stepBudget != budget {

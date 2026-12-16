@@ -42,6 +42,16 @@ func (s *Service) ImpactViewHTML(ctx context.Context, taskID string) (string, bo
 	return impactViewHTML(s, ctx, taskID)
 }
 
+// ImpactViewJSON 影响面 JSON 数据面（#230）：快照 + 审查意见 + 任务坐标。
+func (s *Service) ImpactViewJSON(ctx context.Context, taskID string) (map[string]any, bool) {
+	return impactViewJSON(s, ctx, taskID)
+}
+
+// ImpactArchifyIR 影响面 Archify Architecture JSON IR（#230）。
+func (s *Service) ImpactArchifyIR(ctx context.Context, taskID string) ([]byte, bool) {
+	return impactArchifyIR(s, ctx, taskID)
+}
+
 // repoMapLink 整仓地图互跳链接（share 令牌可选注入）。#91：租户域绑定——
 // 生成侧按 ctx 租户出令牌，校验侧按坐标反查同一租户。
 func repoMapLink(secret, tenantID, platform, owner, repo string) string {

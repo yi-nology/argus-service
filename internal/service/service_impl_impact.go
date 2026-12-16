@@ -15,6 +15,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/oagentkit/rag"
 	"github.com/oagentkit/textx/textutil"
+	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/storage"
@@ -141,6 +142,57 @@ func impactViewHTML(s *Service, ctx context.Context, taskID string) (string, boo
 			`<header><a class="meta" href="`+html.EscapeString(link)+`" style="margin-left:auto">🗺 整仓地图</a>`, 1)
 	}
 	return page, true
+}
+
+// impactViewJSON 的包级实现（#230）：影响面快照数据面（附任务坐标与审查意见），
+// 供前端交互图（argus-frontend#23）消费；与 HTML/MCP 出口共用同一快照源。
+func impactViewJSON(s *Service, ctx context.Context, taskID string) (map[string]any, bool) {
+	snap, task, ok := impactSnapshot(s, ctx, taskID)
+	if !ok {
+		return nil, false
+	}
+	b, err := json.Marshal(snap)
+	if err != nil {
+		return nil, false
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, false
+	}
+	fs, _ := taskFindings(task.ResultJSON)
+	if fs == nil {
+		fs = []domain.Finding{}
+	}
+	m["task_id"] = task.ID
+	m["task_status"] = task.Status
+	m["platform"] = task.Platform
+	m["owner"] = task.Owner
+	m["repo"] = task.Repo
+	m["number"] = task.Number
+	m["kind"] = task.Kind
+	m["findings"] = fs
+	if cmp := prevImpactCompare(s, ctx, task); cmp != nil {
+		m["compare"] = cmp
+	}
+	return m, true
+}
+
+// impactArchifyIR 的包级实现（#230）：Snapshot + ViewOpts → Archify Architecture IR。
+func impactArchifyIR(s *Service, ctx context.Context, taskID string) ([]byte, bool) {
+	snap, task, ok := impactSnapshot(s, ctx, taskID)
+	if !ok {
+		return nil, false
+	}
+	fs, _ := taskFindings(task.ResultJSON)
+	cmp := prevImpactCompare(s, ctx, task)
+	hist, _ := s.Store.FindingHistoryByFiles(ctx, task.Platform, task.Owner, task.Repo, snap.Changed)
+	raw, err := impactview.MarshalArchifyIR(snap, impactview.ViewOpts{
+		Findings: fs, Compare: cmp, History: hist,
+	})
+	if err != nil {
+		return nil, false
+	}
+	return raw, true
 }
 
 // searchKnowledge 的包级实现（转发壳见原文件）。

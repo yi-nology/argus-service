@@ -97,6 +97,47 @@ func repoMapHTML(s *Service, ctx context.Context, platform, owner, repo string) 
 	return htmlOut, nil
 }
 
+// repoMapSnapshotData 仓库地图快照字节（授权 + 缓存 + 扫描；错误保留哨兵语义）。
+func repoMapSnapshotData(s *Service, ctx context.Context, platform, owner, repo string) ([]byte, error) {
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/repos/map")
+		return nil, ErrAuthzDenied
+	}
+	return s.repoMap(ctx, platform, owner, repo)
+}
+
+// repoMapJSON 的包级实现（#230）：仓库地图 JSON 数据面（快照 + 仓库坐标），
+// 供前端代码地图（argus-frontend#23）消费。
+func repoMapJSON(s *Service, ctx context.Context, platform, owner, repo string) (map[string]any, error) {
+	b, err := repoMapSnapshotData(s, ctx, platform, owner, repo)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("地图快照损坏: %w", err)
+	}
+	m["platform"], m["owner"], m["repo"] = platform, owner, repo
+	return m, nil
+}
+
+// repoMapArchifyIR 的包级实现（#230）：仓库地图 Archify Architecture IR。
+func repoMapArchifyIR(s *Service, ctx context.Context, platform, owner, repo string) ([]byte, error) {
+	b, err := repoMapSnapshotData(s, ctx, platform, owner, repo)
+	if err != nil {
+		return nil, err
+	}
+	var snap impactview.Snapshot
+	if err := json.Unmarshal(b, &snap); err != nil {
+		return nil, fmt.Errorf("地图快照损坏: %w", err)
+	}
+	raw, err := impactview.MarshalArchifyIR(&snap, impactview.ViewOpts{RepoMode: true})
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
 // repoMap 的包级实现（转发壳见原文件）。
 func repoMap(s *Service, ctx context.Context, platform, owner, repo string) ([]byte, error) {
 	if !repoMapNameChars.MatchString(owner) || !repoMapNameChars.MatchString(repo) ||
