@@ -3,6 +3,1001 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.1.0] — 2026-12-16
+
+### feat(review): #208/#209/#210/#211/#212 评审上下文接入既有讨论与提交列表 + 深度报告输出契约补全
+
+- #208 评审上下文接入 MR 既有讨论：buildPRContext 经 SDK.ListIssueComments
+- best-effort 拉取（15s 超时 + 静默降级），剔除 argus 自身评论（reportview.
+- ReportHeaderPrefix / "<!-- argus:" 标记与 BotUsername）与纯噪音，按时间正序
+- 条数/单条/总量三重截断留痕；DataFence 包裹注入 R4 guidelinesPrompt 与
+- analyst 综合段输入，纪律「不重复既有意见/上轮已提出/已解决不输出」。
+- #209 提交列表入上下文：SDKCtx.PRCommits 优先 ListCRCommits、空/失败回退
+- ListCommits（head 分支，PerPage=50）；PRContext 增 Commits/Discussions；
+- DataFence 注入 R2 变更摘要、R3 scope_creep 核对与 analyst 输入；报告头展示
+- 提交数；新增 git_log / git_blame 工具（internal/execx 唯一出口，复用
+- workcopy 并由 runner 注入 DeepenBase 浅克隆加深，失败返回可读降级说明）。
+- #210 深度报告补齐描述空洞分支：Report 增 Summary（standard 折叠展示），
+- analyst 渲染变更总结（R2 摘要 + 按类归纳）；wire 增 summary/impact 七维/
+- risk_grades 并 SanitizeAnalyst 双钳；综合段提示词增加描述空洞分支纪律。
+- #211 综合段检查表补全：防过度设计闸门、内聚 4 项/耦合 9 项极简检查表、
+- migration 输出纪律（P0：…；P1：…；阻塞：否）、漏项清单补新增分支空值脏数据
+- 与声明边界条件配套测试；Design 增 blocking/first_move/keep_as_is 结构化字段
+- （零值兼容）并渲染阻塞/只做一件事/保留现状。
+- #212 输出契约对齐：analyst 结论行补（N 阻塞 / M 建议）可复算计数；报告头
+- 元信息表（项目/分支/规模/提交/流水线/head）；风险/坏味改位置|问题|改法三列
+- 表（明细保留证据链/建议修复）；新增已核段（调用方/边界值/兼容性/测试覆盖/
+- 已有讨论处置），N=0 省略，standard/minimal 零行为漂移。
+- 架构：requirement requires 补 execx，docgen 同步 ARCHITECTURE.md/llms.txt；
+- report.go 尾注函数拆到 report_tail.go、扩展渲染独立 report_analyst_ext.go，
+- SDKCtx/Runner 方法数守 max_methods_per_type 阈值。
+- 门禁：make lint / arch / docs-check / crossbuild / modcheck / cover / eval 全绿；
+- 全量 make test 仅余 main 既有环境相关失败（test/adaptercompat compat-acpx
+- 夹具缺 Kind，基线同样复现）。
+- Refs #208 #209 #210 #211 #212
+
+### fix(facts): 越界清单条目与文件缺失区分（Rejected）
+
+- 43 四态实弹观察：../outside.txt 越界条目在 deterministic_facts 里渲染成「未找到该文件」，与普通缺失混淆，模型可能按缺文件理解。
+- checksumFact 新增 Rejected：resolveFactPath 返回空路径（绝对路径/含 .. 越界被拒）标 Rejected
+- renderDeterministicFacts 优先分支：「路径非法（绝对路径或越出工作副本范围），已拒绝读取（不得据此断言内容漂移）」
+- 测试：越界 Rejected=true / 合法缺失 Rejected=false / 渲染含路径非法文案
+
+### fix(facts): 归属头解析兼容 GitLab 纯 hunk（=== path（性质） ===）
+
+- 43 实弹（2dc00e2）发现：GitLab diffs API 为纯 hunk（无 +++ b/ 头），argus
+- diffprep 加的归属头是 `=== path（性质） ===`，parseChecksumChanges 只认
+- +++ → Manifest 为空（deterministic_facts 渲染「清单文件: 」空白，且清单相对
+- 路径解析失效）。
+- 新增 diffManifestOfLine：兼容 `+++ b/path`（/dev/null 归空）与 argus 归属头
+- `=== path（修改/新增/删除/重命名） ===`
+- 测试：=== 归属头解析（两条不同 manifest）、/dev/null 空值
+
+### feat(facts): 确定性事实注入可观测（argus.facts.injected 日志 + artifacts 持久化）
+
+- #203 实测上线后线上无证据面（仅进 ptask.Artifacts→guidelinesPrompt，DB/日志不可见）。
+- injectDeterministicFacts 增 taskID；新增 attachDeterministicFacts：写
+- Artifacts[deterministic_facts] + log Info argus.facts.injected（task/entries/bytes）
+- + best-effort MergeTaskArtifacts 落 artifacts_json（失败只告警）
+- 单测：nil Runner/Store/Log 安全、nil map 惰性初始化、既有 artifact 保留
+
+### fix(decision): request_changes 无高危时头部/必做清单口径对齐（MR#876 实弹）
+
+- 实弹发现：requirement_compliance 需求复核 request_changes + findings 仅 1 条
+- medium（无 critical/high）时，简报输出「合入判定：阻断（须完成下方必做清单）」
+- 与「必做清单：（无阻断项）」自相矛盾（MR#876 note 50198）。
+- decisionHeadline：critical/high>0 → 阻断（须完成下方必做清单）；
+- request_changes 且无高危 → 阻断（裁决要求修改）｜无 critical/high 级意见
+- 新增 ensureRequestChangesChecklist：request_changes 且无阻断级且清单为
+- 占位时替换为「（裁决要求修改：…逐条修改项见行内意见与深度报告）」
+- 降级简报同口径（request_changes 无高危的注记改为「裁决要求修改」）
+- 测试：头部口径新分支、ensureRequestChangesChecklist、MR#876 回归
+
+### fix(review): 必做清单只收阻断级 + 事实类断言纪律 + 冻结清单 sha256 实测注入（#201 #202 #203）
+
+- #202 决策简报语义收口：必做清单 prompt 与规则派生兜底都只收阻断级
+- （critical/high），medium/low 归风险摘要；decisionConclusion 收紧为
+- 「request_changes/critical → No-Go；high → 有条件 Go；approve/comment
+- 且 0 高危 → Go」；新增头部硬口径行「合入判定：阻断/非阻断（0 高危）｜
+- 建议 N 条」；降级简报必做清单按阻断级分流并保留模式指引
+- #201 builtin Reviewer 系统提示词规则 6：CI/规则类断言以本 diff 变更后
+- 代码为准；平台/DB 版本类风险须仓内取证版本，取不到只能 low；哈希/SHA/
+- 冻结清单断言先算再说（引用 deterministic_facts 或工具实测），无法实测
+- 只能 low
+- #203 确定性事实注入（inject_facts.go）：diff 命中 <sha256>  <path>
+- 校验和条目变更时，在工作副本 HEAD 实测目标文件 sha256 并与清单新旧值
+- 对账，渲染数据区围栏 section（ArtifactDeterministicFacts）注入 R4；
+- 路径解析仓根优先/清单相对兜底/拒绝越界；无命中零额外克隆
+- 测试：决策结论表/头部口径/MR!283 回归（comment+6 medium → Go + 非阻断+
+- 无阻断项）/派生清单阻断级过滤；校验和解析实测渲染（一致/不一致/缺失/
+- 移除/越界/清单相对）；prompt 纪律锚点；Runner 转发壳保持实质方法 25 阈值
+
+### fix(ocr): 显式 OCR_LLM_* 透传（20 实弹：显式配置被 continue 吞掉）
+
+- resolveCLIEnv 对桥接目标（OCR_LLM_URL/TOKEN/MODEL）只处理「宿主未设→从
+- OPENAI_* 桥」分支；宿主**显式设置**时被 continue 吞掉——既不桥接也不透传，
+- OCR 子进程报 'no valid LLM endpoint configured'（20 把 OCR 显式指向 spark
+- 后备模型时实弹暴露；43 因 OCR_LLM_* 全空走桥接路径长期未触发本缺陷）。
+- 显式值优先透传；未设才桥接 OPENAI_*；显式值不被桥接覆盖
+- 回归 TestResolveCLIEnv_ExplicitOCREnvPassthrough（白名单含
+- OCR_LLM_PROTOCOL，与生产 plugins.yaml 一致：显式三件套 + 协议注入 openai）
+
+### fix(ocr): 对齐上游最佳实践 + merge-base 父侧预解析 + fork deepen TLS 透传
+
+- 对照 alibaba/open-code-review 官方 README/CLI 参考逐项对齐（2026-12-14）：
+- **--output 文件化结果**（上游 README 对 AI host 的推荐用法）：解析面优先读
+- --output 文件（惰性语义：失败运行不触写），文件缺失/空回退 stdout——
+- 规避进度日志混流与 stdout 8MB 截断误伤；partial 挽救路径同源
+- **--exclude 默认噪声排除**（上游 best practice）：锁文件/依赖目录/构建
+- 产物/压缩产物不进评审，降本降噪；OCR_EXCLUDE 环境变量整体覆盖，
+- cmd 显式 --exclude 时不重复注入
+- **merge-base 父侧预解析**（20 实弹：git.enjoye.top 证书过期 → deepen
+- fetch 严格 TLS 必败 → 浅历史缺 merge-base → OCR prepare code tools
+- exit1 整组失败）：父侧解出 merge-base 就传显式 SHA（--from <sha>），
+- OCR 无需再算也不触网；解不出回退分支名旧行为
+- **fork 修复**（third_party workcopy）：Pool.EnsureMergeBase 持有
+- InsecureTLSOf 却在 deepen 面漏透传（上游仍裸 EnsureMergeBase）——
+- 与 clone/PR fetch 同纪律改走 EnsureMergeBaseTLS
+- 拆文件修 400 行阈值：ocr.go（参数/环境/helper）+ cli_ocr_args_test.go
+- 注：上游 MCP 仅为 client 形态（docs/mcp.md），ocrshim server 无上游替代，保留
+
+### fix(review-config): hprofile/bot/flow 回滚单事务化（P2-3③ 三域补齐）
+
+- rpolicy 已在 #193 收口；同款两步模式在本三域仍存——「先 Update 工作
+- 副本 → 再 Publish CAS」：第一步落库后 CAS 失败即留下「工作副本已改写、
+- head 未动」分叉态（三步都带 Parse+Validate 复校验，故只缺原子性这一半）。
+- 三域 publish 各增 WithCopy 变体：copy 非 nil 时工作副本派生列
+- （hprofile: name/description/harness/execution_json/model/schema_version/
+- updated_by；bot: +role/execution_mode/gate_mode/instructions/skill_refs/
+- triggers/execution/model；flow: name/description/schema_version/
+- config_json——flow 工作副本含 config_json 一并同步）与快照、指针同事务落库
+- 三个 rollback 服务改为单次 WithCopy 发布，删「先回写工作副本」前置步
+- 旧 Publish* 签名保留委托 nil（7 个存量调用点零改动）
+- 回归 TestPublishWithCopyCASFailNoFork 三域子测：CAS 失败工作副本原样
+- 不动（无分叉）+ 成功路径 copy 同事务生效；既有三域 rollback 契约测试
+- 全绿（回滚后工作副本恢复旧配置的断言原样通过）
+
+### feat(review): schema 一致性专业选手 + 证据可引工具核过的仓内文件（370 D2）
+
+- 「专业的事交给专业的」：MR!370 实弹教训——diff-only 通用插件抓不到
+- 「SQL 投影用了不存在的列 ip_0（真列 ip4_0/ip6_0）」这类跨文件定义失配，
+- 而外部 mr-reviewer bot 读仓内 schema 即抓到。
+- 新增 builtin 专家 schema-consistency（plugins.yaml 可声明；内置默认可用）：
+- needs [diff, repo-file-read]，只做 schema 对账不越界报通用问题；
+- 找不到定义源时省略并 note，不臆断
+- reviewerFocus 增 schema 专业人设（先读仓内 DDL/摄入定义/ORM 模型逐一
+- 核对列存在性与列名一致性；不存在列→high 并给修正写法）
+- 证据规则放宽：经工具实际读过并确认存在的仓内文件可作证据（如 schema
+- 定义源）——服务端四态核验对仓内任意真实文件本就成立，prompt 此前只许
+- 引变更集内文件，堵死了跨文件核证路径
+- 测试：focus 三专业分工 + 默认清单含 schema（插件数 6→7）
+- bootstrap.go 拆 bootstrap_defaults.go（408 行撞 400 阈值）
+
+### fix(plugin): 证据裸文件名按改动集补全 + prompt 示例纠偏（370 E0 根因）
+
+- kylin-insights-server!370 七轮评审 6/6 意见全 E0「文件不存在于工作副本」：
+- 模型对深嵌套目录只写裸文件名（l7_flow_tracing_core.go:189），裸名在工作
+- 副本根目录必 ENOENT → 证据 invalid → **高危意见连带降级 medium**——评审
+- 严重度面被系统性压制。对照组：ops 仓模型写了完整路径（scripts/xxx.py:95）
+- 零 E0。根因之一是 builtin prompt 示例本身就是裸名形态（"a.go:12"）。
+- assessEvidenceStatus 核验前按改动集+触达集建 basename 索引，裸名唯一
+- 命中原地补全为完整相对路径（核验/badRefs/返回面同一路径）；同名多文件
+- 歧义不猜，保持原判
+- builtin prompt 示例改完整相对路径形态 + 显式禁止裸文件名
+- 回归 TestEvidenceBasenameResolution 四态：唯一命中 verified/完整路径
+- 不变/歧义保持 invalid/触达集参与索引
+
+### fix(cli): tenantpurge 用法串对齐 + flag/位置参数顺序容错
+
+- 43 实弹踩中两连错：①用法提示写 argus tenant-purge（实际注册名
+- tenantpurge，照抄=未知命令）②提示把 --dry-run 写在位置参数后——Go
+- flag 包在首个位置参数处停止解析，照抄=NArg=2 usage 报错。
+- 用法/注释/flagset/日志前缀全部对齐 tenantpurge
+- reorderArgs 把 flag 重排到位置参数前：两种书写形态都容错
+- （bool flag 不消费下一道参，重排安全）
+- 单测：五形态重排 + 参数个数用法路径
+
+### fix(storage): 租户 purge 系统性补漏 + schema 级覆盖测试（P2-3⑤）
+
+- purgeTargets 自 #109a 后新增租户表从未登记——V12 ReviewBot / V13
+- Workflow / HarnessProfile 三族 + #16 rpolicy 三表 + tenant_repos /
+- merge_operations / fix_approval_tickets / webhook 三表全部漏清，而
+- 原 TestPurgeTargetsCoverBackfillTables 只做两清单互查，新表两边都
+- 不登记时空转通过（系统性根因）。
+- purgeTargets 补 17 表（业务数据面；回填清单保持历史语义不动，
+- 一致性方向回填⊆清理仍由原测试钉住）
+- 新增 purgeExcluded 显式豁免随理由：platform_accounts（实例级）/
+- users·invites·sessions（身份面，处置待产品拍板）/ control_plane_audits
+- （审计留存——法务面要留的恰是审计）
+- TestPurgeTargetsCoverTenantScopedTables 对 autoMigrateModels 全集
+- 核对：带 tenant_id 的表必须 ∈ 清理面∪豁免；豁免必须真实存在且有
+- 理由（防死条目）；清理面每表必须有 tenant_id 列（裸表 DELETE 谓词
+- 依赖）。突变验证：摘 review_bots 即红
+- gofmt store_impl_rpolicy.go（publish 注释对齐）
+
+### fix(rpolicy): 绑定面补仓库维度授权（P2-3④）
+
+- 绑定四路由原全 AuthzGateExempt——约束 token 可跨仓读/绑/解
+- （跨仓元数据泄露 + 越权写）：
+- 单坐标 GET/PUT/DELETE → AuthzGateRepo：方法内 Authorize，越仓恒 403
+- （读面不区分有无绑定，无存在性侧信道）
+- 列表 GET → AuthzGateRowFilter：AuthorizeRowFilter 行过滤 + 内存分页
+- （先过滤后分页，total=可见行数，页不因越权行出现空洞）
+- 矩阵四行同步（gate 单源防漂移）
+- e2e TestAuthzRepoDenialMatrix/repo_policy_binding_repo_gate 钉
+- 403/行过滤/无约束 token 不回退三面
+
+### fix(rpolicy): 回滚单事务化 + 快照复校验（P2-3③）
+
+- 原「先 UpdateReviewPolicy 改写工作副本、再 Publish CAS」两步不原子：
+- 第一步落库后 CAS 失败即留下「工作副本已改写、head 未动」的分叉态；
+- 且第一步写回不经 ParseConfig——历史快照可能含现行词表已废值
+- （P1-1 幻影词表正是此类存量），脏配置可直接上 head。
+- publish 事务内同步工作副本 config_json（常规发布写回等幂；
+- 回滚因此一步到位，UpdateReviewPolicy 前置步整段删除）
+- 回滚前对快照 ParseConfig 复校验，与 publish 同一道 fail-closed 门
+- 回归 TestRollbackRecheckAndAtomicity：脏快照拒滚 400 零副作用 +
+- 合法回滚单事务后 head/工作副本同步
+- 同款两步模式在 hprofile/reviewbot/reviewflow 亦存在（复校验已有、
+- 原子性缺口留档后续批）。
+
+### fix(reposettings): findings_cap 0=不封顶放行（P2-3②）
+
+- Parse 的 `*v <= 0` 一律拒把文档化语义值 0 挡在门外：FindingsCapOr 契约
+- 0=不封顶、rpolicy schema 同款 0=不设限——repo 层无法把上层封顶热修回
+- 不封顶（三层叠缺一维表达）。findings_cap 下界放 0（负数仍拒）；其余
+- 旋钮 0 语义未定义维持正整数（throttle 0 拒为既有测试钉死行为，不动）。
+- 回归：Parse 0 值用例 + runner 三层叠回 0 用例。
+
+### fix(rpolicy): 绑定 upsert 原子化 + 绑定/删除双侧事务锚（P2-3①）
+
+- 原「读→分支→写」三步非原子：并发双插撞唯一索引 500；与删除路径
+- 「查绑定→软删」两步各留窗口（检查后被删/删后落绑 → 悬空绑定）。
+- upsert 改单语句 clause.OnConflict（仅覆盖 policy_id，created_by/
+- created_at 保留原绑定方）+ anchorPolicyAlive 事务锚（同事务行锁读
+- 策略存在且未删）
+- softDeleteReviewPolicy 收进事务：锁策略行 + 绑定计数权威拒删
+- （ErrConflict→409）+ 软删，与绑定侧同锁序（先锁策略行再动绑定表）
+- 串行化——绑定先落则删除数到绑定拒删，删除先落则锚读 404
+- 发布态校验留 service 信任锚（status 无回退路径：仅 publish 前进与
+- delete 终态，delete 已被锚覆盖）
+- service 补两处竞态出口映射：bind→ErrReviewPolicyNotFound 404、
+- delete→ErrConflict 409
+- 回归 TestReviewPolicyBindingTxAnchor 三出口钉死
+
+### refactor(storage): isDuplicateKeyErr 收编 gormx.IsUniqueViolation 单源
+
+- 判定逻辑上移 oekit/gormx（窄判据在案：类型化字段判定优先、文案仅作
+- 类型被抹掉时的精确兜底）。上游判定面严格更宽：多 gorm.ErrDuplicatedKey、
+- mysql "Duplicate entry" 文案兜底、pg "(SQLSTATE 23505)" 码邻接形态；
+- sqlite 分支以本仓同款 glebarez 纯 Go 驱动实证。23 个调用点签名不变，
+- dialect_test/samesha_guard 真实唯一索引撞库回归全绿。
+
+### feat(config): 配置文件层收编（oekit core/config 红利，ARGUS_CONFIG_FILE）
+
+- config_file.go：ARGUS_CONFIG_FILE 指向 YAML → core/config LoadFile +
+- WithStrict（未知键拒载+嵌套路径+拼写建议）→ OverlayMerge 叠加
+- 语义 = core LoadBootstrap 默认（文件优先于 env）；生产部署（k8s
+- ConfigMap/Secret env）不设该 env，文件层是本地开发/单机形态（批 2 结构体
+- env-tag 化后做 env 优先反转 ApplyEnvOverlay）
+- 失败语义：未知键 fail-fast（panic 启动失败——拼写错误不再静默用默认值，
+- 本层核心价值）/ 文件缺失降级 nil / 未设置 noop
+- config.go 头注释同步（"环境变量唯一配置来源"过时修正）
+- 测试 4 例：文件优先/env 补缺/严格模式拒未知键/缺失降级/unset noop
+- 门禁：83 包测试/lint/arch 0 0/docs-check/modcheck 全绿
+
+### fix(storage): 并发首启时 PG 租约表建型撞名不再判启动失败（42710）
+
+- 主干 Test#476 的「Tests (PostgreSQL)」job 红：TestOpenSchemaLeaseSerial 报
+- 并发 Open 副本 0 失败: storage: 初始化 pglease 失败:
+- ERROR: type "agentkit_lease" already exists (SQLSTATE 42710)
+- 根因：internal/storage/store_open.go 的 migratePGLease 重试谓词只认
+- isDuplicateKeyErr（唯一键冲突：MySQL 1062 / PG 23505）。而 PG 并发建表撞的是
+- **duplicate_object**（42710）——PG 日志原文：
+- CREATE TABLE IF NOT EXISTS agentkit_lease (
+- 两个副本并发首启同一库时，都过 IF NOT EXISTS 的存在性检查后各自建表，后者撞在
+- PG 为表自动创建的同名复合类型上 ⇒ 报 42710 ⇒ 不是唯一键冲突 ⇒ 旧谓词不认
+- ⇒ 直接上抛 ⇒ 一方 Open 失败。
+- 修法（只动判定面，不改 DDL、不改库表契约）：
+- 新增 isDuplicateObjectErr（dialect.go）：PG 42710 + "already exists" 文案兜底；
+- 新增 isRetryableLeaseMigrateErr（store_open.go）：唯一键冲突**或**对象已存在
+- ⇒ 可重试；migratePGLease 的重试循环改用它；
+- 收敛语义：重试一次时表已由对端建好 ⇒ CREATE TABLE IF NOT EXISTS 跳过 ⇒ 成功；
+- 5 次仍不收敛 ⇒ 原样上抛（fail-fast 语义不变）。
+- 判据与变异自证（实跑）：
+- 新增单测 TestIsDuplicateObjectErr / TestIsRetryableLeaseMigrateErr（双方言各一条）
+- ⇒ 变异 M1「重试谓词退回旧口径（只认唯一键冲突）」⇒ 判红 ✓
+- ⇒ 变异 M2「去掉 42710 判定」⇒ TestIsDuplicateObjectErr 判红 ✓
+- 新增 e2e TestMigratePGLeaseConcurrent（PG 矩阵，4 副本 × 8 轮并发建表）
+- ⚠ 诚实标注：该竞态窗口在本地 PG 上 12 次独立跑 0 命中（PG 的 IF NOT EXISTS 在
+- 本地会阻塞后重查），CI 负载下才偶发命中（本次即 CI 命中）⇒ 它是「真实路径」
+- 回归用例，不是确定性判据；确定性牙齿来自上面的谓词单测。
+- 本地验证（go1.27.5 + 本地 PG 16）：
+- go build ./... 退出码 0
+- go vet ./internal/storage/ 退出码 0
+- go test ./internal/storage/ 退出码 0（48s，带 PG 矩阵）
+- gofmt 全格式化
+
+### fix(rpolicy): 深度评审修复批——P1×2 + P2×2（advisory 消费接线丢失找回）
+
+- 深度评审（code-reviewer 源码级）结论 P0=0/P1=2/P2=7，本批修 4 条真伤：
+- **P1-1 report_template 词表幻影**：rpolicy 自持 standard|smooth|minimal
+- 与消费真源 reporttmpl（standard|analyst|minimal）漂移——smooth 全仓不存在
+- （配置静默无效）、analyst 反被 400 拒。对齐真源 + 幻影值拒绝回归测试 +
+- 修失实注释。
+- **P1-2 advisory/minImpactRisk 只写不读**：#184 合并 head=bc59896，
+- **cb2d312（4b 裁决面接线）丢失未进 main**——评审精准抓获。cherry-pick
+- 重落（decisionConclusion 5 参 + kDec 合并 + riskBelowFloor + 2 测试）；
+- 测试 fixture 的幻影值 smooth→analyst 同步修。
+- **P2-1 note 超 255**：MySQL 1406→500（hprofile/reviewbot/reviewflow 同款
+- 入口校验缺失）。入口 400（rollback 前缀计入）。
+- **P2-2 绑定拒删 fail-open**：查询失败时 err 被丢弃→绕过唯一防线留悬空
+- 绑定。改 fail-closed 500。
+- 评审确认无缺陷面：租户隔离/发布 CAS 四层防护/三层叠零值/severity 单源/
+- 锚反查边界/handler 注入/RBAC/DDL 对账。P2-3~7（upsert TOCTOU、findings_cap
+- 清空、回滚原子性、绑定读面授权、租户 purge 清单）留档待续。
+- 门禁：83 包测试/lint/arch 0/0/docs-check/modcheck 全绿。
+
+### feat(rpolicy): 批次 4b——advisory/minImpactRisk 裁决面消费接线（#16 后半）
+
+- decisionConclusion 加 advisory 参数：true=整任务降级 advisory——跳过
+- No-Go 分支（findings 不阻断裁决），零意见 Go / 有意见 CondGo；false
+- 保持原语义（回归用例钉住）
+- riskBelowFloor：任务影响风险 < 策略下限 → advisory 化；floor 空/任务
+- 风险未知（""）/词表外一律不触发——防静默漏审（与 workflow when 未知
+- 风险 fail-open 同口径）
+- assembleReport 接线：kDec.advisory = knobs.advisory ||
+- riskBelowFloor(impactRiskFromArtifacts(ptask.Artifacts), knobs.minImpactRisk)
+- ——两旋钮取或合并进本任务裁决口径（impact 解析复用 workflow_plan 现成
+- impactRiskFromArtifacts，零新解析）
+- 测试：TestDecisionConclusionAdvisory（4 断言）+ TestRiskBelowFloor
+- （6 用例：等档/高于/未知/空 floor/词表外）
+- 门禁：runner 全量/lint/arch 0 blocking 0 thresholds/docs-check/modcheck
+- 全绿
+
+### ci: retrigger workflows (push event missed)
+
+
+### chore(deps): tools 分叉升级 v0.21.0 + runtime 0.19 解锁（分叉墙破除）
+
+- **分叉基线 v0.17.1-0.20261129 → v0.21.0**（goproxy 拉包全量替换；
+- GitHub 断窗期 goproxy 通路可用）
+- 本地补丁核对：11 行两处——**InsecureTLS 透传上游已吸收**（v0.21.0:381
+- 内联 insecureTLS 判定，不需重放）+ gitcode ref 方言补丁重放
+- （case "gitlab","gitcode" → refs/merge-requests/<n>/head）
+- **runtime 0.13→0.19 解锁**（v0.19 依赖的 acpx/codexparse 包到位——
+- 分叉升级专项核心目标）
+- **kernel 钉回 0.95**：v0.96 整体删除 preset/gatecheck 包（acpxsandbox
+- 依赖，上游 breaking 无迁移去向——留待 acpxsandbox 适配 0.96 专项）
+- 随动：pkg 0.82/guardx 0.34 等；textx 弃用迁移 TruncNote→TruncWithNote
+- （9 文件，textx#131 更名）
+- 门禁：83 包测试/lint/arch 0 blocking 0 thresholds/docs-check/modcheck
+- 全绿（真退出码验证，非管道误报）
+
+### build: oekit 依赖地板追平（pkg/concurrency/logx/... → 最新，跨 org 地板波 matrix-tools reverse_floors 27 项）
+
+
+### chore(deps): 后端直接依赖追平第二批（20 项，两大跳钉回兼容版）
+
+- 升级：pkg 0.78/toolgate 0.18/obs 0.11.2/mcpkit 0.16/authx 0.19/concurrency
+- 0.46/data 0.28/gormx 0.17/tracing 0.7/skillkit/toolgate/rag/llm/agent/
+- mcp-go 1.9/**go-git-platform 1.2→1.13.2 大跳零破坏**/tracing/gormotel/
+- metrics/core/validatorh/x-tools。
+- **kernel 0.96/runtime 0.19 尝试后钉回兼容版**（v0.96 又迁 gatecheck/
+- preset 包去向待探 + runtime 0.19 依赖本地分叉 tools 缺失的 acpx/codexparse
+- 包——升级撞本地分叉墙，两跳留分叉升级专项）
+- 83 内部包测试/lint/arch 0 blocking 0 thresholds/docs-check（llms.txt 重
+- 生成）/modcheck 全绿
+
+### docs(openapi): DELETE /repo-policy-binding 重生成（CI drift 门禁抓获）
+
+
+### feat(rpolicy): 补 DELETE /repo-policy-binding 解绑路由（批次 3 前端接线缺口）
+
+- 前端解绑接口对齐发现后端缺 DELETE 路由（批次 2 只做了 PUT/GET/列表）：
+- IDL 第 12 路由 + rpolicy.thrift DeleteReviewPolicyBindingResponse
+- service DeleteReviewPolicyBinding（canManage 门 + reviewpolicy.unbind 审计）
+- handler 手填（query 三参）
+- RBAC authorizer 登记（admin 档）
+- 新生成 _Mw 空壳改 authMw（**e2e authz 探针第四次抓获匿名放行**——该
+- 门禁对 hz 每次 codegen 追加路由都是必检项）
+- 门禁：service 测试/e2e authz/lint/arch/docs-check 全绿
+
+### feat(rpolicy): 快照锚重放反查防漂移（#16 后半收官件）
+
+- loadAnchoredPolicyKnobs（包级函数）：按冻结锚 slug@vN 反查策略版本 config
+- （LastIndex @v 解析；坏锚/策略删除/版本不存在 → nil 调用方降级）
+- replayPlanSnapshot 接线：同 head 重放时锚反查冻结 policy 独有维度
+- （advisory/minImpactRisk/policyAnchor）——绑定在两次运行间变化不漂移
+- （ReviewPlanSnapshot 同语义）；锚不可得告警降级当前解析值不阻断重放
+- （锚是防漂移增强非闸门）
+- 保守边界：severityFloor/findingsCap/reportMode/reportTemplate 是
+- 「policy 提供、repo 可热修」维度，loadTaskKnobs 合并后无法区分来源，
+- 不回滚（宁保守——repo 热修优先级更高，回滚会破坏热修语义）
+- 测试 TestLoadAnchoredPolicyKnobsNoDrift：v1→v2 发布变更后锚仍锁 v1
+- 独有维度 + 坏锚/不存在版本 nil 降级
+- 门禁：runner 全量/lint/arch 0 blocking 0 thresholds（god object 红按
+- playbook 修：loadAnchoredPolicyKnobs 方法→包级，Runner 实质 26→25 回
+- 阈值内）/docs-check/modcheck 全绿
+
+### feat(rpolicy): ReviewPolicy 版本化批次 4——taskKnobs 三层叠消费接缝（#16 后半）
+
+- taskKnobs 三字段：advisory / minImpactRisk / policyAnchor（快照锚）
+- runner_rpolicy.go 加载器：坐标绑定→发布校验（信任锚 fail-open 降级到
+- 默认——绑定层是增强面非闸门面）→rpolicy.ParseConfig 严格解析
+- 三层叠解析接线：实例默认 < 绑定 policy@version < repo_settings KV——
+- policy 值作 repo 的 Or() default（repo 显式设置时覆盖、未设置维度保持
+- policy 值=分维度叠加而非整体替换；信任分层红线不动）
+- 快照锚落 artifacts：reviewPlanSnapshot.PolicyAnchor=slug@version（报告
+- 可追溯本任务策略基线；重放反查防漂移留后续增强）
+- 拆文件：loadTaskKnobs 从 runner_impl_workflow.go（407>400 撞阈值）拆出
+- runner_knobs_load.go（playbook：包级实现整体挪出）
+- arch requires 登记 runner→rpolicy（第四道门）；docs 重生成
+- 测试 5/5：三层叠生效/repo 覆盖 policy/分维度保持/未发布信任锚降级/
+- 无绑定默认
+- 门禁：runner 全量/lint/arch 0 blocking 0 thresholds/docs-check/modcheck
+- 全绿
+
+### feat(rpolicy): ReviewPolicy 版本化批次 2——service+IDL 11 路由全链（#16 后半）
+
+- IDL：rpolicy.thrift（投影 4 结构+响应壳）+ argus.thrift ReviewPolicyService
+- 11 路由（8 策略 CRUD/发布/回滚/版本 + 3 仓库绑定）
+- hz codegen 后 11 个新 _Mw 空壳全改 authMw（hprofile 匿名放行教训——e2e
+- authz 探针 401 全过实证）；query 手读（hz 多参只绑第一参数）
+- handler 手填 11 个（64KB 限长/JSON 解析/version 校验）
+- service 层三件：导出+toIDL 投影 / impl 策略面（canManage 权限门+ParseConfig
+- 严格校验+发布前复校验 fail-closed+审计 reviewpolicy.*）/ impl 绑定面
+- （**信任锚 rpolicyAnchorPublished：未发布策略拒绑 409**）
+- RBAC 双登记（service_auth 前缀 + service_authorizer 11 行路由表）
+- arch requires 登记 service→rpolicy（第四道门）
+- service 测试 3 例：权限门/词表校验/发布 CAS/回滚新 head/版本历史降序/
+- 信任锚未发布拒绑/绑定拒删/软删后锚点失效
+- 真 bug 修复：重复 slug SQLite 2067 未归一→500（应 409），isDuplicateKeyErr
+- 三方言归一 ErrConflict
+- 门禁：service+storage 测试/lint/arch 0 blocking/docs-check/modcheck/
+- openapi-gen/docs 重生成全绿
+
+### feat(rpolicy): ReviewPolicy 版本化批次 1b——存储三表落地（模型+DDL 双登记+门面+单测）
+
+- storage 三模型：ReviewPolicy/_versions/_bindings（租户列首列唯一索引，
+- #87 纪律）；autoMigrateModels 单源登记
+- schema.sql 三表 DDL：TestSchemaSQLMatchesAutoMigrate 对账逐字段绿
+- （批次 1a 教训闭环：DDL 与模型同批进）
+- 门面（rpolicy_store.go）：类型/常量/一行转发壳（god-object 阈值纪律）
+- impl（hprofile 同款事务模板）：CRUD 软删排除 / 发布 CAS（withWrite+
+- Transaction+行锁+RowsAffected 双保险）/ 版本历史 current 取 / 绑定
+- upsert 幂等换绑坐标唯一
+- 存储单测 3 例：CRUD+发布 CAS 冲突+版本历史 / 软删排除且软删后版本可查
+- （hprofile 教训）/ 绑定幂等换绑解绑
+- 门禁：storage 全量 / lint / arch 0 blocking / docs-check 全绿
+
+### fix(rpolicy): 批次 1a 门禁修复——撤 DDL 先行（对账门禁抓获）+ docs 重生成 + baseline 登记
+
+- TestSchemaSQLMatchesAutoMigrate 当场抓获「三表 DDL 无 Go 模型/登记」：
+- DDL 撤回，随批次 1b 模型+autoMigrateModels 双登记一起进（单源纪律的
+- 对账门禁按设计生效）
+- make docs 重生成 ARCHITECTURE.md/llms.txt（policy 变更后漏跑写盘）
+- coverage-baseline.json 显式登记 severity(1.0)/rpolicy(0.951)
+- MySQL Tests 1062 判定=既有 CI flake（四处全在既有包、本地三方言绿、
+- 与本批改动无涉）
+
+### feat(rpolicy): ReviewPolicy 版本化批次 1a——severity 单源上移 + 策略 schema + 三表 DDL（#16 后半 / V13.4）
+
+- internal/severity 新包：词表/权重/地板判定单源（此前 reposettings 词表、
+- runner severityRank、evalq 表序三处手写漂移风险）；行为与既有实现逐字
+- 兼容（非法地板全保留/未知档位静默）；evalq 为 L0 零依赖红线仅注释对照
+- internal/rpolicy 新包：argus.review_policy/v1 严格解析（未知字段/尾随/
+- 64KB/词表全单源），95.1% 覆盖；零值=各维度不设限
+- reposettings/runner 词表消费改指 severity 单源（前端降序契约不变）
+- schema.sql 三表 DDL 先行（review_policies/_versions/_bindings）；
+- Go 模型与 AutoMigrate 登记随批次 1b
+- 设计稿入库 docs/superpowers/specs/2026-12-11-review-policy-versioning-design.md
+- （四批次拆分：1b 存储+模型 / 2 service+IDL / 3 绑定面 / 4 taskKnobs 消费）
+- policy 三处登记（modules+scan_roots+requires）全绿：arch 0 blocking /
+- lint / docs-check / modcheck / 新包覆盖 ≥70%
+
+### fix(deps): kernel/egress 弃用门面迁移至 guardx/sandbox（kernel v0.95 SA1019）
+
+- kernel v0.95 将 egress 门面标记弃用（弃用注释指路 guardx/sandbox，
+- 符号为编译期同型别名）。acpxsandbox 5 文件迁移：
+- import kernel/egress → guardx/sandbox（无名，沿用 sandbox 包名）
+- 引用面符号更名：Spec→EgressSpec、Mode→EgressMode、
+- ModeUnrestricted/Proxy/Denied→EgressUnrestricted/EgressProxy/EgressDenied
+- 字段访问保持 g.egress.Mode（EgressSpec.Mode 字段名未变）
+- lint（SA1019 清零）/ vet / 包测试 / arch 0 blocking / docs-check /
+- modcheck 全绿。
+
+### fix(impactview): kustomize 路径引用边校准为 RelSource（文件装载语义）
+
+- appendScriptGraphEdges：.yaml/.yml/.tpl 的 srcs 边此前误记 RelImport——
+- kustomize resources/patches 引用与 shell source 同为「文件装载」语义，
+- 校准为 RelSource（43 实弹 lang-live-test 仓发现：边 rel=import）
+- 测试：TestRepoMapYAMLPathRefSourceAggregates（跨目录 kustomize 引用按
+- RelSource 聚合）
+- 注释同步（聚合口径：shell/YAML-Helm=RelSource，py/js/ts/rust/jvm/c/Vue=RelImport）
+
+### chore(deps): 上游依赖追平批（pkg 0.76 / kernel 0.95 / guardx 0.32 / textx 0.14.1 等 12 模块）
+
+- pkg 0.71→0.76、goagent-kernel 0.85→0.95、middleware 0.27.2→0.30.1、
+- concurrency 0.43.2→0.45、guardx 0.30.1→0.32、textx 0.14.0→0.14.1、
+- queue 0.13.0→0.13.2、timertask 0.6.3→0.6.4，hertz/authx/bootstrap/registry/
+- logx/tracing 随动（runtime 已最新，tools 保持本地分叉）。
+- 编译零破坏；全量门禁绿（-race 全量 / covergate global=0.749 / arch 0
+- blocking / lint / docs-check / modcheck）。
+- 解禁点侦查（防重探）：textx .vue 仅进 ChunkExts/extLang（ScanExts 未收录，
+- 本地 vueExts/yamlExts 维持）；guardx v0.32 仍无 sandbox SessionID/OnEvent
+- （V11 B2-b 维持阻塞）；pkg 新增 envx 不收编（ChildEnv/SanitizeEnv 已覆盖，
+- 冲突拒绝型合并无对应手写面）；kernel v0.95 仅退役 skilldisclose（零消费）。
+
+### fix(test): R5 后覆盖棘轮回补 + lint 修复
+
+- progress：NewEventID 加 uuidFn 测试缝（crypto/rand 失败单测不可注入），
+- 补唯一性 + ev-<纳秒> 退化回归；包覆盖 0.25→1.0（R5 删 Bus 后基数骤减）
+- pollertask：publishCreated 补 nil 任务直返与 outbox 落库失败降级本地 Bus
+- 两分支回归；包覆盖 0.891→0.915（≥基线 0.906）
+- gofmt 四文件（R5 落盘未格式化，lint 门禁红）：assemble/eventfanout/
+- event_outbox/wake_test
+
+### fix(events): 首次 SSE 连接不从基线起游标（订阅窗口内新事件不被跳帧）
+
+- 无游标连接改为 live-only：游标从 0 起接受实时帧。若收敛到取基线时的最大
+- outbox ID，订阅先于取基线窗口内落库、随后经 fanout 实时发布的事件会因
+- ID ≤ 游标被 Cursor 永久跳过。越界游标仍收敛到当前最大 ID。
+
+### test(events): R5 单序扇出/游标回放回归 + schema/设计稿收口
+
+- 同实例不重复、跨实例送达、delta 按 instance_id 跳行
+- outbox 行 ID 单调 + 实例归属；SSE 回放基线/合法游标/越界/nil store/
+- delta 过滤/授权过滤表驱动
+- 现有控制面/终态漏斗/轮询测试改断言 outbox（事件不再本地直发）
+- schema.sql event_outbox 增 instance_id；设计稿 Phase 3 收口（R4 实态 +
+- R5 实施 + subhub 不适用评估）
+
+### refactor(events): R5 outbox 单序扇出 + oekit/pkg/sse 游标回放
+
+- 状态事件只落 outbox，本实例 fanout 按行 ID 单序发布（SignalWake 保本地
+- 毫秒级送达）；agent.delta 维持本地即时 + 跨实例回灌，按 instance_id 跳过
+- 本实例行——EventSeen 手写去重环删除
+- outbox 增 instance_id 列；AppendOutboxEvent 返回单调行 ID
+- /events 接入 pkgsse.ParseCursor/ReplaySinceCtx/Cursor：Last-Event-ID
+- 断线回放（状态事件，delta 不回放），实时帧写 SSE id 游标
+
+### chore(skills): checksums 重生成（tools.md 语言清单同步）
+
+
+### feat(impactview): YAML/Helm 词法图层（语言支持批第二片）
+
+- yamlExts（.yaml/.yml/.tpl）：deploy-kit 类仓库主体是 chart/kustomize
+- YAML——此前零边（2026-12-04 非 Go 仓低信息图面同病）；.tpl=Helm 命名模板
+- helper（define/include 主战场）
+- parseYAMLScript：Helm define→defs、include/template 完整名→tokens
+- （caller 边机制 tokens∩defs 原样复用，零图面改动）；kustomize
+- resources/patches/bases 列表项与 patches[].path → srcs（source 反向闭包）
+- resolveYAMLRel：仓内相对解析（显式 .ya?ml 或补扩展候选；URL/越界不入图）
+- 口径同步：get_repo_map 描述 + lang_sync 断言 + skills tools.md
+- 测试：define/include/路径引用三类词法面带断言
+
+### feat(impactview): Vue SFC 词法影响边支持（语言支持批首片）
+
+- textx ScanExts 未含 .vue——Vue SFC 是前端仓主体，缺边让影响面退化文件级
+- 孤岛；本地扩展面 vueExts（上游 textx langcap 收录后删除）：
+- scanScriptPaths 走 hasScanExt（ScanExts ∪ vueExts）
+- parseVueScript：剥离 <script>/<script setup> 块交 JS 解析器（文件级相对
+- import；模板/样式块不参与）；resolveJSRel 候选补 .vue
+- 描述/口径同步：get_repo_map 多语言清单加 Vue + lang_sync 测试断言 +
+- skills/argus-mcp/references/tools.md
+- 测试：SFC import 边（.vue 组件/.ts 模块/裸名不入图）+ 扫描收集面
+
+### fix(report): 决策简报结论与必做清单语义自洽（43 实弹校准）
+
+- decisionConclusion 增加意见总数判据：comment 且零意见 → Go（图例「有条件
+- Go=可合入但须完成必做清单」要求清单存在，零意见时归 Go 才自洽）
+- 必做清单确定性兜底 ensureDecisionChecklist：LLM 输出（无阻断项）占位但
+- 存在意见时，按 severity 降序从 findings 规则派生清单项（决策面可复算，
+- 同结论段纪律）——修复 43 实弹 run2「有条件 Go+（无阻断项）」措辞张力
+- 提示词校准：medium 及以上未解决意见必须逐条列出动作，仅零意见时允许
+- （无阻断项）
+- 测试：结论规则新增 comment-零意见/comment-有意见用例；新增清单兜底
+- 表驱动（占位派生/实质保留/无意见保留/无该节保留）
+
+### fix(storage): PG 矩阵三红修复——pglease 并发建表竞态重试 + 租约测试方言分流
+
+- Open 的 pglease.Migrate 包 migrategPGLease 重试：并发首启时 PG 的
+- CREATE TABLE IF NOT EXISTS 仍可能撞 pg_type 唯一键（23505，PG 已知竞态），
+- 幂等 DDL 语义下重试收敛（isDuplicateKeyErr 判定，非重复键错误直传）
+- TestEnsureMigrationAppliedFencing / TestLeaderLeaseAtomicity 的「直改租约
+- 行」改方言分流 helper（forceLeaseHolder/expireLease：PG 走 agentkit_lease
+- 的 key 列，其余走 leader_leases.lease_key）
+- SQLite 本地全绿；PG 由 CI Tests (PostgreSQL) 矩阵复验
+
+### refactor(storage): Phase 2 R3——PG 租约切 oagentkit/queue/pglease（破坏性）
+
+- PG 形态（43）Store.TryAcquire/Release 委托 pglease：agentkit_lease 表、
+- DB 时钟、fencing token 单调代际；Open 的 PG 分支装配并 Migrate，失败 fail-fast
+- SQLite/MySQL 保留手写 leader_leases 条件更新路径（方言分流，行为零变化；
+- leader_leases 在 PG 遗留一版只读后退役）
+- 方言分流收进包级 tryAcquireStore/releaseStore（导出方法保持一行转发壳，
+- god-object 实质方法阈值纪律）
+- 测试：三方言租约语义（抢占/他人被拒/续约/释放可再获取）+ PG 门控断言
+- 租约行落 agentkit_lease
+- 设计稿 Phase 2 定论：R2 收编面不成立（上游 outbox 单消费者 claim/ack vs
+- argus 多实例扇出事件日志，语义正交）、R7 不适用 k8s（CronJob 独立于进程），
+- 均与 R6 同理保留手写并留评估依据
+
+### style(bootstrap): gofmt polltask_test
+
+
+### test(bootstrap): polltask 装配/ensure 单飞覆盖（修复单包覆盖 55.4→57.5，超 56.3 基线）
+
+
+### chore(cover): 基线随包改名 poller→pollertask（74.5%→90.6%，新包门 70% 达标）
+
+
+### chore(policy): dependency_direction.ext_prefixes 登记 github.com/oekit/timertask
+
+
+### docs: docgen 同步 poller→pollertask 模块表
+
+
+### refactor(poller): Phase 1 poller→oekit timertask 收编（破坏性）
+
+- internal/poller 删除，新增 internal/pollertask：业务语义（租户反查/分页/
+- 404 三振冷却/dedup 建任务/SSE 广播）原样保留为 pollOnce handler 体
+- 调度面由 oekit timertask/local cron 调度器接管：Register(sched, interval)
+- @every 注册 + 选主门控；poller.Start/Stop API 删除
+- POLL_INTERVAL<=0 总闸：调度器不创建不启动（等价旧实现不拉 ticker）；
+- POLL_REPOS 清单语义不变
+- webhook ensure 巡检并入同一调度面（@every 6h，仅轮询形态环境；启动期
+- 一次性 ensure 与租约单飞逻辑抽取为 runWebhookEnsureLeased 共用）
+- 依赖：oekit/timertask v0.6.3（直接依赖）；architecture-policy 模块
+- poller→pollertask + bootstrap requires 更新
+- 测试：targets_test 改为 Register+调度器形态（选主门控/非法间隔 fail-fast）；
+- e2e 轮询回归改走调度器实例
+
+### docs(spec): 深重构设计稿——执行/事件/租约面向 oekit+oagentkit 收编（R1-R7 分相位）
+
+
+### test(adaptercompat): #22 Harness Adapter 兼容测试套件
+
+- 统一契约矩阵：构造 → Manifest 身份 → Harness Describe → 有界调用（20s 上界）
+- → 终态词表收敛（execution 七态）→ 完成/取消语义（终态后 Cancel=false）
+- 环境自适应：acpx 二进制缺失（ErrBinaryMissing）/cli 无 ARGUS_COMPAT_OCR = skip
+- 随环境点亮；builtin（stub runner 零 LLM）恒参与
+- 实弹开关 ARGUS_COMPAT_LIVE=1（cli/acpx 真二进制调用）；ARGUS_COMPAT_OCR 指定
+- cli 可执行文件
+- 门禁：本地 builtin 全矩阵绿；lint/arch 0 blocking
+
+### feat(observability): #14 Run/Attempt 统一观测读面（GET /tasks/:taskId/run）
+
+- 手挂路由（learnings 同范式，Bearer + AuthzGateTask；HandRouteList/探针登记）
+- 聚合四路事实：任务身份（attempt/trace）→ ReviewPlanSnapshot 冻结计划 →
+- 编排/委派画像 → usage_events 按 attempt 保序聚合（calls/in/out/cached/cost）
+- attempt_id 兜底落库（ArtifactAttemptID，best-effort；主判据 usage_events）
+- 可见性与 /tasks/:taskId/stages 同语义：域外任务按不存在处理
+- 门禁：test -p4 ./... 全绿、race（service/dispatch/runner）绿、arch 0 blocking、lint 绿
+
+### chore(ci): retrigger workflow (push event lost during GitHub incident)
+
+
+### test(dispatch): GateCanceled 用例先占满槽位再取消（修 CI flake：双就绪 select 随机走 acquire）
+
+
+### style(idl): idl-gen 同步 goimports 格式（修 CI IDL drift）
+
+
+### feat(review): V13.1 正确性收口 + V13-c 编排扩展 + HarnessProfile 垂直切片
+
+- V13.1 执行正确性（外部评审 P0）：
+- Harness 生命周期接管 delegated 主链：bootstrap 装配 Registry，
+- dispatch.RunViaHarness（Start→Result，预算/熔断/并发/best-of-N 与 native 同源）
+- PluginHarness 加固：请求摘要幂等、执行/事件上限+TTL、EventTruncated 哨兵、
+- 执行 ctx 与调用方解耦、Cancel/超时强制终态、事件类型透传、Usage→Outcome→artifact
+- 委派需求基线：requirement 任务 R1 冻结 AC（ID/文本逐条保留）+ acpx envelope
+- 契约（argus.harness.review/v1）+ compliance_report 全覆盖核验，缺失即任务失败
+- ReviewScope 对账：Argus 生成范围基数/文件身份，delegated Coverage=nil 判失败，
+- 自报分母与范围不一致/缺口未说明/越界 skipped 全部拒绝
+- DAG：条件过滤保留显式 skipped 节点，required 依赖传播；触发器增 match any/all
+- ReviewPlanSnapshot：任务级冻结 workflow/bot 版本+head SHA，重试不漂移口径
+- V13-c 编排扩展：
+- delegated Bot 可作为工作流步骤（经 Harness 生命周期执行，基线/覆盖核验同上）
+- 步骤级 token 预算 limits.max_tokens_per_step（子预算受任务剩余钳制，用量回灌
+- 任务累计器并入步骤摘要）；WorkflowStepSummary 增 Delegated/TokensUsed
+- min_impact_risk 风险路由：buildPluginTask 先行使 impact snapshot 计划期可见，
+- 风险下限门（未知风险 fail-open）；快照重放不重估
+- best-of-N 聚合修复：Coverage/Usage 不再丢失；envelope 产物语义一致才保留
+- HarnessProfile（argus.harness_profile/v1 垂直切片）：
+- internal/hprofile 契约（词表复用 bot，model 保留位 fail-closed）
+- harness_profiles/harness_profile_versions 两表（发布 CAS、软删、schema.sql 同步）
+- Bot 引用 harness_profile：执行画像整体以 profile 为准，缺失/未发布/harness
+- 不匹配 fail-closed；计划快照冻结 profile slug@version
+- HTTP 管理面 8 路由（IDL hprofile.thrift + hz）+ RBAC 双登记 + audit +
+- OpenAPI；e2e authz 探针抓获 hz 空 mw 匿名放行（已全部 authMw）
+- 门禁：go test -p4 ./... 全量、改动包 -race、make arch 0 blocking、lint、
+- cover global=0.749/72 包（hprofile 93.9%）、docs/docs-check、OpenAPI 全绿
+
+### fix(workflow): dry-run 不把在飞任务复用结果冒充试跑（409）
+
+
+### docs(roadmap): V13 状态同步（a/b 已落地，c 未做）
+
+
+### feat(workflow): V13-b 工作流 dry-run（未绑定可试跑，零副作用）
+
+- POST /workflows/:workflowId/dry-run 异步建 dry_run 任务
+- 新增 workflow_override artifact：runner 只接受 dry-run 任务，严格解析
+- {workflow_id,version}；已发布快照，version=0 跟随 current_version
+- 试跑跳过仓库绑定/互斥与 Bot triggers，保留 workflow when 条件
+- 全部 requirement 角色的工作流建 requirement_compliance 任务，否则 code_review
+- 权限 admin + 审计 reviewworkflow.dry_run + authorizer 路由登记
+- 单测/e2e/race/arch/lint/cover 全绿；spec 记录 required 决策（不引入）
+
+### fix(workflow): 报告避免重复渲染 BotSummary 与工作流行
+
+- 工作流任务同时设置了 out.BotSummary（workflow:...）与 Workflow 摘要，
+- 报告出现两行。渲染层改为 Workflow 非空时只渲染「工作流」行。
+
+### fix(workflow): 更新时拒绝修改 slug（显式提示克隆）
+
+
+### fix(workflow): Bot 绑定时也拦截已绑工作流的仓库（双向互斥）
+
+- V13-a 绑定互斥此前只有 workflow 侧检查 Bot 绑定；这里补齐 Bot 侧检查，
+- 同仓已绑 workflow 时 BindReviewBot 直接 409。补反向互斥测试。
+
+### docs(v13): 设计稿入库并回填 V13-a 实施状态（PR #167）
+
+
+### feat(workflow): V13-a Review Workflow 注册面 + DAG 并行/串行执行
+
+- internal/reviewflow：argus.workflow/v1 严格解析、DAG 校验/拓扑分层、
+- 8 步/并行度上限、3 个内置模板（parallel/serial/cross-review）
+- storage：review_workflows / review_workflow_versions /
+- review_workflow_bindings 三表 + 发布 CAS + 软删级联停用绑定；schema.sql 对齐
+- IDL/service：ReviewWorkflowService 15 条路由（CRUD/发布/回滚/克隆/导出/
+- 导入/模板/版本/绑定）+ RBAC 三处登记 + 审计 reviewworkflow.*；绑定与 Bot
+- 绑定互斥（fail-closed，同仓最多 1 个 workflow）
+- runtime：runner 解析 workflow 绑定 → OrchestrationStep 计划；R4 按 needs
+- 拓扑分层、层内 max_parallel 并发执行单 Harness Bot；cross_review 注入上游
+- findings（builtin/acpx 提示词消费）；全部 outcomes 走既有 Merger/R5
+- 报告：执行引擎行新增「工作流：slug@vN（步骤 id=bot@vVer（status，findings）…）」
+- 验收：reviewflow/storage/service/runner/requirement race 全绿；e2e
+- ReviewWorkflow 全链绿；cover global=0.745/71 包；arch blocking=0
+
+### perf(reviewbot): 覆盖层快照延后到确认有候选 Bot
+
+- 无绑定仓库（绝大多数）不该为 SelectionEnv 付一次 plugin_overrides DB 读；
+- env 创建移到 binding/triggers 过滤之后。补回归测试断言 reads=0。
+
+### perf(reviewbot): 热路径优化 + best-of-N 并发写 race 修复
+
+- fix: botPlugin.Invoke 先克隆 task.Artifacts——best-of-N（max_review_n>1）
+- 会把同一 task 并发传给包装器，直写共享 map 触发 concurrent map writes
+- （-race 实测旧实现 6 处 DATA RACE；新测试 TestBotSelectionBestOfNArtifactsIsolation
+- 同时在未修复版本可稳定复现）。克隆同时避免 Bot 注入物泄漏回调用方。
+- perf: SelectionEnv 整任务一次覆盖层快照——N 个绑定 Bot 原来各读一次
+- plugin_overrides，现 O(N)→O(1)，且同任务内生效值视图一致；
+- BotSelection/HarnessSelection 保留 ctx 便捷入口（单次读）。
+- perf: Bot 发布版本配置缓存（botID@version，上限 256，超限整表清零）。
+- 版本快照不可变，命中后省一次 DB 快照读 + JSON Parse/Normalize。
+- benchmark：warm 126.8µs vs cold 283.1µs（2.23x），alloc 188 vs 323。
+- test: 覆盖层单次读、缓存命中/失败不落缓存、冷热对照 benchmark。
+
+### fix(ci): 版本一致性门禁兼容 sha- 镜像 tag
+
+- k8s20 清单切到 main CI 的 sha-短码镜像后，原门禁只认 vX.Y.Z 且
+- set -e 下 grep 无匹配会静默退出。改为双形态正则（vX.Y.Z|sha-短码）
+- 并对无匹配 || true；本地门禁恢复绿。
+
+### chore(k8s20): 钉版 V12 镜像并沉淀 hostPath 换芯覆盖教训
+
+- 后端/迁移 Job → ghcr.io/yi-nology/argus:sha-9ffcde4
+- 前端 → ghcr.io/yi-nology/argus-frontend:sha-89f0f89
+- README 标注禁止 hostPath bin 挂载 /app/argus（会覆盖镜像二进制，
+- 升级后 /version 仍报旧版本；V12 升级踩坑实录）
+
+### test(reviewbot): 补 events 触发分支（命中/不命中/空 eventType）
+
+
+### fix(reviewbot): 绑定拒绝 triggers 全空的 Bot（永不触发=静默空转）
+
+- 设计 §11.1 明确 triggers 全空 = 永不触发；绑定这类 Bot 只会让该仓
+- 每次任务都跳过 Bot 审查且无任何提示。绑定前读当前发布版本快照校验，
+- 全空返回 409 并给出配置指引；发布仍允许（草稿态可先存后配）。
+
+### fix(reviewbot): 补齐 V12 深度测试发现的契约缺口
+
+- triggers：绑定 Bot 按设计 §11.1 匹配 paths/labels/events（任一命中；
+- 全空永不触发）；全不命中时显式空选择集，R4 不回退 SelectCtx
+- 删除：软删除级联停用绑定（保留行不物理删），避免 stale 绑定让仓库
+- 任务永久 fail-closed
+- 版本历史：软删除后 ListVersions 仍可查（设计 §12），无版本才 404
+- 执行画像：timeout/max_review_n 接线到 native/delegated 的 manifest
+- 副本（不污染 Registry 共享登记）
+- model/sandbox：未接线能力 fail-closed（设计 §10.3），publish 最后
+- 一闸复校验 harness/角色/执行画像
+- slug 冲突文案澄清已删除 Bot 的历史保留
+
+### fix(reviewbot): BotSelection/HarnessSelection 复用插件覆盖层生效值
+
+- V12 运行期显式选择 harness 不走 selector，此前只看 plugins.yaml 装配值，
+- 导致 yaml 停用但 /agents 覆盖启用的 harness 被误判不可用（43 实测：
+- correctness 停用 + 覆盖启用 → bot 任务失败）。现抽 Dispatcher.harnessEnabled
+- 与 selector.effectiveEnabled 同语义：Unavailable 恒 false，覆盖行接管生效值；
+- BotSelection/HarnessSelection 增加 ctx 透传 provider。
+
+### docs(roadmap): 回写 Harness-native 路线（V11–V15）现状校准，对齐总纲 #148
+
+- ## 为什么
+- 总纲 [argus-service#148](https://github.com/yi-nology/argus-service/issues/148) 的
+- 「现状校准」是 **2026-12-06 源码核对**的快照，当列的五个缺口已有三个闭合、
+- 一个部分闭合，但仓内**没有任何文档记录这件事**：
+- 规划稿 `docs/design/roadmap.md` 的基准还是 2026-11-25 / `main@270a8da`，
+- 整篇没提 Harness-native 路线 ⇒ 人读规划稿看不到这条正在跑的路线；
+- V11 设计稿 §11.1 只记到 B1–B3 + 报告标签，**V12a（PR #161）与质量治理
+- （证据等级 E0–E3）两批落地没有进落地状态表**，连「遗留」那一行都不准。
+- ⇒ 结果是：**总纲的缺口表与仓内文档两头对不上**，下一个接手的人只能从 git log 里刨。
+- ## 改动
+- ### `docs/design/roadmap.md`
+- 新增一节「Harness-native 路线（V11–V15，2026-12-06 起）」，只回答**路线级**问题
+- （总纲的五个缺口各自什么状态），与批次级的 §11.1 分开，避免重复建设：
+- | 缺口 | 状态 |
+- |---|---|
+- | 1. `AgentPlugin.Invoke` 同步调用 | 🟡 部分闭合（契约层已具备，插件接缝仍同步，ACPX 透传卡上游 guardx） |
+- | 2. `plugin.Result` 无显式执行状态 | ✅ PR #152 |
+- | 3. 没有 ReviewBot 实体 | ✅ PR #161 |
+- | 4. 没有 Runner / 分布式执行平面 | ⛔ 未闭合（属 V14） |
+- | 5. best-of-N 把「复现」升严重度 | ✅ PR #153 |
+- 另附「本路线当前未闭合项」表（B2-b 阻塞 / 真实 Harness 实弹 / V12 余下 / V13–V15 未启动）。
+- ### `docs/superpowers/specs/2026-12-06-harness-native-v11-design.md`
+- §11.1 落地状态表补两行（V12a PR #161、质量治理 `30693d4`），
+- 「遗留」一行改为指向 V12 余下与路线级 V13–V15。
+- ## 边界
+- **只改文档**：无代码变更 ⇒ 版本一致性门禁五处口径（Chart/README/CHANGELOG/
+- docs/releases）未动，仍自洽。
+- **不新增范围**：不写 V13–V15 的计划，只标「未启动」；不替总纲拍板任何选型。
+- 校准的每一条都给了可复核的源码路径或 PR 号，不是散文结论。
+
+### test(bot): dotdot 断言跟错误文案（上级目录段）
+
+
+### fix(reviewbot): PostgreSQL 迁移兼容（type:text + MySQL longtext 升级）+ staticcheck ST1005
+
+
+### feat(quality): 证据等级 E0-E3 报告/API/指标贯通
+
+- plugin.EvidenceLevel：四态映射 E0-E3（invalid→E0、unverified→E1、
+- structurally_valid→E2、verified→E3；有 evidence 文本未核验→E1；E4 保留给测试/
+- 工具复现）
+- 报告：证据行追加「（E3 内容对账通过）」后缀（report_evidence.go 拆出过 400 行）
+- API：MCP findingDTO + GetTask Finding 增 evidence_level（findings.thrift 字段 8）
+- 指标：argus_findings_evidence_total{level,status,tenant}（obs_evidence.go + plugin hook）
+- 文档：design.md / architecture-deep-dive.md 指标表登记
+- 测试：EvidenceLevel 映射、报告后缀、证据接线（ctx 透传）
+- 门禁：build/arch/docs-check/OpenAPI/IDL 稳定；plugin/reportview/obs/
+- workflow-requirement/service 全绿；covergate global=0.746/70。
+
+### feat(reviewbot): V12 Bot Studio 后端——注册面/绑定/advisory/试跑
+
+- V12-a 注册面：
+- internal/bot：argus.bot/v1 schema、词表、严格 ParseConfig（未知字段/尾随/64KB）、12 内置模板
+- storage 三表：review_bots / review_bot_versions / review_bot_bindings；CRUD/软删/租户/发布事务（行锁+版本 CAS）
+- IDL reviewbot.thrift + master service：注册 12 路由 + 绑定 3 路由 + 试跑 1 路由
+- service/RBAC/审计：canManage 写、requiredScope/routeAuthzMatrix/authMw 三处登记
+- V12-b 运行时：
+- Finding.Advisory（不入指纹）；VerdictScoped 跳过；Merger 同题 blocking 优先；报告标注「建议，不阻断合入」
+- dispatch.BotSelection：已装配插件包装成 bot:<slug>（instructions 注入 + advisory 标记）
+- Runner.resolveReviewBots：native 显式选择集替代 SelectCtx/互斥；delegated 覆盖 repo 旋钮；混绑/多 delegated/未发布 fail-closed
+- WorkflowOutput.BotSummary → 报告「审查 Bot」行
+- V12-c 试跑：
+- POST /bots/:botId/dry-run → CreateTaskDirect(dryRun=true)，返回 task_id
+- artifacts BotOverride 让 runner 只跑指定 Bot/版本（不依赖仓库绑定）
+- 验证：
+- go build ./... / go vet / make arch / make docs-check / OpenAPI / IDL 重生成全绿
+- dispatch/runner/workflow-requirement/reportview/domain/plugin/service/storage/e2e 全量绿
+- make cover：global 0.746 / 70 包
+- e2e：创建→发布→绑定→列表→试跑→回滚→导出→导入→克隆→模板→版本→解绑→删除
+- 未部署任何环境。
+
+### fix: 三轮深入迭代审计缺陷收口（合并门/鉴权/审计/完备性缺省） (#160)
+
+- * fix: 合并门/审计/鉴权语义五处缺陷收口
+- request_changes 一票否决改 verdict 全集 OR 判定（早期 RC 不被后期 approve 遮蔽）
+- mergeEligibility/decision-basis 读面放 read 档（v10.0.0 契约此前被 /merges 前缀一刀切 admin 拦死）
+- DryRun 任务不再进修复推送环（G6 零副作用：commit/push/开 PR/confirm 落票全跳过）
+- confirmApply 审计留痕移到 CAS 回报之前（远端已 Applied 不得因并发对账 409 吞掉）
+- CountBlockingFindings/BlockingOpen 排除人工处置行（与 basisAdvice「明确忽略可解锁」同口径）
+- fixPushPreview Cfg nil panic、mergeReconcile 回旧内存状态、TransitionMergeOp CAS 吞错
+- markPrintsStale 复现清自动 addressed 归因（人工 ignored 保守保留）
+- 完备性策略缺省翻转 annotate→demote 补全（v6.3.0 契约只改了 normalize，envStr 默认值漏改）
+- /system/info WalkDir 条目/时限上限（read 档 DoS 面）、merge_operations 保留清理 ticker
+- 5 处 BindAndValidate 吞错改 bind() 纪律
+- * test: 手挂路由授权防漂移网 + verdict 矩阵 + 复现归因回归
+- HandRouteList 单源（47 行手挂面）+ 注册对账（引擎 Routes() 双向，漏登记/漏挂/路径错字全红）
+- 匿名 401 探针三层：包内 / webhookout 出站面 / e2e 40 条受保护手挂路由
+- AuthzMatrix 合并 IDL∪手挂，矩阵死行检查同步；公开面（SSO/遥测）反向钉「匿名不得 401」
+- evaluateMergeGate verdict 矩阵 10 例（RC 否决双向混合序/阻断发现/CI fail-closed/draft/无审查）
+- SystemInfo 投影 + MergeDecisionBasis 计数/排序/授权 fail-closed + handler 401 五测试
+- markPrintsStale 复现清 addressed 回归（ignored 保守保留）
+- completeness 缺省 demote 契约钉（空串/未知值/大小写六例）+ golden 夹具 25 显式 annotate
+- * chore(deploy/docs): 部署清单归一 + 文档口径同步
+- argus-plugins 双 ConfigMap 冲突收口：65/70 同名合并单源（mutexMode:ab A/B 对比配置曾被静默覆盖），已上线
+- ARGUS_COMPLETENESS_POLICY annotate→demote（合并门禁 fail-closed）；securityContext 补齐
+- 前端镜像 tag 对齐 v10.0.3、migration-job 注释 ns/文件名、Recreate 策略 RWO 依据注释
+- k8s43 镜像 tag 归一 v10.0.0 + README「镜像 tag 口径」考古标注（deploy-v810.sh VERSION 驱动）
+- 补 Secret example 模板（01/02）、docker-compose 镜像 tag 参数化、migration Job 补 configMapRef
+- check-version-consistency.sh 扩 k8s20 清单 tag 对账（迁移 Job 与主负载同 tag、前端 tag 与 README 一致）
+- 设计文档落地版本标注（v9.5.0/v9.7.0 落地点非现状）+ docs 索引同步 + README env 表缺省 demote
+- * fix: 完备性缺省翻转落点补全 + DryRun 推送环回归钉
+- config_load envStr 默认值 annotate→demote（v6.3.0 契约落点，前两笔消息已述但文件漏提）
+- plugin 词表注释缺省标注 + AuthzMatrix 合并 HandRouteList
+- TestVerifyFixesDryRunSkipsPushRing（带反证：DryRun=false 真建修复分支）
+
+### docs(v11): 提交 Harness-native V11 设计稿并回填落地状态 (#159)
+
+- * docs(v11): 提交 Harness-native V11 设计稿并回填落地状态
+- * docs(v11): 落地表补 delegated e2e（PR #158）
+
+### feat(reportview): delegated 执行引擎标签（V11 收尾） (#158)
+
+- * feat(reportview): delegated 执行引擎标签（V11 收尾）
+- * fix(reportview): executionModeLine 拆文件，过 400 行阈值
+- * test(e2e): delegated 单 Harness 全链路（旋钮→RunDelegated→R5→报告标签）
+
+### chore(deps): kernel v0.85.0 + runtime v0.13.0 (#157)
+
+
+### feat(delegated): 单 Harness 全量审查 RunDelegated + envelope 接线（V11 B3-b） (#156)
+
+- * feat(delegated): 单 Harness 全量审查 RunDelegated + envelope 接线（V11 B3-b）
+- `Workflow.RunDelegated`：单 Harness（`Dispatcher.HarnessSelection` fail-closed），
+- 不跑 R1/R2/R3、不 fan-out；envelope 提供 findings/status/coverage + 可选
+- requirement_spec/compliance_report，R5 与完备性规则不变。
+- AC 任务要求 envelope 同时带 R1/R3，缺则任务失败（不允许悄悄跳过需求门）。
+- `finish` 拆出 `finishWithOutcomes`，委派路径复用同一 R5 收口。
+- `adapter_acpx` 增加 `argus.harness.review/v1` envelope 解析（严格、fail-closed，
+- 非 envelope 走 legacy findings；usage 回报时记账）。
+- runner 路由：delegated → `RunDelegated`；review_harness 缺失/未装配/停用
+- 任务失败，不回退 native。
+- `WorkflowOutput` 增加 `ExecutionMode`/`Harness`。
+- 门禁：内部全量测试 + e2e 绿；覆盖率棘轮 global 0.738 / 69 包；arch 通过。
+- Refs #149
+- * fix(acpx): envelope 记账改注入函数，避免新增 oagentkit/llm 依赖（过 policy 方向门禁）
+
+### feat(reposettings): delegated 执行模式旋钮 + fail-closed 守卫（V11 B3-a） (#155)
+
+
+### feat(harness): 审查执行体生命周期契约 + Registry + FromPlugin（V11 B2-a） (#154)
+
+- * feat(harness): 审查执行体生命周期契约 + Registry + FromPlugin（V11 B2-a）
+- * docs(arch): 生成物追平 harness 模块登记（B2-a）
+
+### feat(completeness): 执行状态进入完备性与 best-of-N 共识修正（V11 B1-b） (#153)
+
+- * feat(completeness): 执行状态进入完备性与 best-of-N 共识修正（V11 B1-b）
+- `dispatch.Outcome.Status()`：未执行返回空；有结果按 `Result.Status`；
+- 否则从错误映射（typed → context 哨兵 → failed）。
+- 完备性新增两项：
+- `execution_partial`：任一插件状态 partial/uncertain（有产出但覆盖不完整）；
+- `coverage_gap`：插件自报 coverage 有缺口（reviewed < total / truncated）。
+- `plugins_missing` 保持「无产出」语义，不把 partial 混进去。
+- best-of-N 共识修正：复现 ≥2 只写 `Samples=k/n`，**删除 BumpSeverity**——
+- 严重度只由模型原始输出 + 证据等级决定；聚合状态按 B1 规则
+- （全 completed → completed；有成功且存在不完整 → partial；全失败 → WorstStatus）。
+- 报告新增覆盖范围注记：标准模板折叠段 + analyst 段
+- 「插件：覆盖 X/Y 文件（跳过 N）（截断）」。
+- 门禁：dispatch/workflow/reportview/runner 测试绿；覆盖率棘轮本地通过
+- （global 0.737 / 68 包）；staticcheck 干净。
+- Refs #149
+- * test(reportview): 覆盖段测试拆文件，过 400 行阈值（B1-b）
+- * test(e2e): best-of-N 复现不再上调严重度（B1-b 语义）
+
+### feat(plugin): 执行状态词表与四适配器落状态（V11 B1-a） (#152)
+
+- * feat(plugin): 执行状态词表与四适配器落状态（V11 B1-a）
+- 新增 `ExecutionStatus`（completed/partial/failed/timeout/cancelled/unsupported/
+- uncertain；空 = completed 兼容存量）+ `WorstStatus` / `IsIncomplete` /
+- `StatusFromError`（typed → context 哨兵 → failed）。
+- 新增 `ExecutionError`（带状态的错误，调用方按状态分流）与 `Coverage`
+- （files_total/reviewed/skipped/truncated + Gap）。
+- `plugin.Result` 增加 `Status` / `Coverage`。
+- 四适配器显式落状态：
+- builtin：正常 completed；ReAct 降级单轮 → partial（DegradationMarker 同步保留）；
+- cli：正常 completed；OCR 部分挽救 → partial；超时/取消 → typed error；
+- acpx：正常 completed；超时/取消 → typed；解析失败 → failed；
+- remote：正常 completed；A2A failed/cancelled/input-required → typed
+- failed/cancelled/unsupported；MCP failed → typed failed。
+- envelope（argus.harness.review/v1）收敛到同一套 `ExecutionStatus`/`Coverage`，
+- 删除平行的 HarnessStatus*/HarnessCoverage 词表，落实「单一状态词表」。
+- 门禁：plugin 全量测试绿（覆盖 91.2%）、go build ./...、make arch、staticcheck 过。
+- Refs #149
+- * test(acpx): 覆盖执行状态映射，修复覆盖率棘轮（B1-a）
+
+### feat(plugin): 外部 Harness 审查输出协议 v1（V11 B1 七值 + Coverage） (#151)
+
+
+### chore(deps): kernel v0.81.1 + runtime v0.11.0 (#150)
+
+
 ## [v10.0.1] — 2026-12-06
 
 ### fix(ci): 修 main CI 全红——报告增量段脱离 Meta 门禁 + arch 门禁 include 归位 + egress 覆盖率回补

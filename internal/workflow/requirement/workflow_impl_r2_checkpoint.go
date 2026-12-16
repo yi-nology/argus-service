@@ -30,9 +30,14 @@ func summarizeChange(w *Workflow, ctx context.Context, task plugin.Task) (string
 	if w.LLM == nil {
 		return "", fmt.Errorf("未配置 LLM 模型，跳过变更摘要")
 	}
+	// #209 提交列表随行注入（runner 已 DataFence 包裹；无提交时与既有消息一致）。
+	user := DataFence(ctx, "git diff（已清洗）", task.Diff.Text)
+	if c := strings.TrimSpace(task.Artifacts[plugin.ArtifactPRCommits]); c != "" {
+		user = c + "\n" + user
+	}
 	msgs := []*schema.Message{
 		schema.SystemMessage(r2System),
-		schema.UserMessage(DataFence(ctx, "git diff（已清洗）", task.Diff.Text)),
+		schema.UserMessage(user),
 	}
 	resp, err := w.LLM.Generate(ctx, plugin.LayerR2, msgs)
 	if err != nil {

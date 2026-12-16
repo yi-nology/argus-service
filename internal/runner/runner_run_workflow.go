@@ -71,6 +71,13 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	if pr != nil && r.WC != nil {
 		wf.SourceReader = newWorkcopySourceReader(ctx, r.wcFor(ctx), worktreeKey(pr))
 		defer func() { wf.SourceReader = nil }()
+		// #209 git_log/git_blame：有工作副本时注入 deepen 回调（浅克隆按需加深）。
+		if wf.CodeSearchDir != "" {
+			wf.DeepenBase = func(c context.Context, dir string) error {
+				return deepenWorkcopyHistory(r, c, pr, dir)
+			}
+			defer func() { wf.DeepenBase = nil }()
+		}
 	}
 
 	if err := r.checkCancelled(ctx, task); err != nil {

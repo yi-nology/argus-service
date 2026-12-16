@@ -174,6 +174,10 @@ type Workflow struct {
 	// 池语义：注入只记路径不持引用，目录由 workcopy TTL 兜底存活；工具侧读不到
 	// 时按工具错误文本降级，不中断 ReAct。
 	CodeSearchDir string
+	// DeepenBase 工作副本历史按需补全回调（#209 git_log/git_blame：#208 起由
+	// runner 注入，内部调 workcopy deepen 并带池凭证；nil = 未注入——浅克隆下
+	// 工具返回可读降级错误，不阻断主流程）。
+	DeepenBase func(ctx context.Context, dir string) error
 
 	// ckptMu R4 逐插件 checkpoint 落库序列化（v3.154.0）：
 	// MergeTaskStageArtifacts 是读-改-写合并，fan-out 并发落键不加锁会丢更新。

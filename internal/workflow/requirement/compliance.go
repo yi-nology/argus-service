@@ -29,6 +29,12 @@ func r3Query(ctx context.Context, task plugin.Task, spec *plugin.RequirementSpec
 		user.WriteString(DataFence(ctx, "变更摘要（R2）", changeSummary))
 		user.WriteString("\n")
 	}
+	// #209 提交列表：供 scope_creep 核对「提交标题声称范围 vs diff 文件」
+	// （runner 已 DataFence 包裹；无提交时与既有 query 一致）。
+	if c := strings.TrimSpace(task.Artifacts[plugin.ArtifactPRCommits]); c != "" {
+		user.WriteString(c)
+		user.WriteString("\n")
+	}
 	if task.Diff != nil {
 		user.WriteString(DataFence(ctx, "git diff（已清洗）", task.Diff.Text))
 		user.WriteString("\n")

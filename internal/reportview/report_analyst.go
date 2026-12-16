@@ -26,12 +26,18 @@ func renderAnalyst(r Report) string {
 		b.WriteString("\n" + line + "\n")
 	}
 
-	// 一段话总结：结论 + 变更规模（复用 VerdictText，R5 裁决口径不动）。
-	fmt.Fprintf(&b, "\n\n**结论：%s。**", r.VerdictText)
+	// #212 报告头元信息表（项目|分支|规模|提交|流水线|head）。
+	renderAnalystHeaderTable(&b, r)
+
+	// 一段话总结：结论 + 阻塞/建议计数（#212）+ 变更规模（R5 裁决口径不动）。
+	fmt.Fprintf(&b, "\n\n**结论：%s。**%s", r.VerdictText, analystCountsSuffix(r))
 	if scale := analystScaleLine(r); scale != "" {
 		fmt.Fprintf(&b, " %s。", scale)
 	}
 	b.WriteString("\n")
+
+	// #210 变更总结（R2 摘要 + analyst 按类归纳，均空省略）。
+	renderChangeSummary(&b, r)
 
 	if r.Analyst != nil {
 		renderClaimsTable(&b, r.Analyst.Claims)
@@ -45,7 +51,10 @@ func renderAnalyst(r Report) string {
 
 	if r.Analyst != nil {
 		renderDesignSection(&b, r.Analyst.Design)
+		renderImpactMatrix(&b, r.Analyst.Impact)
+		renderRiskGrades(&b, r.Analyst.RiskGrades)
 		renderGapsAndQuestions(&b, r.Analyst.TestGaps, r.Analyst.OpenQuestions)
+		renderCheckedSection(&b, r.Analyst.Checked)
 	}
 
 	// issue 关联场景的确定性验收清单与 scope creep 保留（与 claims 表并存：
@@ -219,6 +228,7 @@ func renderRiskChain(b *strings.Builder, r Report, risks []domain.Finding) {
 		return
 	}
 	b.WriteString("\n### 二、风险\n")
+	renderProblemTable(b, risks)
 	for i, f := range risks {
 		by := f.By
 		if by == "" {
@@ -252,6 +262,7 @@ func renderSmells(b *strings.Builder, r Report, smells []domain.Finding) {
 		return
 	}
 	b.WriteString("\n### 三、代码坏味\n")
+	renderProblemTable(b, smells)
 	for i, f := range smells {
 		comment := strings.ReplaceAll(strings.TrimSpace(fence.EscapeUntrusted(f.Comment)), "\n", "\n  ")
 		fmt.Fprintf(b, "\n%d. **`%s:%d`** — %s\n",
@@ -284,6 +295,7 @@ func renderDesignSection(b *strings.Builder, d *plugin.Design) {
 	writeBulletGroup("对象图（创建者→持有者→写者→读者→生命周期）", d.ObjectGraph)
 	writeBulletGroup("内聚", d.Cohesion)
 	writeBulletGroup("耦合", d.Coupling)
+	renderDesignDecision(b, d)
 	if m := strings.TrimSpace(d.Migration); m != "" {
 		fmt.Fprintf(b, "\n**迁移建议**\n\n%s\n", fence.EscapeUntrusted(m))
 	}

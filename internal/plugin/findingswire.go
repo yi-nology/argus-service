@@ -22,6 +22,11 @@ type FindingsWire struct {
 	Design        *Design  `json:"design,omitempty"`
 	TestGaps      []string `json:"test_gaps,omitempty"`
 	OpenQuestions []string `json:"open_questions,omitempty"`
+	// #210/#211/#212 深度报告输出契约扩展（omitempty 零值兼容旧输出）。
+	Summary    *ChangeSummary  `json:"summary,omitempty"`
+	Impact     *ImpactMatrix   `json:"impact,omitempty"`
+	RiskGrades []RiskGrade     `json:"risk_grades,omitempty"`
+	Checked    *CheckedSection `json:"checked,omitempty"`
 }
 
 // Claim 声明对照表条目（analyst 模板）：MR 描述中的一条可验收声明 vs 代码证据。
@@ -70,6 +75,10 @@ type Design struct {
 	Cohesion    []string `json:"cohesion"`     // 内聚问题（path:line 证据 + 修法）
 	Coupling    []string `json:"coupling"`     // 耦合问题（path:line 证据 + 修法）
 	Migration   string   `json:"migration"`    // 目标骨架 + P0/P1 + 是否阻塞合入
+	// #211 结构化裁决字段（旧 JSON 零值兼容：false/空 = 未声明）。
+	Blocking  bool   `json:"blocking,omitempty"`   // 结构问题是否阻塞合入
+	FirstMove string `json:"first_move,omitempty"` // 如果只做一件事做哪件
+	KeepAsIs  bool   `json:"keep_as_is,omitempty"` // 保留现状结论（防下轮重复提）
 }
 
 // AnalystSections 综合段产物（workflow → runner → reportview 的载体）：
@@ -79,6 +88,10 @@ type AnalystSections struct {
 	Design        *Design
 	TestGaps      []string
 	OpenQuestions []string
+	Summary       *ChangeSummary
+	Impact        *ImpactMatrix
+	RiskGrades    []RiskGrade
+	Checked       *CheckedSection
 }
 
 // 综合段敌对输入钳制上限（模型输出按不可信数据对待，spec §5）：条数与单条
@@ -105,6 +118,10 @@ func SanitizeAnalyst(w *FindingsWire) AnalystSections {
 		d.Migration = truncItem(d.Migration)
 		sec.Design = &d
 	}
+	sec.Summary = sanitizeChangeSummary(w.Summary)
+	sec.Impact = sanitizeImpactMatrix(w.Impact)
+	sec.RiskGrades = sanitizeRiskGrades(w.RiskGrades)
+	sec.Checked = sanitizeCheckedSection(w.Checked)
 	return sec
 }
 
