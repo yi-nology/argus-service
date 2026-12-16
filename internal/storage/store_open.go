@@ -176,7 +176,9 @@ func autoMigrateModels() []any {
 		// V13.3 HarnessProfile（执行画像工作副本/版本；消费在 runner）。
 		&HarnessProfile{}, &HarnessProfileVersion{},
 		// #16 后半 ReviewPolicy（审查策略工作副本/版本快照/仓库绑定；消费在 service/runner）。
-		&ReviewPolicy{}, &ReviewPolicyVersion{}, &ReviewPolicyBinding{}}
+		&ReviewPolicy{}, &ReviewPolicyVersion{}, &ReviewPolicyBinding{},
+		// V14-a 分布式执行平面：任务执行租约（领取授租 + 心跳续约 + epoch 围栏）。
+		&ExecLease{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

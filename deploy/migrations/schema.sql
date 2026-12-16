@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS `tasks` (
     `debug_json`         LONGTEXT,
     `runner_id`          VARCHAR(64)   DEFAULT NULL,
     `heartbeat_at`       DATETIME(3)   DEFAULT NULL,
+    `exec_epoch`         BIGINT        NOT NULL DEFAULT 0,
     `attempt`            INT           NOT NULL DEFAULT 0,
     `next_retry_at`      DATETIME(3)   DEFAULT NULL,
     `created_at`         DATETIME(3)   DEFAULT NULL,
@@ -845,4 +846,20 @@ CREATE TABLE IF NOT EXISTS `review_policy_bindings` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `idx_rpolicy_binding_coord` (`tenant_id`, `platform`, `owner`, `repo`),
     KEY `idx_rpolicy_binding_policy` (`policy_id`)
+);
+
+-- ============================================================
+-- exec_leases —— 任务执行租约（V14-a：领取授租 + 心跳续约 + epoch 围栏）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `exec_leases` (
+    `task_id`    VARCHAR(40)  NOT NULL,
+    `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `holder`     VARCHAR(64)  NOT NULL,
+    `epoch`      BIGINT       NOT NULL DEFAULT 1,
+    `expires_at` DATETIME(3)  NOT NULL,
+    `created_at` DATETIME(3)  DEFAULT NULL,
+    `updated_at` DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`task_id`),
+    INDEX `idx_exec_leases_tenant_id` (`tenant_id`),
+    INDEX `idx_exec_leases_expires_at` (`expires_at`)
 );

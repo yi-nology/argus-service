@@ -17,6 +17,10 @@ type FinishOptions struct {
 	// NoRetry 永久性失败标记（预算超限/401/403/404 等）：status=failed 仍递增
 	// attempt，但显式置 next_retry_at=NULL，禁止 ResetFailedForRetry 自动复活。
 	NoRetry bool
+	// ExecEpoch 本次执行的租约 epoch（V14-a）：>0 时终态围栏追加 exec_epoch 匹配
+	// ——同 Runner 重领（stale 复位后）的僵尸执行体拿不回写许可。0 = 无租约
+	// 执行路径（单测桩直接 finish），跳过该项围栏（兼容存量）。
+	ExecEpoch int64
 }
 
 // FinishTaskFenced 终态落库，带执行归属 fencing（v3.8.0）：

@@ -76,8 +76,11 @@ type terminalWrite struct {
 // 请求 ctx 已取消时终态仍要落库，通知也不应因取消而丢失。
 func finishTask(r *Runner, ctx context.Context, w terminalWrite) (fenced bool, err error) {
 	status := terminalStatus(w.Cause)
+	// V14-a epoch 围栏：带本次执行的租约 epoch——任务被重领（epoch 已前进）时
+	// 本执行体的终态写入被拒（僵尸执行体拿不回写许可）。
 	fenced, err = r.Store.FinishTaskFencedWithOpts(context.WithoutCancel(ctx), w.Task.ID, status, w.Verdict, w.Report,
-		w.ResultJSON, w.FailReason, w.Tokens, w.SummaryCommentID, storage.FinishOptions{NoRetry: w.NoRetry})
+		w.ResultJSON, w.FailReason, w.Tokens, w.SummaryCommentID,
+		storage.FinishOptions{NoRetry: w.NoRetry, ExecEpoch: w.Task.ExecEpoch})
 	if err != nil {
 		return false, err
 	}

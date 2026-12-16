@@ -107,6 +107,9 @@ type Task struct {
 	RunnerID string `gorm:"column:runner_id;size:64;index"`
 	// HeartbeatAt 最近心跳（worker 池周期刷新 running 任务；超时未续才会被重置回 pending）
 	HeartbeatAt *time.Time `gorm:"column:heartbeat_at"`
+	// ExecEpoch 本次执行的租约 epoch（V14-a：每次领取单调递增；终态围栏按
+	// （runner_id, exec_epoch）钉死，同 Runner 重领的僵尸执行体拿不回写许可）。
+	ExecEpoch int64 `gorm:"column:exec_epoch;not null;default:0"`
 
 	// Attempt 已失败重试次数（v3.8.0 failed 退避策略）：FinishTask(failed) 时 +1，
 	// ResetFailedForRetry 按 ARGUS_TASK_MAX_RETRIES 上限把到期的 failed 重置 pending。
