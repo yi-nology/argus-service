@@ -50,15 +50,30 @@ func acquireExecLeaseTx(tx *gorm.DB, taskID, tenantID, holder string, now time.T
 	switch {
 	case err == nil:
 		epoch = cur.Epoch + 1
+		// 已有行：显式字段更新，保留原 CreatedAt。不能用新建零值结构体
+		// Save（会被 MySQL 8.0 严格模式以 created_at='0000-00-00' 拒绝，
+		// Error 1292）。
+		updates := map[string]any{
+			"tenant_id":  tenantID,
+			"holder":     holder,
+			"epoch":      epoch,
+			"expires_at": now.Add(ExecLeaseTTL),
+			"updated_at": now,
+		}
+		if err := tx.Model(&ExecLease{}).Where("task_id = ?", taskID).Updates(updates).Error; err != nil {
+			return 0, err
+		}
+		return epoch, nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
 	default:
 		return 0, err
 	}
+	// 无记录行：由 GORM 自动填充 CreatedAt/UpdatedAt。
 	lease := ExecLease{
 		TaskID: taskID, TenantID: tenantID, Holder: holder,
 		Epoch: epoch, ExpiresAt: now.Add(ExecLeaseTTL),
 	}
-	if err := tx.Save(&lease).Error; err != nil {
+	if err := tx.Create(&lease).Error; err != nil {
 		return 0, err
 	}
 	return epoch, nil
