@@ -136,6 +136,11 @@ func (c *Config) SASTEnabled() bool {
 	return c.SASTGitleaksBin != "" || c.SASTSemgrepBin != ""
 }
 
+// ArchifyEnabled 可选静态架构诊断是否启用（ARGUS_ARCHIFY_BIN 非空）。
+func (c *Config) ArchifyEnabled() bool {
+	return c != nil && c.ArchifyBin != ""
+}
+
 // GetFileMaxRunes R3 get_file 工具单文件内容上限（rune）：窗口 6% 折算，min 8k。
 // 显式 ARGUS_GET_FILE_MAX_RUNES 优先。floor 从 20k 收到 8k（v3.180.0 省 token 面）：
 // get_file 走 stashOverflowAt 两级化，全文入详情库（get_detail 可取回），进上下文的

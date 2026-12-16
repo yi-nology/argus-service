@@ -36,11 +36,12 @@ func TestGuidelinesPrompt_AllArtifactSections(t *testing.T) {
 		plugin.ArtifactRelatedContracts:   "CONTRACTS",
 		plugin.ArtifactImpactSummary:      "IMPACT",
 		plugin.ArtifactDeterministicFacts: "FACTS",
+		plugin.ArtifactArchAnalysis:       "ARCH-ANALYSIS",
 	}}
 	out := guidelinesPrompt(task)
 	for _, want := range []string{
 		"GUIDE-TEXT", "HINT-TEXT", "OCR-TRIAGE", "OCR-RULES",
-		"CODEGRAPH", "CONTRACTS", "IMPACT", "FACTS",
+		"CODEGRAPH", "CONTRACTS", "IMPACT", "FACTS", "ARCH-ANALYSIS",
 		"仓库自定义审查指引", "历史高误报模式",
 	} {
 		if !strings.Contains(out, want) {

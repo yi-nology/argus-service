@@ -267,14 +267,14 @@ type Config struct {
 	// 每次前置把 preview/rule 原始 JSON 与渲染 section 落盘一份，供人工回溯 OCR
 	// 原文（argus DB 只存合并后 findings）。deploy 挂到持久卷（/data/ocr-history）。
 	OcrHistoryDir string
-
-	// SAST 确定性前置扫描（v3.15.0 P0-3）：gitleaks/semgrep 在工作副本上执行，
-	// findings 直接并入 Merger（零 LLM）。全部来自服务级 env，默认全空 = 关闭
-	// （零依赖部署形态不变）；仓库配置不可启用/替换（§8 供应链红线）。
+	// SAST 确定性前置扫描（v3.15.0 P0-3）：gitleaks/semgrep 工作副本扫描，findings 并入 Merger（服务级 env，默认关）。
 	SASTGitleaksBin   string        // ARGUS_SAST_GITLEAKS_BIN
 	SASTSemgrepBin    string        // ARGUS_SAST_SEMGREP_BIN
 	SASTSemgrepConfig string        // ARGUS_SAST_SEMGREP_CONFIG（--config 值）
 	SASTTimeout       time.Duration // ARGUS_SAST_TIMEOUT（0 = 120s）
+	// Archify 静态架构诊断（#229）：可选外置 code-analysis 前置（ARGUS_ARCHIFY_BIN/ARGUS_ARCHIFY_TIMEOUT；空 = 关闭）。
+	ArchifyBin     string        // ARGUS_ARCHIFY_BIN
+	ArchifyTimeout time.Duration // ARGUS_ARCHIFY_TIMEOUT（0 = 60s）
 
 	// Codegraph Go AST 符号索引（v3.15.0 P0-1）：工作副本上以 go/parser 建
 	// get_symbol/get_references 工具与变更触达符号注入（零 LLM）。

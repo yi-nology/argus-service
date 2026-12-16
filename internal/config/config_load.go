@@ -42,6 +42,8 @@ func loadCoreConfig() *Config {
 		SASTSemgrepBin:           os.Getenv("ARGUS_SAST_SEMGREP_BIN"),
 		SASTSemgrepConfig:        os.Getenv("ARGUS_SAST_SEMGREP_CONFIG"),
 		SASTTimeout:              envDuration("ARGUS_SAST_TIMEOUT", 0),
+		ArchifyBin:               envStr("ARGUS_ARCHIFY_BIN", ""),
+		ArchifyTimeout:           envDuration("ARGUS_ARCHIFY_TIMEOUT", 0),
 		Codegraph:                envBool("ARGUS_CODEGRAPH", true),
 		CodeSearch:               envBool("ARGUS_CODESEARCH", true),
 		ImpactView:               envBool("ARGUS_IMPACTVIEW", true),

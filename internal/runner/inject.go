@@ -60,6 +60,14 @@ func (r *Runner) injectSAST(ctx context.Context, pr *plugin.PRContext,
 	injectSAST(r, ctx, pr, diff, wf)
 }
 
+// injectArchAnalysis 可选静态架构诊断（#229）：Archify code-analysis 产出
+// 确定性结构事实（已 DataFence 包裹）注入 R4。未配置 ARGUS_ARCHIFY_BIN /
+// 语言不命中 / 无工作副本时静默降级；失败告警降级，不阻断审查。
+func (r *Runner) injectArchAnalysis(ctx context.Context, pr *plugin.PRContext,
+	diff *plugin.DiffContext, ptask *plugin.Task) {
+	injectArchAnalysis(r, ctx, pr, diff, ptask)
+}
+
 // injectCodeSearch 全文检索前置（v3.84.0）：就绪工作副本路径注入 Workflow，
 // 供 search_code 工具按需读取。注入只记路径不持引用——目录由 workcopy 池
 // TTL 兜底存活（任务时长远短于 TTL），读不到时工具侧按错误文本降级。
