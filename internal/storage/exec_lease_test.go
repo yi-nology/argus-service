@@ -65,6 +65,10 @@ func TestReclaimBumpsEpochAndFencesZombie(t *testing.T) {
 	if old.ExecEpoch != 1 {
 		t.Fatalf("epoch=%d", old.ExecEpoch)
 	}
+	initialLease := leaseOf(t, s, "el-aba")
+	if initialLease.CreatedAt.IsZero() || initialLease.UpdatedAt.IsZero() {
+		t.Fatalf("新租约时间应非零: created=%v updated=%v", initialLease.CreatedAt, initialLease.UpdatedAt)
+	}
 	// 心跳死亡 → 复位回 pending（不换 Runner，同实例再抢）。
 	if err := s.db.Model(&Task{}).Where("id = ?", "el-aba").
 		Update("heartbeat_at", time.Now().Add(-time.Hour)).Error; err != nil {
@@ -79,6 +83,16 @@ func TestReclaimBumpsEpochAndFencesZombie(t *testing.T) {
 	}
 	if fresh.ExecEpoch != 2 {
 		t.Fatalf("重领 epoch 应为 2: %d", fresh.ExecEpoch)
+	}
+	reclaimed := leaseOf(t, s, "el-aba")
+	if !reclaimed.CreatedAt.Equal(initialLease.CreatedAt) {
+		t.Fatalf("重领应保留 CreatedAt: before=%v after=%v", initialLease.CreatedAt, reclaimed.CreatedAt)
+	}
+	if reclaimed.CreatedAt.IsZero() || reclaimed.UpdatedAt.IsZero() {
+		t.Fatalf("重领后时间应非零: created=%v updated=%v", reclaimed.CreatedAt, reclaimed.UpdatedAt)
+	}
+	if reclaimed.Epoch != 2 || reclaimed.Holder != "runner-a" {
+		t.Fatalf("重领租约 = %+v", reclaimed)
 	}
 	// 僵尸终态（旧 epoch）→ fenced，不得覆盖。
 	fenced, err := s.FinishTaskFencedWithOpts(ctx, "el-aba", StatusDone, "approve", "旧报告",
