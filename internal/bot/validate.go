@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -60,6 +61,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.Execution.Validate(); err != nil {
+		return err
+	}
+	if err := c.EngineParams.Validate(); err != nil {
 		return err
 	}
 	if model := strings.TrimSpace(c.Model); model != "" {
@@ -173,6 +177,67 @@ func (e Execution) Validate() error {
 	}
 	if e.MaxReviewN != 0 && (e.MaxReviewN < 1 || e.MaxReviewN > MaxReviewN) {
 		return fmt.Errorf("bot: execution.max_review_n 必须在 [1,%d]", MaxReviewN)
+	}
+	return nil
+}
+
+// Validate 专职引擎参数校验（nil/零值合法 = 不注入；白名单两项，未知语义拒）。
+func (p *EngineParams) Validate() error {
+	if p == nil {
+		return nil
+	}
+	if e := strings.TrimSpace(p.Effort); e != "" && !IsValidEffort(e) {
+		return fmt.Errorf("bot: engine_params.effort 非法（词表 %v）", EffortKeys())
+	}
+	if p.Rules == nil {
+		return nil
+	}
+	if raw, err := json.Marshal(p.Rules); err != nil {
+		return fmt.Errorf("bot: engine_params.rules 不可序列化: %w", err)
+	} else if len(raw) > MaxEngineParamsByte {
+		return fmt.Errorf("bot: engine_params.rules 超过 %d 字节上限", MaxEngineParamsByte)
+	}
+	globs := p.Rules.Include
+	if len(globs) > MaxEngineGlobs {
+		return fmt.Errorf("bot: engine_params.rules.include 超过 %d 条", MaxEngineGlobs)
+	}
+	if len(p.Rules.Exclude) > MaxEngineGlobs {
+		return fmt.Errorf("bot: engine_params.rules.exclude 超过 %d 条", MaxEngineGlobs)
+	}
+	globs = append(append([]string{}, p.Rules.Include...), p.Rules.Exclude...)
+	for i, g := range globs {
+		g = strings.TrimSpace(g)
+		if g == "" {
+			return fmt.Errorf("bot: engine_params.rules glob[%d] 为空", i)
+		}
+		if len(g) > MaxEnginePatternByte {
+			return fmt.Errorf("bot: engine_params.rules glob[%d] 超过 %d 字节", i, MaxEnginePatternByte)
+		}
+		if strings.ContainsAny(g, "\x00\r\n") {
+			return fmt.Errorf("bot: engine_params.rules glob[%d] 含控制字符", i)
+		}
+	}
+	if len(p.Rules.Rules) > MaxEngineRules {
+		return fmt.Errorf("bot: engine_params.rules.rules 超过 %d 条", MaxEngineRules)
+	}
+	for i, r := range p.Rules.Rules {
+		path := strings.TrimSpace(r.Path)
+		if path == "" {
+			return fmt.Errorf("bot: engine_params.rules.rules[%d].path 为空", i)
+		}
+		if len(path) > MaxEnginePatternByte {
+			return fmt.Errorf("bot: engine_params.rules.rules[%d].path 超过 %d 字节", i, MaxEnginePatternByte)
+		}
+		if strings.ContainsAny(path, "\x00\r\n") {
+			return fmt.Errorf("bot: engine_params.rules.rules[%d].path 含控制字符", i)
+		}
+		rule := strings.TrimSpace(r.Rule)
+		if rule == "" {
+			return fmt.Errorf("bot: engine_params.rules.rules[%d].rule 为空", i)
+		}
+		if len(rule) > MaxEngineRuleByte {
+			return fmt.Errorf("bot: engine_params.rules.rules[%d].rule 超过 %d 字节", i, MaxEngineRuleByte)
+		}
 	}
 	return nil
 }

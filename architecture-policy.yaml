@@ -283,9 +283,10 @@ modules:
     managed: true
   - id: adapter_acpx
     roots: [internal/plugin/adapter_acpx]
-    requires: [acpxsandbox, dispatch, domain, execx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, plugin]
+    requires: [acpxsandbox, dispatch, domain, execx, harness, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, plugin]
     owner: argus
     managed: true
+    notes: harness 依赖为 B2-b StreamingPlugin/SessionResumer 的实现签名（harness.Event）——事件契约类型住 harness，适配器按结构化接口实现，无反向依赖
   - id: adapter_builtin
     roots: [internal/plugin/adapter_builtin]
     requires: [agentstream, dispatch, domain, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/skillkit, ext:github.com/oekit/logx, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/goagent-runtime, loopadapt, plugin, reporttmpl]

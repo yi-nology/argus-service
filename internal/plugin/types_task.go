@@ -72,6 +72,9 @@ const (
 	// artifact 后套到 harness Selection 上（不污染 Registry 共享 Registration）。
 	ArtifactBotTimeoutSeconds = "bot_timeout_seconds"
 	ArtifactBotReviewN        = "bot_max_review_n"
+	// ArtifactBotEngineParams 专职引擎参数 JSON（OCR 专岗 B2：effort/rules
+	// 白名单，bot.Config.EngineParams 序列化；适配器侧消费注入 --effort/--rule）。
+	ArtifactBotEngineParams = "bot_engine_params"
 	// ArtifactBotOverride V12-c Bot Dry Run 覆盖：runner 只跑指定 Bot（JSON
 	// {"bot_id":"...","version":N}），不读仓库绑定。仅 dry-run 任务使用。
 	ArtifactBotOverride = "bot_override"

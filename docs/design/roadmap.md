@@ -38,7 +38,9 @@
 
 | 总纲缺口 | 状态 | 证据 |
 |---|---|---|
-| 1. `AgentPlugin.Invoke` 是一次同步调用，表达不了长任务生命周期 / 事件流 / 取消恢复 | 🟡 部分闭合 | **契约层已具备**：`internal/harness`（PR #154）给出 `ExecutionID`/`AttemptID`/`SessionID` 透传、事件词表 `EventStarted/Output/Tool/Finished/Failed`、取消语义、不支持续跑时显式 `ErrUnsupported`（`internal/harness/harness.go`）；**但插件接缝本身仍是同步调用**（`internal/plugin/types_agent.go`：`Invoke(ctx, task) (Result, error)`），ACPX 的 `SessionID`/`OnEvent` 透传面卡在上游 guardx（B2-b ⛔） |
+| 1. `AgentPlugin.Invoke` 是一次同步调用，表达不了长任务生命周期 / 事件流 / 取消恢复 | 🟡 部分闭合 | **契约层已具备**：`internal/harness`（PR #154）给出 `ExecutionID`/`AttemptID`/`SessionID` 透传、事件词表 `EventStarted/Output/Tool/Finished/Failed`、取消语义、不支持续跑时显式 `ErrUnsupported`（`internal/harness/harness.go`）；ACPX 侧 `SessionID`/`OnEvent` 透传与
+  `StreamingPlugin`/`SessionResumer` 实现已落地（B2-b ✅，非 Provider 路径）；
+  `Invoke` 同步接缝本身未改（长任务生命周期由 harness 层包裹） |
 | 2. `plugin.Result` 没有显式执行状态 | ✅ 已闭合 | PR #152：`internal/plugin/execution.go` 的 `ExecutionStatus` 七值（`completed`/`partial`/`failed`/`timeout`/`cancelled`/`unsupported`/`uncertain`）+ `Coverage`/`ExecutionError`；四适配器显式落状态 |
 | 3. 没有 ReviewBot 实体 | ✅ 已闭合 | PR #161（V12a）：`internal/bot` 注册面 + `biz/handler/argus/review_bot_service.go`（创建/更新/绑定/advisory/试跑）+ e2e `test/e2e/reviewbot_http_test.go` |
 | 4. 没有 Runner / 分布式执行平面 | ⛔ 未闭合 | 仓内**无** lease / fencing / 分布式执行面实现（`internal/` 全量检索无命中）；`internal/runner` 是**审查任务**执行体（取消 / 预算），不是 V14 的分布式执行平面 ⇒ 属 V14 范围，不在 V11–V12 |
@@ -48,13 +50,20 @@
 
 | 项 | 归属 | 状态 |
 |---|---|---|
-| B2-b：ACPX `SessionID`/`OnEvent` 能力映射 | 上游 guardx 扩展（或改走非 Provider 路径） | ⛔ 阻塞，需上游先动 |
-| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 需二进制与凭证 | ⛔ 未做（本地跑不了） |
-| V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 | 🟡 进行中（V12a 注册面已落地） |
-| V13 Review Workflow（V13-a 注册面+DAG、V13-b 条件/交叉复核/dry-run 已落地） | 本仓 | 🟡 进行中（V13-c 风险路由/步骤预算未做） |
-| V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（路线级后续阶段） |
+| B2-b：ACPX `SessionID`/`OnEvent` 能力映射 | 本仓（非 Provider 路径） | ✅ 已闭合：acpx 域字段经 ctx 侧信道透传（guardx 通用协议不掺领域语义）+ `StreamingPlugin`/`SessionResumer` 实现 + 事件映射 + unsupported fail-closed |
+| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 本机 + ARGUS_COMPAT_LIVE | 🟡 Codex ✅ 端到端已验证（2026-12-15 实弹：findings 模式 12.3s / envelope 模式 completed 15.5s，真实 argus.harness.review/v1 回传）；套件 `live_acpx_test.go` + codex headless fork 修法在役；claude/opencode 本机无二进制待补 |
+| V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 + argus-frontend | 🟡 进行中（V12-a/b/c 后端 + 前端 Bots/Workflows/执行观测面板已落地；余成本与配额视图深化） |
+| V13 Review Workflow（V13-a 注册面+DAG、V13-b 条件/交叉复核/dry-run、V13-c 风险路由/步骤预算/报告成本分解） | 本仓 | ✅ 全批次落地（V13-c 成本分解：步骤归因标签 wf_step → CostRecord.Stage → 报告逐步 ≈$X） |
+| V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（**下一期主线**，见北极星序列；V14 需先出设计稿） |
+| OCR 专岗对接（`--rule` 规则层 + `--background-file` 指令层 + effort 画像层） | 本仓 + OCR 上游 | 📝 设计稿已出（`2026-12-15-ocr-specialist-bots-design.md`）；B1 指令接缝待实施 |
 
 ## 0. 结论先行
+
+> **北极星（2026-12-15 定稿）**：终局是**审查域的协议与治理平台**——可信度 /
+> 治理面 / 质量飞轮三条轴心的投资基线、负面清单与风险对冲见
+> [`docs/superpowers/specs/2026-12-15-review-platform-north-star.md`](../superpowers/specs/2026-12-15-review-platform-north-star.md)。
+> 执行序列：**V14 执行平面 → OCR 专岗落地（设计稿
+> `2026-12-15-ocr-specialist-bots-design.md`，B1 指令接缝起步）→ V15 质量飞轮**。
 
 Argus 下一阶段的主线不是继续横向增加功能，而是让现有能力在**多副本、并发修改、失败重试、权限受限**的环境下仍然表现正确。
 

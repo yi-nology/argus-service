@@ -60,6 +60,12 @@ type Request struct {
 	Timeout time.Duration
 	// Env 调用方额外透传的环境变量（K=V；与 egress env 同名时后者覆盖）。
 	Env []string
+	// SessionID 会话续跑（B2-b）：透传 acpx.RunRequest.SessionID；agent 不支持
+	// 时 SDK fail-fast（Capability.Session 声明面）。能力映射/预检在 adapter 层。
+	SessionID string
+	// OnEvent 流式事件回调（B2-b）：acpx 事件原样回调（映射 harness 词表在
+	// adapter 层）；约束同 acpx.RunRequest.OnEvent——回调内不得阻塞/panic。
+	OnEvent func(acpx.Event)
 }
 
 // Guard 一次装配后的 acpx 执行判据组合件（并发安全：内部件只读）。
@@ -197,7 +203,10 @@ func (g *Guard) Run(ctx context.Context, req Request) (*acpx.RunResult, error) {
 	// ④ 用**判出来的那个** provider 执行。这里不走 gatecheck.ExecuteAndRun：
 	// 它只把 Program/Budget 传下去，丢掉 Request.Dir/Args（kernel v0.41.0 的
 	// 已知缺口），而 acpx 的工作目录与出口 env 都在这两个字段里。
-	out, err := dec.Provider.Exec(ctx, sandbox.Request{
+	// B2-b：SessionID/OnEvent 是 acpx 域字段，guardx sandbox.Request 不携带
+	//（通用协议不掺领域语义）——经 ctx 侧信道透传到 Backend.Exec（见 extras.go）。
+	pctx := withExecExtras(ctx, execExtras{SessionID: req.SessionID, OnEvent: req.OnEvent})
+	out, err := dec.Provider.Exec(pctx, sandbox.Request{
 		Program: req.Prompt,
 		Args:    env,
 		Dir:     req.WorkDir,

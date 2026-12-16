@@ -115,6 +115,12 @@ func (b *Backend) Exec(ctx context.Context, j kernelbackend.Job) (kernelbackend.
 		Env:     j.Env,
 		Timeout: j.Budget.WallClock,
 	}
+	// B2-b：会话续跑与流式事件经 ctx 侧信道到达（extras.go——guardx/kernel
+	// 通用协议不携带 acpx 域字段），逐字段落到 acpx.RunRequest。
+	if x, ok := execExtrasFrom(ctx); ok {
+		agentReq.SessionID = x.SessionID
+		agentReq.OnEvent = x.OnEvent
+	}
 	// OpenSandbox agent 执行面：声明了 agent 镜像 ⇒ CLI 整链进远端沙箱
 	// （换的是「在哪跑」，argv/env/工作目录语义不变——见 osbsandbox.Executor）。
 	if ex, ok := osbsandbox.CurrentExecutor(); ok {

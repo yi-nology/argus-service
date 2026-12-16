@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/oagentkit/guardx/logredact"
 
@@ -21,7 +22,11 @@ func runOCR(ctx context.Context, cfg Config, dir string, p shimPayload) (string,
 		"--format", "json",
 		"--audience", "agent", // json 格式下进度走 stderr，stdout 只留 JSON
 	}
-	if t := p.Title; t != "" {
+	if b := strings.TrimSpace(p.Background); b != "" {
+		// B1 指令接缝：适配器侧已组装围栏文体（与 --background-file 同入
+		// {{requirement_background}}；argv 直传无引号面，组装侧已钳 8000 字符）。
+		argv = append(argv, "--background", b)
+	} else if t := p.Title; t != "" {
 		// PR 标题作为业务上下文（--background）；正文攻击者可控且可能超长，不下发
 		argv = append(argv, "--background", t)
 	}

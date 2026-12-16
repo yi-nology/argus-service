@@ -60,6 +60,9 @@ func New(m plugin.AgentManifest, cmd []string, mode string, env []string,
 	if m.Timeout <= 0 {
 		m.Timeout = 300 * time.Second
 	}
+	// Manifest 身份归一（对齐 builtin）：Kind 恒为本适配器类型，调用方漏填
+	// 不让「身份不完整」的 manifest 流出（契约矩阵 TestAdapterContractMatrix）。
+	m.Kind = plugin.KindCLI
 	if log == nil {
 		log = logx.Nop()
 	}
@@ -105,9 +108,13 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 				argv = append(argv, "--from", "origin/"+base, "--to", "HEAD")
 			}
 		}
-		if title := strings.TrimSpace(task.PR.Title); title != "" && !hasBackgroundFlag(argv) {
-			argv = append(argv, "--background", title)
-		}
+		// B1 指令接缝：Bot 专岗指令/仓库指引 → --background-file（围栏文体）；
+		// 无专岗内容保持 --background <title> 旧行为。B2 规则专岗：engine_params
+		// 白名单（effort/rules）→ --effort / --rule。临时文件执行后即清。
+		argv = append(argv, ocrBackgroundArgs(argv, task)...)
+		epArgs, epCleanup := ocrEngineParamArgs(argv, task)
+		argv = append(argv, epArgs...)
+		defer epCleanup()
 		if task.Budget != nil && task.Budget.Remaining() > 0 && !hasFlag(argv, "--max-tokens-budget") {
 			argv = append(argv, "--max-tokens-budget", strconv.Itoa(task.Budget.Remaining()))
 		}

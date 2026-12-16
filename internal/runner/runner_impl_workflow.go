@@ -309,9 +309,13 @@ func execContext(r *Runner, ctx context.Context, task *storage.Task, budget *llm
 			// 故 cacheAdjustedInput 保留而非上游内置。
 			inputPerM := cacheAdjustedInput(rate[0]*1000, rec.PromptTokens, rec.CachedTokens, r.Cfg.CacheReadRatio())
 			price := port.Price{InputPerM: inputPerM, OutputPerM: rate[1] * 1000}
-			taskCost.RecordPricedCached(rec.Model, "", rec.PromptTokens, rec.CachedTokens, rec.CompletionTokens, price)
+			// V13-c 报告成本分解：成本记录按归因标签记 Stage（wf:<step> 来自
+			// 编排层 WithUsageLabels；旁路无标签 = 空 Stage 不硬凑），报告按
+			// Records() 聚合成步骤成本。
+			costStage := usageCostStage(rec.Labels)
+			taskCost.RecordPricedCached(rec.Model, costStage, rec.PromptTokens, rec.CachedTokens, rec.CompletionTokens, price)
 			if r.Cost != nil {
-				r.Cost.RecordPricedCached(rec.Model, "", rec.PromptTokens, rec.CachedTokens, rec.CompletionTokens, price)
+				r.Cost.RecordPricedCached(rec.Model, costStage, rec.PromptTokens, rec.CachedTokens, rec.CompletionTokens, price)
 			}
 			// 缓存命中率观测（前缀缓存命中率=cached/prompt）：argus 侧 Prometheus 时序
 			// 监控面（Grafana），与上游 CostTracker 的 pull 式 Summary 互补不冗余。

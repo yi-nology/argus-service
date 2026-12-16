@@ -132,3 +132,18 @@ func SandboxRank(s string) int {
 	}
 	return 0
 }
+
+// effort 词表（OCR 专岗引擎参数；与上游 --effort 同语义）。
+const (
+	EffortLow    = "low"
+	EffortMedium = "medium"
+	EffortHigh   = "high"
+)
+
+// EffortKeys effort 全量词表（校验/UI 选项单源）。
+func EffortKeys() []string { return []string{EffortLow, EffortMedium, EffortHigh} }
+
+// IsValidEffort effort 词表判定。
+func IsValidEffort(v string) bool {
+	return slices.Contains(EffortKeys(), v)
+}

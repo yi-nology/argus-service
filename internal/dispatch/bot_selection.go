@@ -27,6 +27,9 @@ type BotSpec struct {
 	// 只影响本次 Selection 的 manifest 副本，不改 Registry 共享登记）。
 	TimeoutSeconds int
 	MaxReviewN     int
+	// EngineParamsJSON 专职引擎参数（OCR 专岗 B2）：bot.Config.EngineParams
+	// 的 JSON 形态，透传成 ArtifactBotEngineParams 供适配器消费（空 = 不注入）。
+	EngineParamsJSON string
 }
 
 // BotSelection 用已装配插件合成 bot:<slug> 选择（一次性读取覆盖层）。
@@ -116,6 +119,9 @@ func (p *botPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	task.Artifacts[plugin.ArtifactBotVersion] = strconv.Itoa(p.spec.Version)
 	if p.spec.GateMode != "" {
 		task.Artifacts[plugin.ArtifactBotGateMode] = p.spec.GateMode
+	}
+	if ep := strings.TrimSpace(p.spec.EngineParamsJSON); ep != "" {
+		task.Artifacts[plugin.ArtifactBotEngineParams] = ep
 	}
 	res, err := p.inner.Invoke(ctx, task)
 	for i := range res.Findings {

@@ -21,6 +21,7 @@ type orchStubPlugin struct {
 	name     string
 	mu       sync.Mutex
 	inputs   map[string]string
+	labels   map[string]map[string]string
 	calls    atomic.Int32
 	inFlight atomic.Int32
 	maxIn    atomic.Int32
@@ -36,7 +37,7 @@ func (p *orchStubPlugin) Manifest() plugin.AgentManifest {
 	return plugin.AgentManifest{Name: p.name, Skills: []string{plugin.SkillCodeReview}}
 }
 
-func (p *orchStubPlugin) Invoke(_ context.Context, task plugin.Task) (plugin.Result, error) {
+func (p *orchStubPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result, error) {
 	n := p.inFlight.Add(1)
 	for {
 		m := p.maxIn.Load()
@@ -50,6 +51,12 @@ func (p *orchStubPlugin) Invoke(_ context.Context, task plugin.Task) (plugin.Res
 		p.inputs = map[string]string{}
 	}
 	p.inputs[step] = task.Artifacts[plugin.ArtifactWorkflowInput]
+	if lbl := llm.UsageLabelsFrom(ctx); lbl != nil {
+		if p.labels == nil {
+			p.labels = map[string]map[string]string{}
+		}
+		p.labels[step] = lbl
+	}
 	p.mu.Unlock()
 	p.calls.Add(1)
 	if p.delay > 0 {
@@ -341,5 +348,32 @@ func TestRunOrchestrationStepTokenBudget(t *testing.T) {
 	}
 	if got := p2.seenLimit.Load(); got != 250 {
 		t.Fatalf("子预算应被任务剩余额度钳制为 250：%d", got)
+	}
+}
+
+// V13-c 报告成本分解：步骤执行 ctx 携带归因标签（wf_step/agent）——插件内
+// LLM 调用的 UsageRecord.Labels 据此归因，runner 可把成本聚合回步骤。
+func TestRunOrchestrationStepUsageLabels(t *testing.T) {
+	steps := []OrchestrationStep{
+		{ID: "base", BotSlug: "p1", BotVersion: 1, Mode: "review"},
+		{ID: "sec", BotSlug: "p2", BotVersion: 1, Mode: "review"},
+	}
+	w, p1, p2 := orchTestWorkflow(t, steps)
+	if _, _, _, _, err := w.runOrchestration(context.Background(), plugin.Task{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		p    *orchStubPlugin
+		step string
+	}{{p1, "base"}, {p2, "sec"}} {
+		tc.p.mu.Lock()
+		got := tc.p.labels[tc.step]
+		tc.p.mu.Unlock()
+		if got["wf_step"] != tc.step {
+			t.Fatalf("步骤 %s 归因标签 wf_step=%v", tc.step, got)
+		}
+		if got["agent"] != tc.p.name {
+			t.Fatalf("步骤 %s 归因标签 agent=%v want %s", tc.step, got, tc.p.name)
+		}
 	}
 }

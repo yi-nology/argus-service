@@ -34,6 +34,12 @@ const (
 	// MaxReviewN best-of-N 上限（与 dispatch.MaxReviewN 同语义；本包不 import
 	// dispatch，drift 由 service 测试对照）。
 	MaxReviewN = 5
+	// 专岗引擎参数上限（B2）：effort 词表外拒；规则集按条目/单值/总量三面钳制。
+	MaxEngineRules       = 64
+	MaxEngineGlobs       = 64
+	MaxEnginePatternByte = 512
+	MaxEngineRuleByte    = 4000
+	MaxEngineParamsByte  = 32 << 10
 )
 
 // Config ReviewBot 配置（schema v1）。可选字段留空 = 取默认值，默认值由
@@ -56,6 +62,8 @@ type Config struct {
 	// profile 为准（本 Bot execution 整体忽略）；缺失/未发布/harness 不匹配
 	// 在 runner fail-closed。
 	HarnessProfile string `json:"harness_profile,omitempty"`
+	// EngineParams 专职引擎参数（OCR 专岗：effort/rules 白名单）。
+	EngineParams *EngineParams `json:"engine_params,omitempty"`
 }
 
 // Triggers 条件触发：同类型内值 OR；类型间由 Match 控制——
@@ -81,6 +89,32 @@ type Execution struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 	Sandbox        string `json:"sandbox,omitempty"`
 	MaxReviewN     int    `json:"max_review_n,omitempty"`
+}
+
+// EngineParams 专职引擎参数（OCR 专岗对接，白名单两项起步）：effort 审查深度
+// 档、rules 专岗规则集（内联 rule.json 语义，随 bot 版本走策略版本化）。
+// 形状校验在本包（零 internal 依赖）；消费在适配器侧（adapter_cli 按 OCR
+// argv 注入）——harness 非 OCR 时字段闲置无害。禁止自由 argv/env（判据外
+// 字段不进执行面，acpxsandbox 同纪律）。
+type EngineParams struct {
+	Effort string   `json:"effort,omitempty"`
+	Rules  *RuleSet `json:"rules,omitempty"`
+}
+
+// RuleSet 专岗规则集（对齐 OCR rule.json 格式：include/exclude 文件筛选 +
+// rules 按 path 定向的规则条目；merge_system_rule 与内置语言规则叠加）。
+type RuleSet struct {
+	Include []string    `json:"include,omitempty"`
+	Exclude []string    `json:"exclude,omitempty"`
+	Rules   []RuleEntry `json:"rules,omitempty"`
+}
+
+// RuleEntry 单条规则：path glob 首个命中者决定该文件的规则文本。
+type RuleEntry struct {
+	Path string `json:"path"`
+	Rule string `json:"rule"`
+	// MergeSystemRule true = 与内置语言规则叠加；false/缺省 = 取代。
+	MergeSystemRule bool `json:"merge_system_rule,omitempty"`
 }
 
 // ParseConfig 严格解析并校验配置 JSON：单对象、未知字段拒绝、字节上限、

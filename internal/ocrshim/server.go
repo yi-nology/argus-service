@@ -175,6 +175,9 @@ type shimPayload struct {
 	BaseBranch  string `json:"base_branch"`
 	HeadSHA     string `json:"head_sha"`
 	WorkcopyDir string `json:"workcopy_dir"`
+	// Background 业务上下文文档（B1 指令接缝；适配器侧已组装围栏文体）：
+	// 非空经 --background-file 注入，空回退 --background <title> 旧行为。
+	Background string `json:"background,omitempty"`
 }
 
 // writeHistory OCR 原始 stdout（嵌入为合法 JSON：原文本就是 JSON，异常时降级为

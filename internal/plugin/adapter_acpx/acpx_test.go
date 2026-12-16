@@ -23,6 +23,10 @@ type stubAgent struct {
 	text string
 	err  error
 	got  acpx.RunRequest
+	// caps 非 nil 覆盖能力声明（B2-b 会话续跑测试用）。
+	caps *acpx.Capability
+	// emit Run 期间经 req.OnEvent 触发的流式事件（B2-b 流式测试用）。
+	emit []acpx.Event
 }
 
 func (s *stubAgent) Name() string { return s.name }
@@ -30,6 +34,11 @@ func (s *stubAgent) Run(_ context.Context, req acpx.RunRequest) (*acpx.RunResult
 	s.got = req
 	if s.err != nil {
 		return nil, s.err
+	}
+	for _, ev := range s.emit {
+		if req.OnEvent != nil {
+			req.OnEvent(ev)
+		}
 	}
 	return &acpx.RunResult{Text: s.text}, nil
 }
@@ -280,7 +289,10 @@ func TestPromptInjectNeutralized(t *testing.T) {
 }
 
 // Capabilities v0.10.11 接口契约：测试桩全量声明支持（与真实 CLI agent 语义对齐，
-// 桩消费所有控制面字段）。
+// 桩消费所有控制面字段）；caps 非 nil 时按覆盖声明（B2-b 会话能力测试）。
 func (s *stubAgent) Capabilities() acpx.Capability {
+	if s.caps != nil {
+		return *s.caps
+	}
 	return acpx.Capability{Model: true, Session: true, MaxTurns: true, AllowedTools: true, Sandbox: true}
 }

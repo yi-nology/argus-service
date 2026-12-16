@@ -40,3 +40,22 @@ func TestExecutionModeLineWorkflow(t *testing.T) {
 		t.Fatalf("workflow line=%q", line)
 	}
 }
+
+// TestExecutionModeLineWorkflowStepCost V13-c 报告成本分解：步骤成本随行渲染
+// （≈$X）；0 = 未计价/未归因不渲染，行内不出现货币符号。
+func TestExecutionModeLineWorkflowStepCost(t *testing.T) {
+	line := executionModeLine(Report{Workflow: &plugin.WorkflowRunSummary{
+		Slug: "wf", Version: 1,
+		Steps: []plugin.WorkflowStepSummary{
+			{ID: "base", Bot: "go", Version: 1, Status: "completed", TokensUsed: 1200, CostUSD: 0.0042},
+			{ID: "sec", Bot: "sec", Version: 1, Status: "completed", TokensUsed: 800},
+		},
+	}})
+	if !strings.Contains(line, "base=go@v1（completed，0，1200 tok，≈$0.0042）") {
+		t.Fatalf("步骤成本未渲染: %q", line)
+	}
+	// sec.CostUSD=0：tok 之后直接闭括号，不出现货币符号（0 = 未计价不硬凑）。
+	if !strings.Contains(line, "sec=sec@v1（completed，0，800 tok）") {
+		t.Fatalf("零成本步骤不应渲染成本: %q", line)
+	}
+}

@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -113,5 +114,130 @@ func TestSandboxRank(t *testing.T) {
 	}
 	if SandboxRank("bogus") != SandboxRank(SandboxReadonly) {
 		t.Fatal("unknown sandbox must fall back to readonly rank")
+	}
+}
+
+// B2 规则专岗：engine_params 白名单校验矩阵（effort 词表 / 规则集形状 / 上限）。
+func TestValidateEngineParams(t *testing.T) {
+	base := func() Config {
+		return Config{
+			SchemaVersion: "argus.bot/v1", Slug: "ocr-security", Name: "安全岗",
+			Role: RoleSecurity, Harness: "ocr", GateMode: GateAdvisory,
+		}
+	}
+	ok := base()
+	ok.EngineParams = &EngineParams{
+		Effort: EffortHigh,
+		Rules: &RuleSet{
+			Include: []string{"src/**"},
+			Exclude: []string{"**/*.gen.go"},
+			Rules: []RuleEntry{
+				{Path: "**/*", Rule: "安全审查：硬编码密钥/越权/缺鉴权", MergeSystemRule: true},
+				{Path: "**/auth/**", Rule: "会话固定与令牌生命周期专项"},
+			},
+		},
+	}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("合法 engine_params 被拒: %v", err)
+	}
+	if err := base().Validate(); err != nil {
+		t.Fatalf("nil engine_params 应合法: %v", err)
+	}
+
+	rejects := []struct {
+		name   string
+		mutate func(*EngineParams)
+		want   string
+	}{
+		{"effort 词表外", func(p *EngineParams) { p.Effort = "ultra" }, "effort"},
+		{"glob 空", func(p *EngineParams) { p.Rules.Include = []string{" "} }, "为空"},
+		{"rule path 空", func(p *EngineParams) { p.Rules.Rules[0].Path = "" }, "path 为空"},
+		{"rule 文本空", func(p *EngineParams) { p.Rules.Rules[0].Rule = " " }, "rule 为空"},
+		{"glob 控制字符", func(p *EngineParams) { p.Rules.Include = []string{"a\nb"} }, "控制字符"},
+		{"规则条数超限", func(p *EngineParams) {
+			p.Rules.Rules = make([]RuleEntry, MaxEngineRules+1)
+			for i := range p.Rules.Rules {
+				p.Rules.Rules[i] = RuleEntry{Path: "**/*", Rule: "r"}
+			}
+		}, "超过"},
+		{"glob 超长", func(p *EngineParams) {
+			p.Rules.Include = []string{strings.Repeat("a", MaxEnginePatternByte+1)}
+		}, "超过"},
+		{"rule 文本超长", func(p *EngineParams) {
+			p.Rules.Rules[0].Rule = strings.Repeat("r", MaxEngineRuleByte+1)
+		}, "超过"},
+		{"总量超限", func(p *EngineParams) {
+			p.Rules.Rules[0].Rule = strings.Repeat("r", MaxEngineParamsByte)
+		}, "上限"},
+	}
+	for _, tc := range rejects {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base()
+			p := &EngineParams{Effort: EffortLow, Rules: &RuleSet{
+				Rules: []RuleEntry{{Path: "**/*", Rule: "x"}},
+			}}
+			tc.mutate(p)
+			cfg.EngineParams = p
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("应拒且含 %q: %v", tc.want, err)
+			}
+		})
+	}
+	// ParseConfig 未知字段仍拒（engine_params 是已知字段可解析）。
+	if _, err := ParseConfig([]byte(`{"schema_version":"argus.bot/v1","slug":"sl","name":"n","role":"general","harness":"ocr","engine_params":{"effort":"low","rules":{"rules":[{"path":"**/*","rule":"r"}]}}}`)); err != nil {
+		t.Fatalf("含 engine_params 的配置应可解析: %v", err)
+	}
+	if _, err := ParseConfig([]byte(`{"schema_version":"argus.bot/v1","slug":"sl","name":"n","role":"general","harness":"ocr","engine_params":{"cmd":["rm","-rf"]}}`)); err == nil {
+		t.Fatal("engine_params 未知字段应拒（白名单）")
+	}
+}
+
+// B4 专岗规则集样例（与 OCR 专岗设计稿 §3.1 样例同源）：安全岗叠加规则
+// 必须可解析、可校验、随 bot 版本冻结（round-trip 语义稳定）。
+func TestSpecialistRuleSetExample(t *testing.T) {
+	example := `{
+		"schema_version": "argus.bot/v1",
+		"slug": "ocr-security",
+		"name": "安全审计岗（OCR）",
+		"role": "security",
+		"harness": "ocr",
+		"gate_mode": "blocking",
+		"instructions": "审查注入/越权/密钥泄漏/SSRF；每个问题给出代码证据与可利用性判断。",
+		"engine_params": {
+			"effort": "high",
+			"rules": {
+				"rules": [
+					{
+						"path": "**/*",
+						"rule": "安全审查：硬编码密钥、未校验重定向、缺失鉴权检查。",
+						"merge_system_rule": true
+					},
+					{
+						"path": "**/auth/**",
+						"rule": "会话固定、令牌生命周期与权限提升专项。"
+					}
+				]
+			}
+		}
+	}`
+	cfg, err := ParseConfig([]byte(example))
+	if err != nil {
+		t.Fatalf("文档样例应可解析: %v", err)
+	}
+	if cfg.EngineParams == nil || cfg.EngineParams.Effort != EffortHigh {
+		t.Fatalf("effort 未进配置: %+v", cfg.EngineParams)
+	}
+	rs := cfg.EngineParams.Rules
+	if rs == nil || len(rs.Rules) != 2 || !rs.Rules[0].MergeSystemRule || rs.Rules[1].Path != "**/auth/**" {
+		t.Fatalf("规则集形状失真: %+v", rs)
+	}
+	// round-trip：序列化后仍过校验（导出/导入不漂移）。
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseConfig(raw); err != nil {
+		t.Fatalf("round-trip 应可解析: %v", err)
 	}
 }

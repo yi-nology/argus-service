@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/oagentkit/llm"
@@ -149,4 +150,14 @@ func estimatedUsageCost(r *Runner, rec llm.UsageRecord) float64 {
 	inputPerM := cacheAdjustedInput(rate[0]*1000, rec.PromptTokens, rec.CachedTokens, ratio)
 	outputPerM := rate[1] * 1000
 	return (inputPerM*float64(rec.PromptTokens) + outputPerM*float64(rec.CompletionTokens)) / 1e6
+}
+
+// usageCostStage 成本记录的归因 Stage（V13-c 报告成本分解）：工作流步骤归因
+// 标签（编排层 llm.WithUsageLabels 注入的 wf_step）优先 → wf:<step>；其次通用
+// stage 标签；无标签返回空 = 未归因（不硬凑，报告聚合时空 Stage 计入未分解项）。
+func usageCostStage(labels map[string]string) string {
+	if step := strings.TrimSpace(labels["wf_step"]); step != "" {
+		return "wf:" + step
+	}
+	return strings.TrimSpace(labels["stage"])
 }

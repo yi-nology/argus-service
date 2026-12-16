@@ -141,6 +141,11 @@ func touchHeartbeatsFor(s *Store, ctx context.Context, taskIDs []string) error {
 		if len(renewed) == 0 {
 			return nil
 		}
+		// V14-a 执行租约随心跳续期（同点保活）：只续仍归本实例且未过期的租约
+		// ——死租/已易主租约不续（围栏才是权威，续死租等于帮僵尸续命）。
+		if _, err := renewExecLeasesFor(s.db.WithContext(ctx), s.RunnerID, renewed, now); err != nil {
+			return err
+		}
 		// 预留租约随心跳续期（#32 验收④）：expires_at 与任务活性绑定——
 		// 进程活着预留不掉，进程死心跳停 → 预留到期释放（清扫+查询双兜底）。
 		return s.renewTaskReservations(ctx, renewed, now)
@@ -176,6 +181,20 @@ func claimNextPending(s *Store, ctx context.Context) (*Task, bool, error) {
 				}
 				if res.RowsAffected == 0 {
 					continue // 被并发抢走：重试取下一条（SKIP LOCKED 下基本不发生）
+				}
+				// V14-a 领取授租（同事务）：epoch 每次领取单调递增——终态围栏按
+				// （runner_id, exec_epoch）钉死，同 Runner 重领（stale 复位后）的
+				// 僵尸执行体拿不回写许可。空 RunnerID（单测桩）跳过，语义同围栏。
+				if s.RunnerID != "" {
+					epoch, lerr := acquireExecLeaseTx(tx, t.ID, t.TenantID, s.RunnerID, now)
+					if lerr != nil {
+						return lerr
+					}
+					if err := tx.Model(&Task{}).Where("id = ?", t.ID).
+						Update("exec_epoch", epoch).Error; err != nil {
+						return err
+					}
+					t.ExecEpoch = epoch
 				}
 				t.Status = StatusRunning
 				t.StartedAt = &now
@@ -265,6 +284,11 @@ func finishTaskFenced(s *Store, ctx context.Context, id, status, verdict, report
 		if s.RunnerID != "" {
 			q = q.Where("status = ? AND runner_id = ?", StatusRunning, s.RunnerID)
 		}
+		// V14-a epoch 围栏：任务被重领（epoch 已前进）后，旧执行体的终态写入
+		// 条件失配 → fenced（同 Runner 重领的 ABA 窗口由此关闭）。
+		if opts.ExecEpoch > 0 {
+			q = q.Where("exec_epoch = ?", opts.ExecEpoch)
+		}
 		res := q.Updates(updates)
 		if res.Error != nil {
 			return res.Error
@@ -289,6 +313,11 @@ func finishTaskFenced(s *Store, ctx context.Context, id, status, verdict, report
 		// 预留过期兜底仍在（expires_at + 清扫）。
 		if rerr := s.releaseTaskReservations(ctx, []string{id}, ReservationSettled, now); rerr != nil {
 			s.db.Logger.Warn(ctx, "argus.storage.budget_reserve_settle_failed task=%s err=%v", id, rerr)
+		}
+		// V14-a 终态释放执行租约（best-effort）：在飞簿记清零；epoch 留在任务行
+		// （下次领取 +1），释放失败不影响正确性（终态已由围栏把关）。
+		if lerr := releaseExecLease(s.db.WithContext(ctx), id, s.RunnerID); lerr != nil {
+			s.db.Logger.Warn(ctx, "argus.storage.exec_lease_release_failed task=%s err=%v", id, lerr)
 		}
 		return nil
 	})
