@@ -17,6 +17,7 @@ import (
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reportmode"
+	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/argus/internal/reviewflow"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/writing"
@@ -132,8 +133,13 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "## 📋 合入决策简报\n\n")
-	fmt.Fprintf(&b, "> 结论：**%s**｜流水线：%s｜意见：critical %d · high %d · medium %d · low %d（共 %d 条）｜head=%s｜task=%s\n\n",
-		conclusion, ci.Label, critical, high, medium, low, len(fs), shortSHA(pr.HeadSHA), task.ID)
+	// #217 PR 状态标注：opened/空且非草稿时为空（既有头行零漂移）。
+	stateSuffix := ""
+	if lbl := reportview.PRStateLabel(pr.State, pr.Draft); lbl != "" {
+		stateSuffix = "｜状态：" + lbl
+	}
+	fmt.Fprintf(&b, "> 结论：**%s**｜流水线：%s%s｜意见：critical %d · high %d · medium %d · low %d（共 %d 条）｜head=%s｜task=%s\n\n",
+		conclusion, ci.Label, stateSuffix, critical, high, medium, low, len(fs), shortSHA(pr.HeadSHA), task.ID)
 	if ci.HeadlineOverride != "" {
 		b.WriteString(ci.HeadlineOverride)
 	} else {
@@ -141,6 +147,9 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 		if ci.Reason != "" {
 			fmt.Fprintf(&b, "> ⚠️ %s\n\n", ci.Reason)
 		}
+	}
+	if note := reportview.PRMergeNote(pr.MergeStatus); note != "" {
+		fmt.Fprintf(&b, "> ⚠️ %s\n\n", note)
 	}
 	fmt.Fprintf(&b, "> 结论图例：**Go**=无未解决高危意见可合入 · **有条件 Go**=可合入但须完成必做清单（仅 critical/high）· **No-Go**=存在严重阻断缺陷或裁决要求修改，禁止合入\n\n")
 

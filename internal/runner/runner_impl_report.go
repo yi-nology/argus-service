@@ -111,6 +111,9 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 		rep.Branch = pr.HeadBranch
 		rep.BaseBranch = pr.BaseBranch
 		rep.CommitCount = len(pr.Commits)
+		rep.PRState = pr.State
+		rep.MergeStatus = pr.MergeStatus
+		rep.PRDraft = pr.Draft
 	}
 	if taskCost != nil {
 		var usd float64

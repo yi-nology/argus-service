@@ -49,6 +49,14 @@ type PRContext struct {
 	// EventType 触发本任务的平台事件（cr.opened/cr.synchronize/...；CLI 手动任务为空）。
 	// 供 Triggers.Events 匹配；空值视为不限制。
 	EventType string
+	// State PR 状态（#217；平台无关词表 opened|merged|closed，空 = 未知）。仅非 opened
+	// 时报告/决策简报标注「已合并/已关闭（事后评审）」；纯展示，不参与裁决。
+	State string
+	// MergeStatus 合并状态（#217；平台原生词：GitHub mergeable/conflicting/unknown，
+	// GitLab DetailedMergeStatus）。仅冲突/不可合入时写入报告注记，不参与裁决。
+	MergeStatus string
+	// Draft 是否草稿（#217；SkipDraft 关闭时草稿任务放行，报告标注「草稿」）。
+	Draft bool
 	// CIStatus head SHA 的合并 CI 状态（v6.11.0；统一词表 pending|running|success|
 	// failure|error|canceled，空 = 未取到/平台无能力——渲染层省略该段）。best-effort
 	// 获取（capability 门 + 超时 + 静默降级），不参与任何裁决。

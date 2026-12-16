@@ -28,6 +28,10 @@ func renderAnalyst(r Report) string {
 
 	// #212 报告头元信息表（项目|分支|规模|提交|流水线|head）。
 	renderAnalystHeaderTable(&b, r)
+	// #217 PR 状态注记：opened/空且无草稿/冲突零漂移。
+	if note := PRStatusNote(r.PRState, r.MergeStatus, r.PRDraft); note != "" {
+		fmt.Fprintf(&b, "\n\n> ⚠️ %s", note)
+	}
 
 	// 一段话总结：结论 + 阻塞/建议计数（#212）+ 变更规模（R5 裁决口径不动）。
 	fmt.Fprintf(&b, "\n\n**结论：%s。**%s", r.VerdictText, analystCountsSuffix(r))
@@ -94,6 +98,9 @@ func renderMinimal(r Report) string {
 	b.WriteString("\n## 📋 Argus 审查结论\n\n**")
 	b.WriteString(r.VerdictText)
 	b.WriteString("**\n")
+	if note := PRStatusNote(r.PRState, r.MergeStatus, r.PRDraft); note != "" {
+		fmt.Fprintf(&b, "\n> ⚠️ %s\n", note)
+	}
 
 	var highs []domain.Finding
 	for _, f := range r.Findings {

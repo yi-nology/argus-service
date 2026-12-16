@@ -158,6 +158,11 @@ type Report struct {
 	// CIStatus head SHA 合并 CI 状态（v6.11.0；统一词表 pending|running|success|
 	// failure|error|canceled，空 = 未取到——meta 行省略该段，不显式报"无"）。
 	CIStatus string
+	// PRState/MergeStatus/PRDraft PR 状态元数据（#217）：opened/空且无草稿/冲突时
+	// 不渲染任何注记（零漂移）；仅非普通态加标注，纯提示不改变裁决。
+	PRState     string
+	MergeStatus string
+	PRDraft     bool
 	// Summary R2 变更摘要原文（#210）：analyst 渲染「变更总结」段、standard 可
 	// 折叠展示；空 = 无摘要（N=0 省略，零行为漂移）。
 	Summary string
@@ -210,6 +215,10 @@ func renderStandard(r Report) string {
 	b.WriteString("\n" + reportTitle(r.Kind))
 	if line := executionModeLine(r); line != "" {
 		b.WriteString("\n" + line + "\n")
+	}
+	// #217 PR 状态注记：opened/空且无草稿/冲突零漂移。
+	if note := PRStatusNote(r.PRState, r.MergeStatus, r.PRDraft); note != "" {
+		fmt.Fprintf(&b, "\n> ⚠️ %s\n", note)
 	}
 
 	if r.ShowCompliance {
