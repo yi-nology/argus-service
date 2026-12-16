@@ -65,22 +65,38 @@ func finishWithOutcomes(w *Workflow, ctx context.Context, task plugin.Task, budg
 
 	verdict, rule, completeness := w.judgeAndGate(ctx, task, spec, report, merged, sel, outcomes, pruned, retryNotes)
 
+	unreviewed := []string(nil)
+	if task.Diff != nil {
+		for _, p := range task.Diff.Unreviewed {
+			if w.diffShardCovered == nil || !w.diffShardCovered[p] {
+				unreviewed = append(unreviewed, p)
+			}
+		}
+	}
+	if len(w.diffShardNotes) > 0 {
+		if merged != nil {
+			merged.Degraded = append(merged.Degraded, w.diffShardNotes...)
+		}
+		w.diffShardNotes = nil
+	}
+	w.diffShardCovered = nil
 	out := &plugin.WorkflowOutput{
-		Verdict:        verdict,
-		Rule:           rule,
-		Spec:           spec,
-		Report:         report,
-		Merged:         merged,
-		PluginsRun:     dispatch.OutcomeNames(outcomes),
-		Summary:        summary,
-		Elapsed:        time.Since(start),
-		Coverage:       coverageNotes(outcomes),
-		Reflect:        reflectInfo,
-		Completeness:   completeness,
-		Analyst:        analyst,
-		ReportTemplate: reportTemplate,
-		MutexNotes:     mutexNotes,
-		Workflow:       w.orchestrationRun,
+		UnreviewedFiles: unreviewed,
+		Verdict:         verdict,
+		Rule:            rule,
+		Spec:            spec,
+		Report:          report,
+		Merged:          merged,
+		PluginsRun:      dispatch.OutcomeNames(outcomes),
+		Summary:         summary,
+		Elapsed:         time.Since(start),
+		Coverage:        coverageNotes(outcomes),
+		Reflect:         reflectInfo,
+		Completeness:    completeness,
+		Analyst:         analyst,
+		ReportTemplate:  reportTemplate,
+		MutexNotes:      mutexNotes,
+		Workflow:        w.orchestrationRun,
 	}
 	w.orchestrationRun = nil // 防跨任务 stale（wf 复用）
 	// A/B 对比（mutexMode=ab 且互斥组内 ≥2 实跑）：合并后按 By 归因计数——

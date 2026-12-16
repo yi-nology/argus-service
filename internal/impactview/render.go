@@ -34,12 +34,13 @@ func RenderList(s *Snapshot) string {
 		byKind[n.Kind] = append(byKind[n.Kind], n.Label)
 	}
 	titles := map[string]string{
-		KindPackage: "受影响包",
-		KindSymbol:  "改动符号",
-		KindTest:    "测试覆盖",
-		KindFile:    "受影响文件",
+		KindPackage:  "受影响包",
+		KindSymbol:   "改动符号",
+		KindTest:     "测试覆盖",
+		KindFile:     "受影响文件",
+		KindResource: "资源",
 	}
-	for _, kind := range []string{KindSymbol, KindPackage, KindFile, KindTest} {
+	for _, kind := range []string{KindSymbol, KindPackage, KindResource, KindFile, KindTest} {
 		items := byKind[kind]
 		slices.Sort(items)
 		if len(items) == 0 {
@@ -73,7 +74,11 @@ func RenderReportSection(s *Snapshot) string {
 		return ""
 	}
 	mermaid, trimmedCallers := RenderMermaidWithStats(s)
-	head := fmt.Sprintf("📊 影响范围（风险 %s · %d 分）", riskBadge(s.Risk.Level), s.Risk.Score)
+	stack := ""
+	if len(s.Stack) > 0 {
+		stack = " · 技术栈 " + strings.Join(s.Stack, "/")
+	}
+	head := fmt.Sprintf("📊 影响范围（风险 %s · %d 分%s）", riskBadge(s.Risk.Level), s.Risk.Score, stack)
 	var b strings.Builder
 	b.WriteString("\n<details>\n<summary>" + head + "</summary>\n\n")
 	if len(s.Risk.Reasons) > 0 {
@@ -144,6 +149,9 @@ func RenderPromptSection(s *Snapshot) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "影响面推导（静态分析，确定性）：风险 %s/%d 分。", s.Risk.Level, s.Risk.Score)
+	if len(s.Stack) > 0 {
+		fmt.Fprintf(&b, "\n技术栈画像：%s。", strings.Join(s.Stack, "、"))
+	}
 	if len(s.Risk.Reasons) > 0 {
 		b.WriteString("依据：" + strings.Join(s.Risk.Reasons, "；") + "。")
 	}

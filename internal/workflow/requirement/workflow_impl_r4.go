@@ -57,6 +57,11 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	execSel, pruned = w.Dispatcher.PruneByBudget(execSel, budget)
 	outcomes = append(outcomes, restored...)
 	outcomes = append(outcomes, w.Dispatcher.RunWithHook(ctx, task, execSel, budget, w.r4CkptHook)...)
+	// #221 分片补审（ARGUS_DIFF_SHARD_REVIEW 开启时）：超预算被排除的文件分片补审，
+	// findings 合并回主 Merger；结果并入 outcomes，默认关零副作用。
+	if shardOuts, _ := w.diffShardReview(ctx, task, execSel, budget); len(shardOuts) > 0 {
+		outcomes = append(outcomes, shardOuts...)
+	}
 	// sel 返回口径 = 覆盖全集（复用 + 本轮执行保留），G4 完备性裁判据此判覆盖
 	sel = append(restoredSel, execSel...)
 	// v3.4 编队共识模式：consensus 编队不进 fan-out（Select 已排除），在

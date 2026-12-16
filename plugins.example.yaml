@@ -34,7 +34,7 @@ agents:
   # ---- builtin：进程内 Eino ADK agent ----
   - name: requirement-compliance        # 整条 R1→R5 workflow 包成的插件
     kind: builtin
-    version: 1.2.0                     # G14：定义版本，改行为/词表时递增
+    version: 1.3.0                     # G14：定义版本，改行为/词表时递增（#218 坏味检查表）
     skills: [requirement-compliance]
     needs: [diff, repo-file-read, requirement-spec]
     lockRepoConfig: true
@@ -44,7 +44,9 @@ agents:
 
   - name: correctness
     kind: builtin
+    version: 1.1.0
     skills: [code-review]
+    skillRefs: [review-playbook]       # #218/#223 受控方法论（ARGUS_SKILLS_DIR）
     needs: [diff, repo-file-read]
     cost: standard
     timeout: 600s
@@ -53,7 +55,9 @@ agents:
                                         #   ab 时并跑出对比——评「内置 ReAct vs 阿里 OCR」
   - name: security
     kind: builtin
+    version: 1.1.0
     skills: [code-review]
+    skillRefs: [review-playbook]       # #218/#223 受控方法论（ARGUS_SKILLS_DIR）
     needs: [diff, repo-file-read]
     lockRepoConfig: true                # 审查对象不得关闭对自己的安全审查
     cost: heavy

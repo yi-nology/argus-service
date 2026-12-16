@@ -110,11 +110,21 @@ type DiffFile struct {
 	RepoExcluded bool
 }
 
+// DiffChunk 因总量预算未纳入审查的单文件 diff 原文（#221 分片补审原料）。
+type DiffChunk struct {
+	Path string
+	Text string
+}
+
 // DiffContext 清洗后的 diff（design §4 术语：diffprep）。
 type DiffContext struct {
 	Text      string
 	Files     []DiffFile
 	Truncated bool
+	// Omitted 因总量预算未纳入审查的文件 diff 原文（#221 分片补审原料；不进 Text）。
+	Omitted []DiffChunk
+	// Unreviewed 因预算被排除的文件路径清单（#221 报告未审文件可见面）。
+	Unreviewed []string
 	// NoNewChanges 增量审查标记：当前 diff 与上次审查完全一致，无新变更。
 	NoNewChanges bool
 }

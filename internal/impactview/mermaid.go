@@ -164,6 +164,8 @@ func prioritizeNodes(nodes []Node, max int) []Node {
 			return 2
 		case n.Kind == KindTable: // v5.6.0 血缘枢纽：与包同级可见性
 			return 2
+		case n.Kind == KindResource: // #222 Helm 资源节点
+			return 2
 		case n.Kind == KindTest:
 			return 3
 		default:
@@ -291,6 +293,16 @@ func mermaidRel(rel string) string {
 		return "需跑测试"
 	case RelCouple:
 		return "历史共变"
+	case RelDefines:
+		return "定义"
+	case RelYAMLRef:
+		return "引用"
+	case RelValues:
+		return "values引用"
+	case RelSed:
+		return "sed替换"
+	case RelDrift:
+		return "并行定义漂移"
 	default:
 		return rel
 	}

@@ -108,22 +108,33 @@ func collectReqSegments(w *Workflow, ctx context.Context, pr plugin.PRContext,
 		segments = append(segments, seg)
 	}
 
-	// 关联 issue：分支名 + 描述中 #N（去重，封顶）
+	// 关联 issue：分支名 + 描述中的引用（#N / owner/repo#N / URL / Fixes 语法；去重封顶）
 	refs = extractIssueRefs(pr.HeadBranch + " " + pr.Body)
-	for _, num := range refs {
-		issue, err := w.SDK.GetIssue(ctx, pr.Platform, pr.Owner, pr.Repo, num)
+	for _, ref := range refs {
+		owner, repo, num := pr.Owner, pr.Repo, ref
+		label := "issue #" + ref
+		if i := strings.LastIndex(ref, "#"); i >= 0 {
+			slug, n := ref[:i], ref[i+1:]
+			if parts := strings.SplitN(slug, "/", 2); len(parts) == 2 {
+				owner, repo, num = parts[0], parts[1], n
+			}
+			label = "issue " + ref
+		} else {
+			num = ref
+		}
+		issue, err := w.SDK.GetIssue(ctx, pr.Platform, owner, repo, num)
 		if err != nil {
 			if provider.IsNotFound(err) {
 				continue
 			}
-			w.Log.Warn("argus.r1.issue_fetch_failed", "issue", num, "error", err.Error())
+			w.Log.Warn("argus.r1.issue_fetch_failed", "issue", ref, "error", err.Error())
 			continue
 		}
 		raw := issue.Title + "\n" + issue.Body // 标题同样攻击者可控，一起进数据区
-		seg := reqSegment{label: "issue #" + num, content: raw, rawChars: utf8.RuneCountInString(raw)}
+		seg := reqSegment{label: label, content: raw, rawChars: utf8.RuneCountInString(raw)}
 		if t, truncated := textutil.TruncRunes(raw, issueMax*8); truncated {
 			seg.content, seg.truncated = t, true
-			truncNotes = append(truncNotes, fmt.Sprintf("issue #%s 正文超长已截断（原 %d 字符，保留前 %d），请人工核对完整性", num, seg.rawChars, issueMax*8))
+			truncNotes = append(truncNotes, fmt.Sprintf("%s 正文超长已截断（原 %d 字符，保留前 %d），请人工核对完整性", label, seg.rawChars, issueMax*8))
 		}
 		segments = append(segments, seg)
 	}

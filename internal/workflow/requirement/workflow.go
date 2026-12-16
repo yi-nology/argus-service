@@ -145,6 +145,10 @@ type Workflow struct {
 	// 结果替换不叠加）。
 	CompletenessPolicy string
 	CompletenessRetry  bool
+	// DiffShardReview diff 超预算分片补审（#221；ARGUS_DIFF_SHARD_REVIEW，默认关）。
+	DiffShardReview  bool
+	diffShardNotes   []string
+	diffShardCovered map[string]bool
 
 	// CheckpointSink 阶段产物落库钩子（v3.12.0 G2 断点续审；nil = 不落）：
 	// R1/R2 成功完成后即时回调，runner 持久化到 tasks.stage_artifacts；

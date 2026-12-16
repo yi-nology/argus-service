@@ -90,6 +90,26 @@ func buildAnalystInput(ctx context.Context, task plugin.Task, merged *plugin.Mer
 	} else {
 		b.WriteString("【MR 描述】（空——按纪律 claims 可为空数组，不要编造声明。）\n\n")
 	}
+	// #219 关联需求（R1 已取到的 RequirementSpec：关联 issue 的 AC/来源）：
+	// 供 claims 声明对照使用；无需求（code_review-only）时不写键，零漂移。
+	if req := task.Requirement; req != nil && (len(req.ACs) > 0 || len(req.IssueRefs) > 0) {
+		var rb strings.Builder
+		if req.Source != "" {
+			fmt.Fprintf(&rb, "需求来源：%s\n", req.Source)
+		}
+		if len(req.IssueRefs) > 0 {
+			fmt.Fprintf(&rb, "关联 issue：%s\n", strings.Join(req.IssueRefs, ", "))
+		}
+		for _, ac := range req.ACs {
+			fmt.Fprintf(&rb, "- %s: %s\n", ac.ID, ac.Text)
+		}
+		text, _ := textutil.TruncRunes(strings.TrimSpace(rb.String()), analystBodyMaxRunes)
+		if text != "" {
+			b.WriteString("【关联需求】\n")
+			b.WriteString(plugin.DataFence(ctx, "关联需求（R1 需求解析产物）", text))
+			b.WriteString("\n\n")
+		}
+	}
 	// #208/#209 评审上下文增量：既有讨论与提交列表（runner 侧已 DataFence 包裹，
 	// 空/降级时不写 artifact——此段整体缺席，既有输入零漂移）。
 	if d := strings.TrimSpace(task.Artifacts[plugin.ArtifactExistingDiscussions]); d != "" {

@@ -64,7 +64,7 @@ func summaryOverviewLine(r Report) string {
 // 与「完备性检查」把同一个失败插件连续说两遍。技能互斥注记（MutexNotes）同折叠
 // ——互斥让位是刻意收口，与降级并列展示但不进完备性失败。
 func renderOpsNotes(b *strings.Builder, r Report) {
-	if len(r.Degraded) == 0 && len(r.Completeness) == 0 && len(r.MutexNotes) == 0 && len(r.Coverage) == 0 {
+	if len(r.Degraded) == 0 && len(r.Completeness) == 0 && len(r.MutexNotes) == 0 && len(r.Coverage) == 0 && len(r.UnreviewedFiles) == 0 {
 		return
 	}
 	var notes []string
@@ -80,6 +80,9 @@ func renderOpsNotes(b *strings.Builder, r Report) {
 	}
 	for _, c := range r.Coverage {
 		notes = append(notes, "覆盖范围："+fence.EscapeUntrusted(c))
+	}
+	if line := unreviewedLine(r.UnreviewedFiles); line != "" {
+		notes = append(notes, line)
 	}
 	for _, m := range r.MutexNotes {
 		notes = append(notes, fence.EscapeUntrusted(m))

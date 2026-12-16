@@ -141,6 +141,7 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 	}
 	// G4 完备性段（DegradedNotes nil 安全：未启用/全通过 → nil）
 	rep.Completeness = out.Completeness.DegradedNotes()
+	rep.UnreviewedFiles = out.UnreviewedFiles
 	// V11 B1 覆盖范围注记（空集自然退化）
 	rep.Coverage = out.Coverage
 	// V11 B3 执行模式标签（native 空 = 不渲染）

@@ -126,9 +126,8 @@ func segInPath(p, seg string) bool {
 const truncationNoteMaxPaths = 30
 
 // PrepareOptions 仓库级过滤选项（v3.15.0 P0-2：.reviewagents.yaml review 段）。
-// Exclude/Include 为 glob 词表（.gitignore 语义，复用 plugin.GlobMatch）：
-// Exclude 命中者排除；Include 非空 = 白名单模式（未命中者排除）。
-// 被排除文件保留元信息（RepoExcluded=true），不进 diff 文本、不进截断清单。
+// Exclude/Include 为 glob 词表（.gitignore 语义，复用 plugin.GlobMatch）；
+// 被排除文件保留元信息（RepoExcluded=true），不进 diff 文本与截断清单。
 type PrepareOptions struct {
 	Exclude []string
 	Include []string
@@ -145,10 +144,8 @@ func repoFilter(opts []PrepareOptions) func(string) bool {
 	return nil
 }
 
-// appendTruncationNote 截断透出（深挖修复）：Truncated 置位此前全仓零消费，
-// 被预算排除的文件对 R2/R3 完全不可见——审查覆盖不完整却表现为完整。
-// 在 diff 文本尾部以数据区形式列出被排除文件清单（路径源自 git，包 DataFence
-// 与防线 #1 一致；文件名理论上可伪造围栏标记，中和交给 DataFence）。
+// appendTruncationNote 截断透出（深挖修复）：在 diff 文本尾部以数据区列出
+// 被预算排除的文件清单（路径源自 git，包 DataFence 与防线 #1 一致）。
 func appendTruncationNote(ctx context.Context, dc *plugin.DiffContext) {
 	if dc == nil || !dc.Truncated {
 		return
@@ -176,7 +173,7 @@ func appendTruncationNote(ctx context.Context, dc *plugin.DiffContext) {
 }
 
 // resolveFiles RawDiff 兜底回填后返回文件清单（gitea 后端 ChangedFile.Diff 为空、
-// 内容在 RawDiff——BuildRawDiff 拼接；Prepare 与 PrepareIncremental 共用单源）。
+// 内容在 RawDiff；Prepare 与 PrepareIncremental 共用单源）。
 func resolveFiles(md *model.MergeDiff) []*model.ChangedFile {
 	files := md.Files
 	if len(files) > 0 && files[0].Diff == "" && strings.TrimSpace(md.RawDiff) != "" {
@@ -185,9 +182,8 @@ func resolveFiles(md *model.MergeDiff) []*model.ChangedFile {
 	return files
 }
 
-// diffBuild DiffContext 装配器（Prepare 与 PrepareIncremental 单源，v3.95.0 收敛
-// 此前两份逐行复制的装配循环）。管线四阶段：仓库级排除 → 噪声/二进制 →
-// 总量预算 → 文本追加（含单文件截断与注记），调用方只保留自己的分支语义。
+// diffBuild DiffContext 装配器（Prepare 与 PrepareIncremental 单源）。管线四阶段：
+// 仓库级排除 → 噪声/二进制 → 总量预算 → 文本追加，调用方只保留自己的分支语义。
 type diffBuild struct {
 	dc        *plugin.DiffContext
 	b         strings.Builder
@@ -240,11 +236,13 @@ func (d *diffBuild) metaOnly(entry plugin.DiffFile, f *model.ChangedFile) bool {
 }
 
 // skipByBudget 总量预算耗尽：入列并标记未纳入（模型不可见），置 Truncated。
-func (d *diffBuild) skipByBudget(entry plugin.DiffFile) bool {
+func (d *diffBuild) skipByBudget(entry plugin.DiffFile, f *model.ChangedFile) bool {
 	if d.total > 0 && d.remaining <= 0 {
 		entry.Included = false
 		d.dc.Files = append(d.dc.Files, entry)
 		d.dc.Truncated = true
+		// #221 分片补审原料：保留未纳入审查文件的 diff 原文（不进 Text，不增加主预算）。
+		d.dc.Omitted = append(d.dc.Omitted, plugin.DiffChunk{Path: entry.Path, Text: f.Diff})
 		return true
 	}
 	return false
@@ -292,6 +290,12 @@ func (d *diffBuild) addText(entry plugin.DiffFile, f *model.ChangedFile) {
 // finish 收尾：回填文本 + 截断清单数据区。
 func (d *diffBuild) finish(ctx context.Context) *plugin.DiffContext {
 	d.dc.Text = d.b.String()
+	// #221 未审文件清单（结构化字段）：仅统计因预算未纳入者，与截断清单同口径。
+	for _, f := range d.dc.Files {
+		if !f.Included && !f.AlreadyReviewed && !f.IsBinary && !f.RepoExcluded && !noise(f.Path) {
+			d.dc.Unreviewed = append(d.dc.Unreviewed, f.Path)
+		}
+	}
 	appendTruncationNote(ctx, d.dc)
 	return d.dc
 }
@@ -305,7 +309,7 @@ func Prepare(ctx context.Context, md *model.MergeDiff, totalLimit int, opts ...P
 	d := newDiffBuild(totalLimit, len(files), opts)
 	for _, f := range resolveFiles(md) {
 		entry := entryOf(f)
-		if d.metaOnly(entry, f) || d.skipByBudget(entry) {
+		if d.metaOnly(entry, f) || d.skipByBudget(entry, f) {
 			continue
 		}
 		d.addText(entry, f)
@@ -348,7 +352,7 @@ func PrepareIncremental(ctx context.Context, md *model.MergeDiff, lastDiffText s
 		}
 		// 文件有变化（新增/修改/删除），或上次不存在该文件
 		hasChanges = true
-		if d.skipByBudget(entry) {
+		if d.skipByBudget(entry, f) {
 			continue
 		}
 		d.addText(entry, f)
@@ -367,10 +371,8 @@ func PrepareIncremental(ctx context.Context, md *model.MergeDiff, lastDiffText s
 }
 
 // fillFromRawDiff 把拼接的 unified diff 按文件块回填到各 ChangedFile.Diff。
-// 路径对齐优先 NewPath（含 +++ b/<path> 行），删除文件回退 OldPath；未匹配的
-// 块忽略。v3.79.0 解析下沉 diffx：SplitChunks 保序切块（同路径块后者覆盖的
-// 确定性语义保持），DiffPath 提路径；存储值与 ChangedFile.Diff 一致不带
-// "diff --git " 前缀，故切块后剥前缀。
+// 路径对齐优先 NewPath，删除回退 OldPath；解析下沉 diffx：SplitChunks 保序
+// 切块，DiffPath 提路径，存储值不带 "diff --git " 前缀故剥掉。
 func fillFromRawDiff(files []*model.ChangedFile, raw string) []*model.ChangedFile {
 	if len(files) == 0 {
 		return files
