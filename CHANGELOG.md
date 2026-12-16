@@ -3,6 +3,194 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.3.0] — 2026-12-17
+
+### feat(service): impact/repomap 增加 json|archify 出口并透出工作流观测数据（#230 / #226 Layer 3）
+
+- /tasks/:id/impact?format=json|archify、/repos/map?format=json|archify（缺省 HTML 不变）
+- /tasks/:id/run 透出 result_json.workflow 步骤摘要（含起止毫秒/成本/状态）与 attempt_spans/call_events
+- WorkflowStepSummary/WorkflowRunSummary 补 snake_case JSON 标签与 StartedAtMS/EndedAtMS
+- 新增 service/handler 单测覆盖
+
+### feat(impactview): Snapshot→Archify Architecture IR 适配导出（#230）
+
+- 新增 archify.go/archify_view.go/archify_format.go：BuildArchifyIR/MarshalArchifyIR
+- 组件 ID 清洗去重、确定性排序，compare/findings/history/funcdiff 全量映射
+- archify validate --quality standard 实测通过（本机 /tmp/archify）
+
+### test(adapter_cli): 补 OCR 辅助路径覆盖以解锁 Coverage 基线（#227 / #200）
+
+
+### fix(arch): 花括号包裹 fail_on 避开 bash 3.2 多字节展开坑（#228）
+
+
+### feat(archanalysis): optional Archify code-analysis facts injected into R4 (#229)
+
+
+### docs(arch): add Archify architecture IR and check script (#228)
+
+
+### fix(storage): preserve created_at when reclaiming exec lease (#227)
+
+
+### feat(storage): V14-a 执行租约——领取授租 + epoch 围栏 + 心跳续约（ABA 关闭）
+
+- 分布式执行平面第一根桩（2026-12-16-distributed-execution-v14-design.md §3.1）：
+- exec_leases 表（三面同步：autoMigrateModels + schema.sql + purgeTargets）：
+- 一任务一行，holder=RunnerID，epoch 每次领取单调递增，TTL=2min；
+- 领取授租（claim 同事务 upsert）+ Task.ExecEpoch 列随行携带；终态围栏升级
+- ——FinishOptions.ExecEpoch 追加 exec_epoch 匹配：**同 Runner 重领（stale 复位
+- 后）的僵尸执行体终态写入被拒**（原 status=running+runner_id 判据在同实例
+- 重领下全中，ABA 窗口由此关闭）；
+- 心跳续约同点保活（TouchHeartbeatsFor）：只续「仍归本实例且未过期」的租约
+- ——死租/已易主不续（不帮僵尸续命）；终态漏斗释放租约（best-effort）；
+- 兼容：无租约执行路径（单测桩直接 finish，ExecEpoch=0）跳过该项围栏。
+- 测试：授租/epoch 单调、**ABA 围栏**（同 Runner 重领后旧 epoch 写入被拒且状态
+- 不被污染、新 epoch 写入成功）、心跳续约、无 epoch 兼容；purge 覆盖断言随新表
+- 过。门禁：storage/runner -race、全量 95 包、lint/arch/modcheck/docs-check/
+- cover(0.749) 全绿。
+
+### docs(design): V14 分布式执行平面设计稿——执行租约/接管协议/epoch×Intent/事件补读
+
+- 多副本执行正确性（#149 G5 + 三条验收）的闭环设计：以现状接缝为基（心跳复位/
+- RunnerID 围栏/leader 租约/Outbox 已有），补四缺口——①执行租约（领取授租 +
+- 续约 + 失租取消 + 终态围栏升级（holder,epoch））②主动接管协议（handoff API +
+- 优雅退场 + 审计）③effect Intent 的 epoch 强绑定（僵尸拿不回写许可）④delegated
+- 事件持久化 + 游标补读。不做：外部协调组件/exactly-once 承诺/状态词表变更。
+- 批次 V14-a..d 与 20 环境双副本实弹验收入稿。
+
+### feat(ocr): B4 评测固化——mutex-ab A/B 对比 golden 夹具 + 专岗规则集样例断言
+
+- golden 夹具 70-mutex-ab-compare（mutexMode=ab 编排语义首次入册）：同组两
+- 专家并跑各出异文件意见 → 报告「⚖️ A/B 对比（pair）：alpha 独有 1 · beta
+- 独有 1 · 共识 0」；夹具装配补 mutexMode 链（goldenCase.mutex_mode →
+- stackOpts → plugins.yaml 顶层字段 → dispatcher.WithMutexMode，此前 e2e
+- 装配只在有 squads 时走完整 plugins 文件且漏接 WithMutexMode）；
+- 专岗规则集样例（安全岗叠加规则）进 OCR 专岗设计稿 §3.1 并被
+- TestSpecialistRuleSetExample 钉住（ParseConfig 校验 + round-trip 不漂移）；
+- 真实 OCR 同岗对比留 make eval-real 通道（本机无 ocr 二进制）。
+- make eval 70 例全绿（含新夹具）；设计稿 B1–B4 状态回写。
+
+### feat(ocr): B3 画像 effort 档 + 专岗编队模板；codex 实弹端到端收口
+
+- HarnessProfile.Execution 增 effort（词表同 bot.EngineParams.Effort）：
+- 画像非空整体覆盖 bot 侧 effort（「执行画像以 profile 为准」与 timeout/
+- max_review_n 同语义），ReviewPlanSnapshot 冻结链不变；
+- reviewflow 增 specialist-matrix 编队模板（安全岗+并发岗并跑 → 交叉复核，
+- Bot slug 占位；步骤预算/逐步成本分解治理多岗成本）——四模板全过 Validate；
+- 实弹收口（ARGUS_COMPAT_LIVE 三例全过）：真实 Codex findings 模式 12.3s、
+- delegated envelope 模式 completed 15.5s（真实 argus.harness.review/v1 回传）；
+- roadmap/V11 稿实弹状态回写（Codex ✅，claude/opencode 待二进制）；
+- OCR 专岗设计稿批次表回写（B1/B2/B3 ✅，B4 评测待实施）。
+- 测试：effort 词表校验 + ParseConfig 端到端、engineParamsJSON 合并语义
+- （覆盖不改写 bot 原配置）、reviewBotSpec 画像生效、模板计数断言随新模板更新。
+- 门禁：95 包全量、lint/arch/modcheck/docs-check/cover(0.749) 全绿。
+
+### feat(ocr): 专 bot 专岗 B1+B2——指令接缝（--background 围栏文体）+ 规则专岗（engine_params → --effort/--rule）
+
+- 按 2026-12-15-ocr-specialist-bots-design.md 落地前两批：
+- B1 指令接缝：
+- plugin.ComposeReviewBackground 围栏文体组装（专岗指令 > 仓库指引 > PR 标题
+- 截断优先级；钳 8000 runes 对齐上游 {{requirement_background}} 清理上限；
+- 全空返回空串保持 --background <title> 旧行为）；
+- adapter_cli/ocrshim 经 --background 内联注入（argv 直传无引号面，与
+- --background-file 同占位符——不写临时文件零错误分支）；adapter_remote
+- payload 增 background 字段（适配器侧组装，三通道语义一致）。
+- B2 规则专岗：
+- bot.Config.EngineParams 白名单（effort 词表 + rules 规则集，对齐上游
+- rule.json：include/exclude + rules[] 带 path 定向与 merge_system_rule 叠加）；
+- 形状/上限校验在 internal/bot（零依赖），ParseConfig 未知字段仍拒；
+- botPlugin 透传 ArtifactBotEngineParams（随 bot 版本走策略版本化），
+- adapter_cli 消费注入 --effort 与 --rule（规则集落临时文件，写失败只跳过
+- 不阻断审查；cmd 显式 flag 不覆盖）。
+- 测试：围栏组装/截断、bot 校验矩阵（词表外/形状/上限/未知字段拒绝）、
+- argv 注入面（含显式 flag 不覆盖、坏 JSON 早退、单侧参数、TMPDIR 失效降级）、
+- dispatch 透传断言、shim 端到端（真 remote 客户端 → background 内联 + 截断）。
+- runner_bots.go 拆 runner_botspec.go 过 400 行闸。
+- 门禁：95 包全量、lint/arch/modcheck/docs-check/cover(global=0.749) 全绿。
+
+### docs(design): 北极星终局定位 + OCR 专岗对接设计稿 + roadmap 回写
+
+- 北极星（2026-12-15 定稿）：终局=审查域协议与治理平台。三层资产判断
+- （协议/执行/编排/决策/消费）、合理性三轴心（可信度/治理面/质量飞轮）、
+- 投资优先级（V14 → OCR 专岗 → V15）与负面清单（不做通用 Agent 平台/
+- 不打引擎 prompt 军备赛/不以意见数量论成效）——判断基线，每季度复核。
+- OCR 专岗对接设计稿：对照上游 open-code-review README/Architecture/
+- Review Rules 三份文档核对后修正——专岗主通道是**规则层**（四层规则链
+- `--rule` + `merge_system_rule` 叠加 + path 定向，上游 per-PR security-only
+- review 先例），指令层（--background-file 围栏文体）与画像层（--effort
+- 进 HarnessProfile）为辅；六 prompt 模板编译期固化不动。ocr rules check /
+- --preview 提供确定性单测面。批次 B1-B4 与验收入稿。
+- roadmap：结论先行锚定北极星与执行序列；未闭合项表补 OCR 专岗行、
+- V14 标记为下一期主线（需先出设计稿）。
+
+### docs(roadmap): 实弹状态回写——套件/修法已实证，端到端待额度解禁重试
+
+
+### test(acompat): acpx 真实实弹套件（ARGUS_COMPAT_LIVE）+ codex headless fork 修复
+
+- 真实 Codex envelope 实弹（路线图「本地跑不了」过时——本机 codex 0.174 +
+- auth.json 在场）：
+- live_acpx_test.go 三例（ARGUS_COMPAT_LIVE=1 显式开启，缺省跳过零依赖）：
+- findings 模式全链（InvokeStream 事件面一并覆盖）、delegated envelope 模式
+- （argus.harness.review/v1）、会话能力门（codex 无续聊 → unsupported，
+- 零模型调用恒可跑）。断言分链路面（有界收敛/终态词表）与解析面（仅
+- completed 押注），模型产出方差不押内容。
+- fork 修法（third_party/oagentkit-tools/acpx/codex.go，实弹暴露两处）：
+- ① buildArgv 补 --skip-git-repo-check 与 -c approval_policy="never"——
+- codex 0.174 非交互 exec 撞 approval 交互门 exit 1、diff-only 无 workcopy
+- 被 trust 检查拒之门外；两处都是 UX 门，安全语义在 --sandbox 与 acpxsandbox
+- 判据，headless 语义由驱动补齐（手工 argv 实证：过门后直达模型调用）；
+- ② finalize 的 exit≠0 路径把事件流结构化真因（配额/限流）并入错误链——
+- 此前被 exit-status 尾巴盖住（实弹后错误面从「exit status 1」变为
+- 「运行错误: You've hit your usage limit...」可行动）。
+- 实弹状态：会话门 PASS；findings/envelope 端到端过 approval 门后止于 codex
+- 账号额度（12:31 解禁，外部条件）——链路与错误面已验证，端到端待重试。
+
+### feat(harness): B2-b 闭合——ACPX SessionID/OnEvent 透传 + 流式/会话能力映射
+
+- 路线图唯一 ⛔ 阻塞项收口（非 Provider 路径，不待上游 guardx）：
+- acpxsandbox：Request 增 SessionID/OnEvent；guardx sandbox.Request 与
+- kernel Job 是领域无关通用协议，acpx 域字段经 ctx 侧信道（extras.go）
+- 穿过两层直达 acpx.RunRequest——不向上游协议掺领域语义（三仓红线）；
+- adapter_acpx 实现 harness.StreamingPlugin（InvokeStream 与 Invoke 共享
+- invoke 执行链）：acpx 事件映射 harness 中间事件词表（text/thinking/error
+- →output、tool_* →tool JSON 三元组、result 不双写终态、未知类型原文透传）；
+- adapter_acpx 实现 harness.SessionResumer：能力映射跟随 agent 自身
+- Capability.Session（codex 无续聊/claude、opencode 有）；非空 SessionID
+- 遇不支持 → 显式 unsupported fail-closed，零副作用不启动 agent；
+- architecture-policy：adapter_acpx 补 harness 依赖登记（StreaminPlugin/
+- SessionResumer 实现签名），ARCHITECTURE.md/llms.txt 随 docgen 再生成；
+- 文档回写：roadmap B2-b ⛔→✅ + V11 稿 §11.1 状态。
+- 测试：extras 透传全链（stubAgent 捕获 RunRequest 断言 SessionID/回调连通）、
+- 事件映射词表 8 例、能力映射/unsupported fail-closed（含非会话任务不被误拦）、
+- InvokeStream 事件流端到端（含 result 不双写）。全量 95 包 + -race + lint/
+- arch/cover(0.748)/modcheck/docs-check/eval 全绿。
+
+### fix(plugin): acpx/cli 构造器归一 Manifest.Kind——修契约矩阵既有红闸
+
+- TestAdapterContractMatrix/compat-acpx 在本机（codex 二进制在场、适配器
+- 真实构造时）恒红：builtin.NewCompliance 会把 Kind 归一成 KindBuiltin，
+- acpx/cli 只透传调用方 manifest，夹具漏填 Kind 即违反契约 1「Manifest 身份
+- 完整」。CI 无 codex 二进制走 skip 才没暴露。
+- 按 builtin 模式补 m.Kind 归一（生产路径本就由 bootstrap 按 Kind 路由，
+- 归一为 no-op）。
+
+### feat(report): V13-c 报告成本分解——步骤归因 wf_step → 逐步 ≈$X
+
+- 补齐 V13-c 最后一块（风险路由/步骤预算已在 #170 落地）：报告成本分解。
+- 归因链（账本纪律：0 成本 = 未计价不硬凑，与「价格未知」可区分）：
+- 编排层每步 llm.WithUsageLabels 注入 wf_step/agent 归因标签（快照语义），
+- 步骤内 LLM 调用的 UsageRecord.Labels 随 eino 回调带到记账 sink；
+- execContext usage handler 经 usageCostStage 归因，CostRecord.Stage 记
+- wf:<step>（无标签保持空 Stage）；
+- buildReport 的 fillStepCosts 按 Stage 前缀聚合 taskCost.Records() 回填
+- WorkflowStepSummary.CostUSD，报告工作流行逐步渲染 ≈$X（0 不渲染）。
+- 测试：usageCostStage/fillStepCosts 单测（含未归因记录不摊步骤、nil 安全）、
+- 编排步骤标签断言（stub 插件读 UsageLabelsFrom）、报告渲染零成本不渲染货币。
+- 文档回写：roadmap 未闭合项表（V13 全批次 ✅、V12 余成本视图深化）、
+- V12/V13 设计稿状态行。
+
 ## [v10.2.0] — 2026-12-17
 
 ### fix: #218/#219/#221/#222/#223 评审 playbook 单源、issue 引用解析、分片补审、Helm/YAML 影响面语义
