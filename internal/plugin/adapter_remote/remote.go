@@ -133,8 +133,19 @@ type remotePayload struct {
 	HeadBranch    string   `json:"head_branch,omitempty"`
 	Diff          string   `json:"diff,omitempty"`
 	ChangeSummary string   `json:"change_summary,omitempty"`
+	// #216 评审上下文：MR 既有讨论 / 提交列表（runner DataFence artifact，可选，
+	// 空则省略保持旧 payload 兼容）。
+	ExistingDiscussions string `json:"existing_discussions,omitempty"`
+	Commits             string `json:"commits,omitempty"`
 	// WorkcopyDir 工作副本目录（needs:[working-copy] 时下发；远端 sidecar 在此执行）。
 	WorkcopyDir string `json:"workcopy_dir,omitempty"`
+}
+
+// remoteContextArtifacts 取 MR 既有讨论 / 提交列表 artifact（#216；已由 runner
+// DataFence 包裹；空/降级时返回空串，远端参数与 payload 不写键保持兼容）。
+func remoteContextArtifacts(task plugin.Task) (discussions, commits string) {
+	return strings.TrimSpace(task.Artifacts[plugin.ArtifactExistingDiscussions]),
+		strings.TrimSpace(task.Artifacts[plugin.ArtifactPRCommits])
 }
 
 // reviewBaseBranch 审查基线分支：BaseBranch 缺省回落 DefaultBranch（与
@@ -162,6 +173,7 @@ func buildPayload(task plugin.Task, workcopyDir string) (*remotePayload, string,
 		HeadBranch:    task.PR.HeadBranch,
 		ChangeSummary: task.Artifacts[plugin.ArtifactChangeSummary],
 	}
+	p.ExistingDiscussions, p.Commits = remoteContextArtifacts(task)
 	p.Body = textutil.TruncWithNote(p.Body, payloadBodyMaxChars, "截断")
 	p.WorkcopyDir = workcopyDir
 	if task.Diff != nil {

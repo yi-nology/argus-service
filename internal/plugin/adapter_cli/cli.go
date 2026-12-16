@@ -130,6 +130,8 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 				argv = append(argv, "--output", resultFile)
 			}
 		}
+		// #216 评审上下文对齐：把既有讨论/提交列表落 .argus-context.md（运行后清理）。
+		defer prepareOCRContextFile(dir, task, p.log)()
 	}
 	if resultFile != "" {
 		defer func() { _ = os.Remove(resultFile) }()

@@ -125,6 +125,16 @@ func (r *Remote) mcpCreateReview(ctx context.Context, c *client.Client, task plu
 	if task.PR.Author != "" {
 		args["author"] = task.PR.Author
 	}
+	// #216 评审上下文对齐 builtin/ACPX：可选字段，空则不写键（向后兼容旧
+	// mcp-server schema；非空值为 runner DataFence 文本 artifact）。
+	if disc, commits := remoteContextArtifacts(task); disc != "" || commits != "" {
+		if disc != "" {
+			args["existing_discussions"] = disc
+		}
+		if commits != "" {
+			args["commits"] = commits
+		}
+	}
 	raw, err := r.mcpCall(ctx, c, r.Tool, args)
 	if err != nil {
 		return mcpCreated{}, err
