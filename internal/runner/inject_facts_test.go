@@ -111,8 +111,11 @@ func TestMeasureAndRenderChecksumFacts(t *testing.T) {
 	if facts[2].Exists && facts[2].Measured == facts[2].NewHash {
 		t.Fatalf("零值哈希不应与实测一致: %+v", facts[2])
 	}
-	if facts[3].Exists || facts[3].Resolved != "" {
-		t.Fatalf("越界路径应拒绝解析: %+v", facts[3])
+	if facts[3].Exists || facts[3].Resolved != "" || !facts[3].Rejected {
+		t.Fatalf("越界路径应拒绝解析并标 Rejected: %+v", facts[3])
+	}
+	if facts[1].Rejected {
+		t.Fatalf("合法路径但文件缺失不应标 Rejected: %+v", facts[1])
 	}
 
 	out := renderDeterministicFacts(context.Background(), facts)
@@ -121,6 +124,7 @@ func TestMeasureAndRenderChecksumFacts(t *testing.T) {
 		"一致 → 本 MR 已同步对账",
 		"不一致 → 疑似清单陈旧或内容漂移",
 		"未找到该文件，无法实测",
+		"路径非法（绝对路径或越出工作副本范围），已拒绝读取",
 		"目标文件本 MR 有修改",
 		"目标文件本 MR 未修改",
 	} {

@@ -41,6 +41,9 @@ type checksumFact struct {
 	Measured string
 	Exists   bool
 	InDiff   bool
+	// Rejected 路径非法（绝对路径/含 .. 越界）被拒绝读取——与「不存在」区分：
+	// 越界条目不得被解读为普通缺失，更不得据此断言内容漂移。
+	Rejected bool
 }
 
 // injectDeterministicFacts 确定性事实注入入口（包级实现，Runner 仅留转发壳——
@@ -176,6 +179,9 @@ func measureChecksumFacts(dir string, changes []checksumChange,
 		f := checksumFact{checksumChange: c}
 		rel, found := resolveFactPath(dir, c.Manifest, c.Path)
 		f.Resolved = rel
+		if rel == "" && !found {
+			f.Rejected = true // 路径非法/越界，拒绝读取（区别于合法路径但文件缺失）
+		}
 		f.InDiff = changedFiles[rel] || changedFiles[c.Path]
 		if found {
 			if sum, err := sha256File(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
@@ -251,6 +257,8 @@ func renderDeterministicFacts(ctx context.Context, facts []checksumFact) string 
 		fmt.Fprintf(&b, "\n- 清单文件: %s\n", f.Manifest)
 		fmt.Fprintf(&b, "  - 条目: %s｜", f.Path)
 		switch {
+		case f.Rejected:
+			b.WriteString("实测: 路径非法（绝对路径或越出工作副本范围），已拒绝读取（不得据此断言内容漂移）")
 		case !f.Exists:
 			b.WriteString("实测: 工作副本未找到该文件，无法实测（不得断言内容漂移）")
 		case f.NewHash != "" && f.Measured == f.NewHash:
