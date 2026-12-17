@@ -2,7 +2,7 @@
 # 用法：helm upgrade argus deploy/helm/argus -n argus -f deploy/helm/argus/values-k3s43.yaml --force-conflicts
 image:
   repository: ghcr.io/yi-nology/argus
-  tag: sha-c52cabb
+  tag: sha-c8be356
   pullPolicy: IfNotPresent
 replicaCount: 2
 nodeSelector:
@@ -27,6 +27,11 @@ config:
   # 网关共享 RPM 限制下降低单 Pod 并发（3→2，对齐新版默认）：
   # 每任务获得 1.2 次/分钟 LLM 配额，避免 schema-consistency ReAct 撞 900s 超时。
   ARGUS_MAX_CONCURRENT_TASKS: "2"
+  # 多模型档案（空字段继承 OPENAI_* 全局配置；仅模型名，不含密钥）：
+  # strong=qwen3.8-flash-2（默认强模型）、glm=cec-glm5.3、fast=cec-ds-flash。
+  ARGUS_MODEL_PROFILES: '{"strong":{"model":"qwen3.8-flash-2"},"glm":{"model":"cec-glm5.3"},"fast":{"model":"cec-ds-flash"}}'
+  # 阶段级多模型路由示例：R2 摘要使用 fast 档案（R3/R5 等仍用主模型）。
+  ARGUS_MODEL_R2: "fast"
 migrationJob:
   enabled: true
 frontend:
