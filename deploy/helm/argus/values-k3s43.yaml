@@ -1,0 +1,43 @@
+# k3s43（10.60.226.43）在役 Helm values（不含敏感值；敏感面走 existingSecret argus-env）
+# 用法：helm upgrade argus deploy/helm/argus -n argus -f deploy/helm/argus/values-k3s43.yaml --force-conflicts
+image:
+  repository: ghcr.io/yi-nology/argus
+  tag: sha-921b7d8
+  pullPolicy: IfNotPresent
+replicaCount: 2
+nodeSelector:
+  kubernetes.io/hostname: ubuntu-2404-k3s-master01
+persistence:
+  existingClaim: argus-data
+existingSecret: argus-env
+pluginsConfigMap: argus-plugins
+service:
+  type: NodePort
+  port: 8899
+  nodePort: 30899
+config:
+  ARGUS_ADDR: ":8899"
+  ARGUS_ENSURE_WEBHOOK: "1"
+  ARGUS_ARCHIFY_URL: "http://argus-archify:3100"
+migrationJob:
+  enabled: true
+frontend:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/yi-nology/argus-frontend
+    tag: sha-296d8d1
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 80
+    nodePort: 30898
+archify:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/yi-nology/argus-archify
+    tag: sha-b372634
+    pullPolicy: IfNotPresent
+  service:
+    port: 3100
