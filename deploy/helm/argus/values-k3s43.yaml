@@ -2,7 +2,7 @@
 # 用法：helm upgrade argus deploy/helm/argus -n argus -f deploy/helm/argus/values-k3s43.yaml --force-conflicts
 image:
   repository: ghcr.io/yi-nology/argus
-  tag: sha-f58bf4a
+  tag: sha-c52cabb
   pullPolicy: IfNotPresent
 replicaCount: 2
 nodeSelector:
