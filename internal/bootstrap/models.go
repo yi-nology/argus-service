@@ -49,7 +49,8 @@ func tracedLLMClient(timeout time.Duration) *http.Client {
 //     靠它补齐主备切换（此包装是其唯一 failover，勿删）；无覆盖时 r3Chat 来自
 //     Resilient.RawModel（v0.10.9+ 已是 RawModelWithFailover，本身 failover 感知），
 //     再包一次属无害冗余（总败时多试一次 fallback）——故统一包而非按来源分支；
-//   - 阶段覆盖继承主 BaseURL/APIKey；fallback 模型自身不做二级覆盖。
+//   - 阶段覆盖/插件可引用模型档案（ARGUS_MODEL_PROFILES）覆盖 BaseURL/APIKey/窗口/超时；
+//     未命中档案按字面模型名继承主 BaseURL/APIKey；fallback 模型自身不做二级覆盖。
 //
 // 字段 nil 语义：Ready()==false 时全部为 nil（仅 cli 插件可用）；其余覆盖类字段
 // （R3/Reflect/QA/Router/ReviewerGen/StageLLMs）nil = 未覆盖，消费方按各自回退链
@@ -84,6 +85,22 @@ type Models struct {
 	QA model.BaseChatModel
 	// Router 评论意图分类覆盖（ARGUS_MODEL_ROUTER；已包 Failover）。
 	Router model.BaseChatModel
+}
+
+// allowResolvedEndpoint 检查解析后模型档案是否使用了未获出站同意的自定义端点。
+// 与全局 OPENAI_BASE_URL 同端点时跳过（BuildModels 已检查过全局）；空端点交给
+// 构造器报错，不在此处静默放行。
+func allowResolvedEndpoint(cfg *config.Config, r config.ResolvedModel, log logx.Logger) bool {
+	if r.BaseURL == "" || cfg == nil || r.BaseURL == cfg.LLM.BaseURL {
+		return true
+	}
+	ok, reason := egress.CheckLLMConsent(log, r.BaseURL)
+	if !ok {
+		log.Warn("argus.boot.model_profile_egress_blocked", "ref", r.Ref,
+			"profile", r.Profile, "reason", reason)
+		return false
+	}
+	return true
 }
 
 // BuildModels 解析全部模型角色。构造失败返回 error（调用方决定终止方式）；

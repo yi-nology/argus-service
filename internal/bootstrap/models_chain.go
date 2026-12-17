@@ -93,43 +93,61 @@ func (m *Models) buildGenerateChain(ctx context.Context, cfg *config.Config, log
 }
 
 // buildStageLLMs P6 阶段覆盖：R1/R2 走生成链（StageRouter 注册），R3/R35/Router/QA
-// 直调模型，Reviewer 覆盖链。各覆盖继承主 BaseURL/APIKey。
+// 直调模型，Reviewer 覆盖链。引用可为模型档案名（完整 endpoint/key/window/timeout）
+// 或字面模型名（继承全局 BaseURL/APIKey）；未授权出站的自定义端点跳过该覆盖并告警。
 func (m *Models) buildStageLLMs(ctx context.Context, cfg *config.Config, log logx.Logger,
 	fallbackProvider llm.Provider) error {
-	buildStageModel := func(so *config.StageOverride) (model.BaseChatModel, error) {
+	resolve := func(stage string, so *config.StageOverride) (config.ResolvedModel, bool) {
+		if so == nil {
+			return config.ResolvedModel{}, false
+		}
+		r := config.ResolveModelRef(cfg, so.Model, so.ContextTokens)
+		if !allowResolvedEndpoint(cfg, r, log) {
+			log.Warn("argus.boot.stage_model_skipped", "stage", stage, "ref", r.Ref,
+				"profile", r.Profile, "reason", "模型档案出站端点未授权")
+			return config.ResolvedModel{}, false
+		}
 		// v3.33.0 ctxfit：直调阶段窗口拟合生效（此前 CONTEXT_TOKENS 对直调路径
 		// 静默无效——v3.8.0 的「配置误导」告警随之解除）
-		if so.ContextTokens > 0 && so.ContextTokens != cfg.LLM.ContextToken {
-			log.Info("argus.boot.stage_window", "model", so.Model,
-				"configured_ctx", so.ContextTokens, "main_ctx", cfg.LLM.ContextToken,
+		if r.ContextTokens > 0 && r.ContextTokens != cfg.LLM.ContextToken {
+			log.Info("argus.boot.stage_window", "model", r.Model, "profile", r.Profile,
+				"configured_ctx", r.ContextTokens, "main_ctx", cfg.LLM.ContextToken,
 				"hint", "直调阶段窗口拟合已生效（ctxfit 两级拟合，超限才动作）")
 		}
+		return r, true
+	}
+	buildStageModel := func(r config.ResolvedModel) (model.BaseChatModel, error) {
 		return openai.NewChatModel(ctx, &openai.ChatModelConfig{
-			BaseURL: cfg.LLM.BaseURL, APIKey: cfg.LLM.APIKey, Model: so.Model,
-			MaxTokens: ptrNonNeg(cfg.MaxTokensParam()), Timeout: cfg.LLM.Timeout,
-			HTTPClient: tracedLLMClient(cfg.LLM.Timeout),
+			BaseURL: r.BaseURL, APIKey: r.APIKey, Model: r.Model,
+			MaxTokens: ptrNonNeg(config.ResolvedMaxTokensParam(cfg, r)), Timeout: r.Timeout,
+			HTTPClient: tracedLLMClient(r.Timeout),
 		})
 	}
-	buildStageGen := func(so *config.StageOverride) (llm.Generator, error) {
+	buildStageGen := func(r config.ResolvedModel) (llm.Generator, error) {
 		p, err := llm.NewOpenAIProvider(ctx, llm.OpenAIProviderConfig{
-			BaseURL: cfg.LLM.BaseURL, APIKey: cfg.LLM.APIKey, Model: so.Model,
-			ContextTokens: so.ContextTokens, MaxOutputTokens: cfg.MaxTokensParam(),
-			Timeout:           cfg.LLM.Timeout,
+			BaseURL: r.BaseURL, APIKey: r.APIKey, Model: r.Model,
+			ContextTokens: r.ContextTokens, MaxOutputTokens: config.ResolvedMaxTokensParam(cfg, r),
+			Timeout:           r.Timeout,
 			CaptureRetryAfter: true,
-			HTTPClient:        tracedLLMClient(cfg.LLM.Timeout),
+			HTTPClient:        tracedLLMClient(r.Timeout),
 		})
 		if err != nil {
 			return nil, err
 		}
-		return stageGenerator(p, fallbackProvider, so, cfg, m.Limiter)
+		return stageGenerator(p, fallbackProvider, r, cfg, m.Limiter)
+	}
+	stageLog := func(stage string, r config.ResolvedModel) {
+		log.Info("argus.boot.stage_model", "stage", stage, "model", r.Model,
+			"profile", r.Profile, "base_url", r.BaseURL)
 	}
 	for stage, so := range map[string]*config.StageOverride{
 		plugin.LayerR1: cfg.StageModelR1, plugin.LayerR2: cfg.StageModelR2,
 	} {
-		if so == nil {
+		r, ok := resolve(stage, so)
+		if !ok {
 			continue
 		}
-		g, err := buildStageGen(so)
+		g, err := buildStageGen(r)
 		if err != nil {
 			return fmt.Errorf("构造 %s 阶段模型失败: %w", stage, err)
 		}
@@ -137,48 +155,48 @@ func (m *Models) buildStageLLMs(ctx context.Context, cfg *config.Config, log log
 			m.StageLLMs = map[string]llm.Generator{}
 		}
 		m.StageLLMs[stage] = g
-		log.Info("argus.boot.stage_model", "stage", stage, "model", so.Model)
+		stageLog(stage, r)
 	}
-	if so := cfg.StageModelR3; so != nil {
-		mm, err := buildStageModel(so)
+	if r, ok := resolve("R3(ReAct)", cfg.StageModelR3); ok {
+		mm, err := buildStageModel(r)
 		if err != nil {
 			return fmt.Errorf("构造 R3 模型失败: %w", err)
 		}
 		m.R3 = mm
-		log.Info("argus.boot.stage_model", "stage", "R3(ReAct)", "model", so.Model)
+		stageLog("R3(ReAct)", r)
 	}
-	if so := cfg.StageModelR35; so != nil {
-		mm, err := buildStageModel(so)
+	if r, ok := resolve("R35(reflection)", cfg.StageModelR35); ok {
+		mm, err := buildStageModel(r)
 		if err != nil {
 			return fmt.Errorf("构造 R3.5 模型失败: %w", err)
 		}
 		m.Reflect = mm
-		log.Info("argus.boot.stage_model", "stage", "R35(reflection)", "model", so.Model)
+		stageLog("R35(reflection)", r)
 	}
-	if so := cfg.StageModelRouter; so != nil {
-		mm, err := buildStageModel(so)
+	if r, ok := resolve("router", cfg.StageModelRouter); ok {
+		mm, err := buildStageModel(r)
 		if err != nil {
 			return fmt.Errorf("构造 Router 模型失败: %w", err)
 		}
 		m.Router = mm
-		log.Info("argus.boot.stage_model", "stage", "router", "model", so.Model)
+		stageLog("router", r)
 	}
-	if so := cfg.StageModelReviewer; so != nil {
-		g, err := buildStageGen(so)
+	if r, ok := resolve("reviewer", cfg.StageModelReviewer); ok {
+		g, err := buildStageGen(r)
 		if err != nil {
 			return fmt.Errorf("构造 Reviewer 模型失败: %w", err)
 		}
 		m.ReviewerGen = g
-		m.ReviewerName = so.Model
-		log.Info("argus.boot.stage_model", "stage", "reviewer", "model", so.Model)
+		m.ReviewerName = r.Model
+		stageLog("reviewer", r)
 	}
-	if so := cfg.StageModelQA; so != nil {
-		mm, err := buildStageModel(so)
+	if r, ok := resolve("qa", cfg.StageModelQA); ok {
+		mm, err := buildStageModel(r)
 		if err != nil {
 			return fmt.Errorf("构造 QA 模型失败: %w", err)
 		}
 		m.QA = mm
-		log.Info("argus.boot.stage_model", "stage", "qa", "model", so.Model)
+		stageLog("qa", r)
 	}
 	return nil
 }

@@ -36,7 +36,7 @@ func TestStageGeneratorNoFallbackUsesClientWithResilience(t *testing.T) {
 	cfg.LLM.LLMResilienceBaseDelay = 3 * time.Second
 
 	g, err := stageGenerator(&fakeProvider{name: "primary"}, nil,
-		&config.StageOverride{Model: "r1-model", ContextTokens: 8000}, cfg, nil)
+		config.ResolvedModel{Ref: "r1-model", Model: "r1-model", ContextTokens: 8000}, cfg, nil)
 	if err != nil {
 		t.Fatalf("stageGenerator: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestStageGeneratorNoFallbackUsesClientWithResilience(t *testing.T) {
 
 	// 阶段未覆盖窗口 → 回落主配置窗口。
 	g2, err := stageGenerator(&fakeProvider{name: "primary"}, nil,
-		&config.StageOverride{Model: "r1-model"}, cfg, nil)
+		config.ResolvedModel{Ref: "r1-model", Model: "r1-model"}, cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestStageGeneratorWithFallbackBuildsResilient(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.LLM.LLMResilienceRetries = 1
 	g, err := stageGenerator(&fakeProvider{name: "primary"}, &fakeProvider{name: "fb"},
-		&config.StageOverride{Model: "r2-model"}, cfg, nil)
+		config.ResolvedModel{Ref: "r2-model", Model: "r2-model"}, cfg, nil)
 	if err != nil {
 		t.Fatalf("stageGenerator: %v", err)
 	}

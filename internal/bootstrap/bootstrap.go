@@ -52,6 +52,9 @@ type Deps struct {
 	// ReactModel ReAct 专用模型（已 Failover 装饰）；nil = 用 Model / ReviewerLLM.RawModel。
 	// Resilient.RawModel 只返回主模型，ReAct 旁路靠本字段补齐主备切换。
 	ReactModel model.BaseChatModel
+	// Models 装配期模型栈（可选）：插件级 model 覆盖复用其全局限速桶，
+	// 保证多模型不绕过 ARGUS_LLM_RATE_LIMIT。
+	Models *Models
 }
 
 // BuildRegistry 读取 plugins.yaml（缺文件时回退内置默认配置；Deps.Plugins 非空时
@@ -150,6 +153,7 @@ func BuildRegistry(d *Deps) (*dispatch.Registry, []string, error) {
 		unavailable, unavailableReason := false, ""
 		if up, ok := p.(*unavailablePlugin); ok {
 			unavailable, unavailableReason = true, up.reason
+			enabled = false // 不可用插件恒停用（builtin model 配置失败同此语义）
 		}
 		if err := reg.Register(&dispatch.Registration{
 			Manifest:          p.Manifest(),
@@ -174,6 +178,11 @@ func newBuiltinAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManif
 	plugin.AgentPlugin, bool, error) {
 	if strings.EqualFold(decl.Name, "requirement-compliance") ||
 		slices.Contains(decl.Skills, plugin.SkillRequirementCompliance) {
+		if strings.TrimSpace(decl.Model) != "" {
+			d.Log.Warn("argus.bootstrap.plugin_model_ignored", "plugin", decl.Name,
+				"model", decl.Model,
+				"hint", "requirement-compliance 整条 workflow 的模型请用 ARGUS_MODEL_* 阶段覆盖（支持模型档案名）")
+		}
 		if d.WorkflowFactory == nil {
 			return nil, false, fmt.Errorf("requirement-compliance 插件缺少 workflow factory")
 		}
@@ -188,7 +197,20 @@ func newBuiltinAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManif
 	//（Client.Model 为 nil，执行必 panic；实测 correctness/security 双 panic）。
 	// 桩返回明确错误，dispatcher 按插件失败兜住（与 runner 侧 noLLM 同根）。
 	var client llm.Generator = llmnoop.Generator{}
-	if d.Model == nil && d.ReviewerLLM == nil {
+	var pluginReact model.BaseChatModel
+	if ref := strings.TrimSpace(decl.Model); ref != "" {
+		// 插件级模型：plugins.yaml agents[].model 引用档案/字面模型名；
+		// 失败（端点未授权/配置缺失）按 unavailablePlugin 可观测停用，不拖垮启动。
+		pm, perr := d.buildPluginModel(context.Background(), decl.Name, ref)
+		if perr != nil {
+			d.Log.Warn("argus.bootstrap.plugin_model_unavailable", "plugin", decl.Name,
+				"model", ref, "error", perr.Error())
+			return &unavailablePlugin{manifest: manifest,
+				reason: "模型配置不可用: " + perr.Error()}, false, nil
+		}
+		client = pm.Generator
+		pluginReact = pm.React
+	} else if d.Model == nil && d.ReviewerLLM == nil {
 		d.Log.Warn("argus.bootstrap.builtin_no_llm", "plugin", decl.Name,
 			"reason", "未配置 OPENAI_*，插件运行期将报错")
 	} else {
@@ -216,7 +238,9 @@ func newBuiltinAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManif
 		// ReAct 模式（oagentkit agentrun + R3 同源工具表）；单轮路径保留为降级兜底
 		opts = append(opts, adapter_builtin.WithToolsHook(d.ReviewTools))
 	}
-	if d.ReactModel != nil {
+	if pluginReact != nil {
+		opts = append(opts, adapter_builtin.WithReactModel(pluginReact))
+	} else if d.ReactModel != nil {
 		opts = append(opts, adapter_builtin.WithReactModel(d.ReactModel))
 	}
 	// ReAct 迭代上限（ARGUS_REACT_MAX_ITERATIONS；<=0 = builtin 内缺省 12）
@@ -250,7 +274,28 @@ func newCLIAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManifest)
 		d.Log.Warn("argus.bootstrap.cli_binary_missing", "plugin", decl.Name, "cmd", decl.Cmd[0])
 		return &unavailablePlugin{manifest: manifest, reason: "可执行文件不存在: " + decl.Cmd[0]}, false
 	}
-	return adapter_cli.New(manifest, decl.Cmd, decl.Mode, decl.Env, d.WC, d.Log), true
+	var cliOpts []adapter_cli.Option
+	if ref := strings.TrimSpace(decl.Model); ref != "" {
+		if !adapter_cli.SupportsModelOverride(decl.Cmd) {
+			return &unavailablePlugin{manifest: manifest,
+				reason: "cli 插件仅 OCR review 支持 model 覆盖"}, false
+		}
+		r := config.ResolveModelRef(d.Cfg, ref, 0)
+		if strings.TrimSpace(r.Model) == "" || strings.TrimSpace(r.BaseURL) == "" {
+			return &unavailablePlugin{manifest: manifest,
+				reason: fmt.Sprintf("模型引用 %q 缺少 model/base_url", ref)}, false
+		}
+		if !allowResolvedEndpoint(d.Cfg, r, d.Log) {
+			return &unavailablePlugin{manifest: manifest,
+				reason: fmt.Sprintf("模型引用 %q 出站未授权", ref)}, false
+		}
+		cliOpts = append(cliOpts, adapter_cli.WithModel(adapter_cli.ModelConfig{
+			BaseURL: r.BaseURL, APIKey: r.APIKey, Model: r.Model, Protocol: r.Protocol,
+		}))
+		d.Log.Info("argus.boot.plugin_model_ready", "plugin", decl.Name, "ref", ref,
+			"profile", r.Profile, "model", r.Model, "base_url", r.BaseURL)
+	}
+	return adapter_cli.New(manifest, decl.Cmd, decl.Mode, decl.Env, d.WC, d.Log, cliOpts...), true
 }
 
 // newRemoteAgent remote 工厂。protocol 白名单（深挖修复）：拼错的 protocol 此前启动

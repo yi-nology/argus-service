@@ -23,6 +23,10 @@
 #                   仅单次出现的 low 意见标注「单次采样」。高危路径 opt-in，成本 ×N
 #                   （token 记账逐采样累计）。复现计数是确定性指纹匹配，不经任何模型。
 #   enabled         缺省 true
+#   model           插件级大模型引用（可选）：ARGUS_MODEL_PROFILES 档案名或字面模型名；
+#                   支持 builtin Reviewer 与 CLI OCR（注入 OCR_LLM_* 并覆盖 --model），
+#                   共享全局 ARGUS_LLM_RATE_LIMIT 与降级链；空 = 沿用阶段默认模型。
+#                   例：model: fast / model: qwen3.8-flash-2
 #   cmd/mode        kind=cli：白名单可执行文件（§8 供应链信任）；mode= full | delegate
 #   endpoint        kind=remote：仅此处可声明
 
@@ -48,6 +52,7 @@ agents:
     skills: [code-review]
     skillRefs: [review-playbook]       # #218/#223 受控方法论（ARGUS_SKILLS_DIR）
     needs: [diff, repo-file-read]
+    # model: fast                      # 可选：引用 ARGUS_MODEL_PROFILES 的 fast 档案（不同插件不同模型）
     cost: standard
     timeout: 600s
     mutex: code-review-ext              # 与 ocr 同技能互斥（#OCR 适配）：
@@ -77,6 +82,7 @@ agents:
     version: 1.14.8
     skills: [code-review]
     needs: [working-copy]
+    # model: strong                    # 可选：OCR 使用独立模型档案（覆盖 OPENAI_* 桥接与 cmd 的 --model）
     cmd: ["/opt/argus/bin/ocr", "review", "--format", "json", "--audience", "agent", "--effort", "low", "--concurrency", "2"]
     env: [HOME, OCR_HOME, OCR_LLM_URL, OCR_LLM_TOKEN, OCR_LLM_MODEL, OCR_LLM_PROTOCOL, OCR_LLM_TIMEOUT, OCR_LANGUAGE]
     mode: full

@@ -75,7 +75,8 @@ func buildModelKnowledgeStack(ctx context.Context, cfg *config.Config, log logx.
 func buildPluginRegistry(cfg *config.Config, log logx.Logger, sys *System,
 	pf *plugin.PluginsFile, models *Models, runnerRef **runner.Runner) (*dispatch.Registry, []string, error) {
 	reg, complianceSkillRefs, err := BuildRegistry(&Deps{
-		Cfg: cfg, Log: log, WC: sys.WC, Model: models.React, Skills: sys.Skills, Plugins: pf,
+		Cfg: cfg, Log: log, WC: sys.WC, Model: models.React, Models: models,
+		Skills: sys.Skills, Plugins: pf,
 		WorkflowFactory: func(budget *llm.Budget) plugin.WorkflowRunner {
 			if *runnerRef == nil {
 				return nil // 装配完成前不该被调用；调用方 panic=明确报错

@@ -130,6 +130,11 @@ type AgentDecl struct {
 	// 这是 acpx provider-native 文件系统档；kernel 侧三档都声明 LevelProcess。
 	// 未知名装配期拒绝（插件停用），不静默回落到更严/更松的档。
 	Sandbox string `yaml:"sandbox"`
+
+	// Model 插件级大模型引用（多模型配置）：填 ARGUS_MODEL_PROFILES 档案名，
+	// 或字面模型名（继承全局 OPENAI_BASE_URL/API_KEY）。支持 builtin Reviewer 与
+	// CLI OCR（注入 OCR_LLM_* 并覆盖 cmd 中的 --model）；空 = 沿用 R4 阶段默认模型。
+	Model string `yaml:"model"`
 }
 
 // TriggerDecl yaml 侧触发声明。

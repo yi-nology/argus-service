@@ -50,13 +50,31 @@ type CLIPlugin struct {
 	Cmd      []string
 	Mode     string   // full | delegate（delegate 已由 runner 前置实装：ARGUS_OCR_BIN）
 	Env      []string // 额外透传的环境变量名白名单（来自 plugins.yaml env 声明）
+	model    *ModelConfig
 	wc       WorkcopyPool
 	log      logx.Logger
 }
 
+// ModelConfig 插件级模型注入（多模型配置）：CLI 子进程的端点/密钥/模型。
+// 目前仅 OCR review 消费（映射为 OCR_LLM_* 并覆盖 --model）；不写入日志。
+type ModelConfig struct {
+	BaseURL  string
+	APIKey   string
+	Model    string
+	Protocol string
+}
+
+// Option 构造选项。
+type Option func(*CLIPlugin)
+
+// WithModel 注入插件级模型配置（覆盖宿主 OPENAI_* 桥接与 cmd 显式 --model）。
+func WithModel(m ModelConfig) Option {
+	return func(p *CLIPlugin) { p.model = &m }
+}
+
 // New 构造 cli 插件。
 func New(m plugin.AgentManifest, cmd []string, mode string, env []string,
-	wc WorkcopyPool, log logx.Logger) *CLIPlugin {
+	wc WorkcopyPool, log logx.Logger, opts ...Option) *CLIPlugin {
 	if m.Timeout <= 0 {
 		m.Timeout = 300 * time.Second
 	}
@@ -66,7 +84,13 @@ func New(m plugin.AgentManifest, cmd []string, mode string, env []string,
 	if log == nil {
 		log = logx.Nop()
 	}
-	return &CLIPlugin{manifest: m, Cmd: cmd, Mode: mode, Env: env, wc: wc, log: log}
+	p := &CLIPlugin{manifest: m, Cmd: cmd, Mode: mode, Env: env, wc: wc, log: log}
+	for _, o := range opts {
+		if o != nil {
+			o(p)
+		}
+	}
+	return p
 }
 
 func (p *CLIPlugin) Manifest() plugin.AgentManifest { return p.manifest }
@@ -90,6 +114,9 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	argv := append([]string(nil), p.Cmd...)
 	var resultFile string
 	if isOCRReviewCmd(argv) {
+		if p.model != nil {
+			argv = ocrModelArgs(argv, p.model)
+		}
 		base := reviewBaseBranch(task.PR)
 		if base != "" && !hasDiffModeFlag(argv) {
 			// fork 的 Pool.EnsureMergeBase 已透传 InsecureTLSOf（自签/过期证书平台
@@ -145,6 +172,9 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	}
 
 	env := resolveCLIEnv(p.Env, argv)
+	if p.model != nil && isOCRReviewCmd(argv) {
+		env = mergeOCRModelEnv(env, p.model)
+	}
 	// 平台免 TLS（自签/过期证书）时子进程 git 同步豁免：OCR 内部 merge-base/
 	// fetch 与父进程同判据，否则父级补全好了、子级照样撞证书墙（#OCR 适配）。
 	if poolInsecureTLS(p.wc, task.PR.Platform) {

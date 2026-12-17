@@ -32,6 +32,10 @@ type Config struct {
 	Platforms    map[string]PlatformConfig
 	platformEnv  map[string]PlatformConfig // env 装配快照（v9.7.0：覆盖继承 + 删除回退）
 	LLM          LLMConfig
+	// ModelProfiles 命名模型档案（ARGUS_MODEL_PROFILES）：多模型配置面。
+	// 空字段继承 LLM 全局配置；ARGUS_MODEL_* 阶段覆盖与 plugins.yaml agents[].model
+	// 均可引用档案名（未命中按字面模型名处理，兼容历史配置）。
+	ModelProfiles map[string]ModelProfile
 	// TenantProfiles 每租户覆盖表（#95/#96/#97/#101/#90，ARGUS_TENANT_PROFILES
 	// JSON 文件装载）。resolver ProfileFor 单点消费；空 = 全租户回落全局默认。
 	TenantProfiles map[string]TenantProfile

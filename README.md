@@ -496,6 +496,7 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_<P>_{URL,TOKEN,WRITE_TOKEN,SECRET,SKIP_TLS,TOKEN_STYLE,CONDITIONAL_REQUESTS,WEBHOOK_EVENTS}` | - | 平台凭证（P ∈ gitea/forgejo/github/gitlab/gitee/gitcode/tencent_code，如 `ARGUS_GITHUB_TOKEN`；工蜂前缀 `ARGUS_TENCENT_CODE_*`）；**SECRET 必配**——空 secret 时该平台 webhook fail-closed 503（SDK 空 secret 会跳过签名校验）；`WRITE_TOKEN` 为读写凭证分离（缺省回落 `TOKEN`，最小权限部署给写侧独立 token）；TOKEN_STYLE=private/bearer 覆盖认证头风格，WEBHOOK_EVENTS 覆盖内置事件词表 |
 | `ARGUS_TENANT_PROFILES` | 空 | 多租户差量覆盖文件（JSON：`{"tenants":{"<id>":{...}}}`；租户级平台凭证/LLM/仓库 allowlist 覆盖 env 基线）。不配 = 单租户（全部按 `default` 租户运行），配错文件按无覆盖继续并告警 |
 | `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | - | LLM（OpenAI 兼容协议）|
+| `ARGUS_MODEL_PROFILES` | 空 | 命名模型档案（多模型配置）：JSON 对象或 JSON 文件路径，如 `{"fast":{"model":"qwen-flash"},"strong":{"model":"qwen3.8-flash-2","context_tokens":131072,"timeout":"180s"}}`；支持 `model/base_url/api_key/context_tokens/max_tokens/timeout/protocol`，空项继承全局 `OPENAI_*`。阶段模型与插件 `model` 均可填档案名（未命中按字面模型名继承全局端点）；用不同模型分散网关 per-model RPM 配额 |
 | `ARGUS_MILVUS_ADDR` / `ARGUS_MILVUS_COLLECTION` | - | Milvus 向量知识库（需配 `ARGUS_EMBEDDING_BASE_URL/API_KEY/MODEL/DIM`；不配回退本地词元检索，知识飞轮随之关闭）|
 | `ARGUS_OCTOPUS_URL` / `_CHANNEL_ID` / `_USER` / `_TOKEN` | - | octopus IM 推送（审查完成通知）|
 | `ARGUS_LLM_COST_PROMPT_PER_1K` / `ARGUS_LLM_COST_COMPLETION_PER_1K` | 0 | 成本费率（$/1k token），报告元信息"成本 ≈ $X" |
@@ -503,7 +504,7 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_LLM_RATE_LIMIT` | 0（禁用）| LLM 请求速率限制（token bucket，单位 req/s）|
 | `ARGUS_LLM_RATE_BURST` | =MaxConcurrentTasks | 速率限制器突发容量 |
 | `ARGUS_SDK_TIMEOUT` | 120s | 单次平台 SDK 调用兜底超时（入参 ctx 无 deadline 时生效；负值关闭）——弱网/VPN 下防连接停滞挂死 |
-| `ARGUS_MODEL_{R1,R2,R3,R35,ROUTER}` / `ARGUS_REVIEWER_MODEL` / `ARGUS_QA_MODEL` | - | 分阶段模型覆盖（P6 扩展）：大窗口吃 R1 长输入、快模型跑 R2/路由、强模型保 R3/R35 质量；`_CONTEXT_TOKENS` 后缀配各阶段窗口 |
+| `ARGUS_MODEL_{R1,R2,R3,R35,ROUTER}` / `ARGUS_REVIEWER_MODEL` / `ARGUS_QA_MODEL` | - | 分阶段模型覆盖（P6 扩展）：大窗口吃 R1 长输入、快模型跑 R2/路由、强模型保 R3/R35 质量；值可填 `ARGUS_MODEL_PROFILES` 档案名或字面模型名；`_CONTEXT_TOKENS` 后缀配各阶段窗口 |
 | `ARGUS_REFLECTION_ROUNDS` | 0（关闭）| R3.5 报告反思轮数（1~3）：批判→修订收敛，剔除误报嫌疑 findings |
 | `ARGUS_COMMENT_ROUTER` | false | 评论意图路由：@argus 自由文本分类分派（review=重审任务 / ask=问答）|
 | `ARGUS_ROUTER_MIN_CONFIDENCE` | 0.6 | 意图分类置信度下限，低于则回落 ask |
@@ -609,6 +610,10 @@ agents:
     timeout: 600s
 ```
 
+- `model`（多模型配置，可选）：引用 `ARGUS_MODEL_PROFILES` 档案名或字面模型名，让不同工具/插件用不同大模型。
+  支持 `kind: builtin` 的 R4 审查插件（correctness/security/schema-consistency 等）与 `kind: cli` 的 OCR
+  （注入 `OCR_LLM_*` 并覆盖 cmd 内 `--model`）；共享全局 `ARGUS_LLM_RATE_LIMIT` 限速桶与降级链。
+  `requirement-compliance` 整条 workflow 请用 `ARGUS_MODEL_*` 阶段覆盖（也支持档案名）。
 - `kind: cli`：白名单可执行文件（供应链信任），`mode: full` 全权审查 / `delegate` 只要筛选规则（v3.1）；
   `env: [VAR...]` 声明按名透传的环境变量白名单（缺省最小环境，密钥类绝不继承——cli 在待审仓库工作树里执行）；
 - `kind: remote`：`protocol: a2a | mcp`，endpoint 只能在这里声明（v3.1 实装协议子集）；

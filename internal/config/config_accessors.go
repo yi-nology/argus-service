@@ -67,8 +67,8 @@ func (c *Config) LearningConfig() learning.Config {
 
 // StageOverride 单阶段模型覆盖。
 type StageOverride struct {
-	Model         string // 模型名（继承主 BaseURL/APIKey）
-	ContextTokens int    // 模型窗口（0 = 继承主窗口）
+	Model         string // 模型档案名或字面模型名（字面名继承主 BaseURL/APIKey）
+	ContextTokens int    // 模型窗口（0 = 继承档案/主窗口）
 }
 
 // stageOverride 解析 <ENV_BASE> + <ENV_BASE>_CONTEXT_TOKENS

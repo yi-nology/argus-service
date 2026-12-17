@@ -136,6 +136,92 @@ func hasDiffModeFlag(argv []string) bool {
 	return hasFlag(argv, "--from") || hasFlag(argv, "--to") || hasFlag(argv, "--commit") || hasFlag(argv, "-c")
 }
 
+// SupportsModelOverride 该 CLI 命令是否支持插件级 model 覆盖（目前 OCR review）。
+func SupportsModelOverride(argv []string) bool { return isOCRReviewCmd(argv) }
+
+// ocrModelArgs 将插件级模型写入 argv 的 --model（替换 --model v / --model=v；缺省追加）。
+// 插件显式 model 优先于 cmd 内既有 --model（43 线上 cmd 曾硬编码默认模型）。
+func ocrModelArgs(argv []string, m *ModelConfig) []string {
+	if m == nil {
+		return argv
+	}
+	model := strings.TrimSpace(m.Model)
+	if model == "" {
+		return argv
+	}
+	return replaceFlagValue(argv, "--model", model)
+}
+
+// replaceFlagValue 替换或追加 flag 值（支持 "--flag value" 与 "--flag=value" 两种写法）。
+func replaceFlagValue(argv []string, flag, value string) []string {
+	out := append([]string(nil), argv...)
+	replaced := false
+	for i := 0; i < len(out); i++ {
+		switch {
+		case out[i] == flag:
+			if i+1 < len(out) && !strings.HasPrefix(out[i+1], "-") {
+				out[i+1] = value
+			} else {
+				out = append(out, "")
+				copy(out[i+2:], out[i+1:])
+				out[i+1] = value
+			}
+			i++
+			replaced = true
+		case strings.HasPrefix(out[i], flag+"="):
+			out[i] = flag + "=" + value
+			replaced = true
+		}
+	}
+	if !replaced {
+		out = append(out, flag, value)
+	}
+	return out
+}
+
+// mergeOCRModelEnv 将插件级模型映射为 OCR_LLM_* 并覆盖白名单结果：
+//   - 先移除既有 OCR_LLM_URL/TOKEN/MODEL/PROTOCOL（以及 protocol=openai 时的
+//     OCR_USE_ANTHROPIC）——避免宿主/全局 OPENAI_* 密钥被错发到档案端点；
+//   - 再写入档案值；token 为空时不写入（绝不复用旧 token）。
+func mergeOCRModelEnv(env []string, m *ModelConfig) []string {
+	if m == nil {
+		return env
+	}
+	protocol := strings.TrimSpace(m.Protocol)
+	if protocol == "" {
+		protocol = "openai"
+	}
+	overrides := map[string]string{
+		"OCR_LLM_URL":      strings.TrimSpace(m.BaseURL),
+		"OCR_LLM_TOKEN":    strings.TrimSpace(m.APIKey),
+		"OCR_LLM_MODEL":    strings.TrimSpace(m.Model),
+		"OCR_LLM_PROTOCOL": protocol,
+	}
+	out := make([]string, 0, len(env)+4)
+	for _, e := range env {
+		k := e
+		if i := strings.IndexByte(e, '='); i >= 0 {
+			k = e[:i]
+		}
+		if _, hit := overrides[k]; hit {
+			continue
+		}
+		if protocol == "openai" && k == "OCR_USE_ANTHROPIC" {
+			continue
+		}
+		if k == "" {
+			continue
+		}
+		out = append(out, e)
+	}
+	for _, k := range []string{"OCR_LLM_URL", "OCR_LLM_TOKEN", "OCR_LLM_MODEL", "OCR_LLM_PROTOCOL"} {
+		if v := overrides[k]; v != "" {
+			out = append(out, k+"="+v)
+		}
+	}
+	return out
+}
+
 func hasBackgroundFlag(argv []string) bool {
 	return hasFlag(argv, "--background") || hasFlag(argv, "-b") || hasFlag(argv, "--background-file") || hasFlag(argv, "-B")
 }
