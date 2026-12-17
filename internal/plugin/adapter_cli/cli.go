@@ -174,6 +174,9 @@ func (p *CLIPlugin) Invoke(ctx context.Context, task plugin.Task) (plugin.Result
 	env := resolveCLIEnv(p.Env, argv)
 	if p.model != nil && isOCRReviewCmd(argv) {
 		env = mergeOCRModelEnv(env, p.model)
+		// 可观测：记录命中插件级模型（只记模型名与端点，不记 token）。
+		p.log.Info("cli.model_override", "plugin", p.manifest.Name,
+			"model", strings.TrimSpace(p.model.Model), "base_url", strings.TrimSpace(p.model.BaseURL))
 	}
 	// 平台免 TLS（自签/过期证书）时子进程 git 同步豁免：OCR 内部 merge-base/
 	// fetch 与父进程同判据，否则父级补全好了、子级照样撞证书墙（#OCR 适配）。
