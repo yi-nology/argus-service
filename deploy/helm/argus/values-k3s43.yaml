@@ -18,9 +18,9 @@ service:
 config:
   ARGUS_ADDR: ":8899"
   ARGUS_ENSURE_WEBHOOK: "1"
-  # 网关 per-model RPM 限流（实测约 10 RPM/模型共享桶）：2 rps 会连发 429，
-  # 维持保守档 0.04 rps/burst 1（双副本合计 ~4.8 RPM 留余量）。
-  ARGUS_LLM_RATE_LIMIT: "0.04"
+  # 网关 per-model RPM 限流（实测约 10 RPM/模型共享桶）：2 rps 会连发 429。
+  # 0.06 rps/burst 1（双副本合计 ~7.2 RPM）在配额内提升吞吐，观测无 429 则保留。
+  ARGUS_LLM_RATE_LIMIT: "0.06"
   ARGUS_LLM_RATE_BURST: "1"
   ARGUS_ARCHIFY_URL: "http://argus-archify:3100"
   ARGUS_ARCHIFY_BIN: "/opt/archify/bin/archify.mjs"
