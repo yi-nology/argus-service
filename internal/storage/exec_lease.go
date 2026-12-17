@@ -44,24 +44,41 @@ func acquireExecLeaseTx(tx *gorm.DB, taskID, tenantID, holder string, now time.T
 	if holder == "" {
 		return 0, errors.New("storage: exec 租约 holder 为空")
 	}
-	epoch := int64(1)
+	expiresAt := now.Add(ExecLeaseTTL)
 	var cur ExecLease
 	err := tx.Where("task_id = ?", taskID).First(&cur).Error
 	switch {
 	case err == nil:
-		epoch = cur.Epoch + 1
+		// 仅更新可变字段，保留原 CreatedAt；避免 tx.Save 在 MySQL 8.0 严格模式下
+		// 因零值 CreatedAt 或同秒更新 RowsAffected=0 触发 INSERT '0000-00-00' (Error 1292)。
+		epoch := cur.Epoch + 1
+		if err := tx.Model(&ExecLease{}).Where("task_id = ?", taskID).Updates(map[string]any{
+			"tenant_id":  tenantID,
+			"holder":     holder,
+			"epoch":      epoch,
+			"expires_at": expiresAt,
+			"updated_at": now,
+		}).Error; err != nil {
+			return 0, err
+		}
+		return epoch, nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
+		lease := ExecLease{
+			TaskID:    taskID,
+			TenantID:  tenantID,
+			Holder:    holder,
+			Epoch:     1,
+			ExpiresAt: expiresAt,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := tx.Create(&lease).Error; err != nil {
+			return 0, err
+		}
+		return 1, nil
 	default:
 		return 0, err
 	}
-	lease := ExecLease{
-		TaskID: taskID, TenantID: tenantID, Holder: holder,
-		Epoch: epoch, ExpiresAt: now.Add(ExecLeaseTTL),
-	}
-	if err := tx.Save(&lease).Error; err != nil {
-		return 0, err
-	}
-	return epoch, nil
 }
 
 // renewExecLeasesFor 心跳续约（TouchHeartbeatsFor 同点调用）：只续「仍归本实例
