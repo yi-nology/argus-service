@@ -11,6 +11,7 @@ spec:
   selector:
     matchLabels:
       {{- include "argus.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
 {{- end }}
 ---
 {{- if .Values.serviceMonitor.enabled }}
@@ -28,6 +29,7 @@ spec:
   selector:
     matchLabels:
       {{- include "argus.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
   endpoints:
   - port: http
     path: /metrics

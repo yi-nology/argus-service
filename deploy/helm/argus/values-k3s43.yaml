@@ -37,6 +37,11 @@ frontend:
     type: NodePort
     port: 80
     nodePort: 30898
+# 双副本后端启用 PDB（minAvailable=1，防止节点维护时两副本同批驱逐）
+pdb:
+  enabled: true
+  minAvailable: 1
+
 archify:
   enabled: true
   replicaCount: 1
