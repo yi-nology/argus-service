@@ -27,14 +27,16 @@ func injectArchAnalysis(r *Runner, ctx context.Context, pr *plugin.PRContext,
 		return pool.Ensure(c, key)
 	})
 	if err != nil {
-		r.Log.Warn("argus.archanalysis.workcopy_failed", "error", logredact.Redact(err.Error()))
+		r.Log.Warn("argus.archanalysis.workcopy_failed", "task", ptask.ID,
+			"repo", pr.Owner+"/"+pr.Repo, "error", logredact.Redact(err.Error()))
 		return
 	}
 	defer pool.Release(key)
 	cfg := archanalysis.Config{Bin: r.Cfg.ArchifyBin, Timeout: r.Cfg.ArchifyTimeout}
 	res, err := archanalysis.Scan(ctx, cfg, dir, paths)
 	if err != nil {
-		r.Log.Warn("argus.archanalysis.failed", "error", logredact.Redact(err.Error()))
+		r.Log.Warn("argus.archanalysis.failed", "task", ptask.ID,
+			"repo", pr.Owner+"/"+pr.Repo, "error", logredact.Redact(err.Error()))
 		return
 	}
 	if res.Section == "" {
@@ -44,7 +46,8 @@ func injectArchAnalysis(r *Runner, ctx context.Context, pr *plugin.PRContext,
 		ptask.Artifacts = map[string]string{}
 	}
 	ptask.Artifacts[plugin.ArtifactArchAnalysis] = res.Section
-	r.Log.Info("argus.archanalysis.injected", "languages", strings.Join(res.Languages, ","),
+	r.Log.Info("argus.archanalysis.injected", "task", ptask.ID,
+		"languages", strings.Join(res.Languages, ","),
 		"findings", len(res.Findings), "bytes", len(res.Section))
 	if r.Store != nil && ptask.ID != "" {
 		if perr := r.Store.MergeTaskArtifacts(ctx, ptask.ID,

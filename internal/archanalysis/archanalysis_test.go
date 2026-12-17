@@ -212,3 +212,22 @@ func TestRenderUsesPluginDataFence(t *testing.T) {
 	}
 	_ = plugin.DataFence
 }
+
+// TestScanStdoutJSONDiagnosticError CLI 退出码非零且 stderr 为空时，从 stdout
+// JSON diagnostics 提取失败原因（真实场景：extract/tsconfig-invalid 退出 2）。
+func TestScanStdoutJSONDiagnosticError(t *testing.T) {
+	script := "#!/bin/sh\necho '{\"status\":\"error\",\"diagnostics\":[{\"code\":\"extract/tsconfig-invalid\",\"severity\":\"error\",\"message\":\"Invalid TypeScript project configuration: File '@vben/tsconfig/web-app.json' not found.\"}]}'\nexit 2\n"
+	bin := filepath.Join(t.TempDir(), "archify-diag.sh")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Scan(context.Background(), Config{Bin: bin, Timeout: 3 * time.Second}, t.TempDir(), []string{"a.ts"})
+	if err == nil {
+		t.Fatal("退出码 2 应返回 error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "退出码 2") || !strings.Contains(msg, "extract/tsconfig-invalid") ||
+		!strings.Contains(msg, "web-app.json") {
+		t.Fatalf("错误信息应从 stdout diagnostics 提取: %v", err)
+	}
+}

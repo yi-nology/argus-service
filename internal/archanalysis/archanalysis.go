@@ -173,19 +173,14 @@ func scanLanguage(ctx context.Context, bin string, timeout time.Duration, dir, l
 			return Result{}, err
 		}
 		if rr.ExitCode > 0 {
-			msg := strings.TrimSpace(rr.Stderr)
-			if msg == "" {
-				msg = strings.TrimSpace(err.Error())
-			}
-			if len(msg) > 200 {
-				msg = msg[:200]
-			}
-			return Result{}, fmt.Errorf("archify code-analysis check 退出码 %d: %s", rr.ExitCode, msg)
+			return Result{}, fmt.Errorf("archify code-analysis check 退出码 %d: %s",
+				rr.ExitCode, cliFailureMessage(rr, err))
 		}
 		return Result{}, err
 	}
 	if rr.ExitCode != 0 {
-		return Result{}, fmt.Errorf("archify code-analysis check 退出码 %d", rr.ExitCode)
+		return Result{}, fmt.Errorf("archify code-analysis check 退出码 %d: %s",
+			rr.ExitCode, cliFailureMessage(rr, nil))
 	}
 
 	var rec receipt
@@ -224,6 +219,47 @@ func scanLanguage(ctx context.Context, bin string, timeout time.Duration, dir, l
 	}
 	sortFindings(out.Findings)
 	return out, nil
+}
+
+// cliFailureMessage 提取 Archify CLI 失败原因：优先解析 stdout 的 JSON
+// diagnostics（如 extract/tsconfig-invalid；退出码非零时 stderr 常为空），
+// 否则回落 stderr / stdout / 执行错误；截断防日志膨胀。
+func cliFailureMessage(rr execx.ProcessResult, runErr error) string {
+	var doc struct {
+		Diagnostics []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"diagnostics"`
+	}
+	if json.Unmarshal([]byte(rr.Stdout), &doc) == nil && len(doc.Diagnostics) > 0 {
+		parts := make([]string, 0, 2)
+		for i, d := range doc.Diagnostics {
+			if i >= 2 {
+				break
+			}
+			code := strings.TrimSpace(d.Code)
+			msg := strings.TrimSpace(d.Message)
+			switch {
+			case code != "" && msg != "":
+				parts = append(parts, code+": "+msg)
+			case msg != "":
+				parts = append(parts, msg)
+			case code != "":
+				parts = append(parts, code)
+			}
+		}
+		if len(parts) > 0 {
+			return truncateRunes(strings.Join(parts, "; "), 240)
+		}
+	}
+	msg := strings.TrimSpace(rr.Stderr)
+	if msg == "" {
+		msg = strings.TrimSpace(rr.Stdout)
+	}
+	if msg == "" && runErr != nil {
+		msg = strings.TrimSpace(runErr.Error())
+	}
+	return truncateRunes(msg, 240)
 }
 
 // IsTimeout 辅助判定 error 是否由超时预算触发（供调用方选日志级别/测试）。
