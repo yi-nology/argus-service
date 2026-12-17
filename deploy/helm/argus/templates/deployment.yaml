@@ -5,6 +5,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "argus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
 spec:
   replicas: {{ .Values.replicaCount }}
   strategy:
@@ -17,10 +18,12 @@ spec:
   selector:
     matchLabels:
       {{- include "argus.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
   template:
     metadata:
       labels:
         {{- include "argus.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
       {{- with .Values.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}

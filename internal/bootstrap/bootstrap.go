@@ -117,6 +117,9 @@ func BuildRegistry(d *Deps) (*dispatch.Registry, []string, error) {
 
 		var p plugin.AgentPlugin
 		isCompliance := false
+		// 配置侧 enabled 是硬门：工厂返回的可用性只做「与」，不得覆盖 enabled:false
+		// （remote/cli/acpx 可用时此前被无条件置 true，enabled:false 配置失效）。
+		configuredEnabled := enabled
 		switch manifest.Kind {
 		case plugin.KindBuiltin:
 			p, isCompliance, err = newBuiltinAgent(d, decl, manifest)
@@ -124,13 +127,19 @@ func BuildRegistry(d *Deps) (*dispatch.Registry, []string, error) {
 				return nil, nil, err
 			}
 		case plugin.KindCLI:
-			p, enabled = newCLIAgent(d, decl, manifest)
+			var available bool
+			p, available = newCLIAgent(d, decl, manifest)
+			enabled = configuredEnabled && available
 		case plugin.KindRemote:
-			p, enabled = newRemoteAgent(d, decl, manifest)
+			var available bool
+			p, available = newRemoteAgent(d, decl, manifest)
+			enabled = configuredEnabled && available
 		case plugin.KindACPX:
-			p, enabled = newACPXAgent(d, decl, manifest)
+			var available bool
+			p, available = newACPXAgent(d, decl, manifest)
+			enabled = configuredEnabled && available
 		default:
-			return nil, nil, fmt.Errorf("插件 %s kind 非法: %s", decl.Name, decl.Kind)
+			return nil, nil, fmt.Errorf("插件 %s kind 非法: %s", decl.Name, manifest.Kind)
 		}
 		if isCompliance {
 			complianceSkillRefs = decl.SkillRefs

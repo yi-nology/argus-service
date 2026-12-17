@@ -11,5 +11,9 @@ bin/*
 !bin/argus-amd64
 !bin/ocr-amd64
 deploy/
+# argus-archify 镜像构建需要 server.mjs（#238）——从 deploy/ 排除规则中放行
+!deploy/archify/
+deploy/archify/*
+!deploy/archify/server.mjs
 *.md
 !README.md

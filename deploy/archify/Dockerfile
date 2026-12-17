@@ -6,8 +6,9 @@ FROM node:22-alpine
 ARG ARCHIFY_REPO=https://github.com/tt-a1i/archify.git
 ARG ARCHIFY_REF=main
 
-RUN apk add --no-cache git python3 ca-certificates && \
-    addgroup -S archify -g 1000 && adduser -S archify -G archify -u 1000
+# node:22-alpine 自带 node 用户（UID/GID 1000），复用该非 root 用户即可；
+# 此前无条件 addgroup -g 1000 会因 GID 已占用而构建失败。
+RUN apk add --no-cache git python3 ca-certificates
 
 WORKDIR /opt/archify
 RUN git clone --depth 1 --branch "${ARCHIFY_REF}" "${ARCHIFY_REPO}" /tmp/archify-src && \

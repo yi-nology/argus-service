@@ -53,6 +53,7 @@ resources:
 service:
   type: ClusterIP
   port: 8899
+  nodePort: 0              # type=NodePort 时可指定固定端口（0 = 不指定/集群分配）
 
 # ---- 探活（readiness=/readyz 依赖面；liveness=/healthz 进程级——Phase1④ 分离）----
 probes:
@@ -133,9 +134,23 @@ frontend:
   service:
     type: ClusterIP
     port: 80
+    nodePort: 0        # type=NodePort 时可指定固定端口（0 = 不指定/集群分配）
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 250m, memory: 256Mi }
+
+archify:
+  enabled: false
+  replicaCount: 1
+  image:
+    repository: ghcr.io/yi-nology/argus-archify
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    port: 3100
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
 
 # ---- Ingress（自动关闭 SSE 缓冲并设置 300s 长连接超时）----
 ingress:
