@@ -162,10 +162,10 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 		Model: models.React, QAModel: models.QA,
 		LLM:         models.Generate, // diff 预审单轮写作（v3.123.0）
 		RouterModel: models.Router,
-		WC:          sys.WC,        // testgen 沙箱验证（ARGUS_TESTGEN_VERIFY_CMD 启用；nil 安全）
-		SemSearch:   semMgr,        // search_sem 底座（ARGUS_SEMSEARCH 启用；nil 安全）
+		WC:          sys.WC,                                                      // testgen 沙箱验证（ARGUS_TESTGEN_VERIFY_CMD 启用；nil 安全）
+		SemSearch:   semMgr,                                                      // search_sem 底座（ARGUS_SEMSEARCH 启用；nil 安全）
 		Archify:     archifyclient.New(cfg.ArchifyURL, cfg.ArchifyRenderTimeout), // argus-archify 无状态渲染容器（#238）
-		MemKernel:   sys.MemKernel, // 评审记忆内核（v5.0.0 起记忆唯一路径）
+		MemKernel:   sys.MemKernel,                                               // 评审记忆内核（v5.0.0 起记忆唯一路径）
 		Audit:       auditLog, Version: version,
 	}
 	// T4 修复推送 confirm：注入 runner 执行体（runner 已在上方构建）。

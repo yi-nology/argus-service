@@ -271,7 +271,7 @@ type Config struct {
 	SASTGitleaksBin   string        // ARGUS_SAST_GITLEAKS_BIN
 	SASTSemgrepBin    string        // ARGUS_SAST_SEMGREP_BIN
 	SASTSemgrepConfig string        // ARGUS_SAST_SEMGREP_CONFIG（--config 值）
-	SASTTimeout time.Duration // ARGUS_SAST_TIMEOUT（0 = 120s）
+	SASTTimeout       time.Duration // ARGUS_SAST_TIMEOUT（0 = 120s）
 	// Archify CLI 与独立渲染容器配置组（#229 / #238；拆至 config_archify.go）。
 	archifyRenderConfig
 	ArchifyBin     string        // ARGUS_ARCHIFY_BIN
