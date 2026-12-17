@@ -19,6 +19,7 @@ import (
 
 	oagentprogress "github.com/oagentkit/runtime/progress"
 	argus "github.com/yi-nology/argus/biz/model/argus"
+	"github.com/yi-nology/argus/internal/archifyclient"
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
@@ -72,6 +73,10 @@ type Service struct {
 	// SemSearch 工作副本语义检索底座（v3.126.0，bootstrap 按 ARGUS_SEMSEARCH +
 	// ARGUS_EMBEDDING_* 双门构建；nil = search_sem 运行期报未启用）。
 	SemSearch *semsearch.Manager
+
+	// Archify 独立无状态渲染容器客户端（#238，ARGUS_ARCHIFY_URL 启用；nil 或禁用时
+	// ?format=render 自动回退至内置视图，零阻断）。
+	Archify *archifyclient.Client
 
 	// MemKernel 评审记忆内核（v3.151.0，ARGUS_MEMORY_KERNEL opt-in；
 	// nil = 文件面 LoadIndex 注入）。
