@@ -71,4 +71,80 @@ func TestNilClientDisabled(t *testing.T) {
 	if New("", 0) != nil {
 		t.Fatal("empty URL must return nil")
 	}
+	if err := c.Healthz(context.Background()); err == nil {
+		t.Fatal("nil Healthz should return error")
+	}
+	if _, err := c.Render(context.Background(), RenderRequest{}); err == nil {
+		t.Fatal("nil Render should return error")
+	}
+	if _, err := c.Compare(context.Background(), CompareRequest{}); err == nil {
+		t.Fatal("nil Compare should return error")
+	}
+}
+
+func TestErrorBranchesAndLRUEviction(t *testing.T) {
+	var failMode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch failMode.Load() {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("busy"))
+		case 2:
+			w.WriteHeader(http.StatusOK)
+			// empty body
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("<html>ok</html>"))
+		}
+	}))
+	defer srv.Close()
+
+	// trailing slash trimmed, timeout <= 0 defaults
+	c := New(srv.URL+"///", -1)
+	if c.baseURL != srv.URL {
+		t.Fatalf("baseURL = %q, want %q", c.baseURL, srv.URL)
+	}
+
+	failMode.Store(1)
+	if err := c.Healthz(context.Background()); err == nil {
+		t.Fatal("Healthz 503 should error")
+	}
+	if _, err := c.Render(context.Background(), RenderRequest{Type: "architecture", IR: json.RawMessage(`{"a":1}`)}); err == nil {
+		t.Fatal("Render 503 should error")
+	}
+	if _, err := c.Compare(context.Background(), CompareRequest{BaseIR: json.RawMessage(`{}`), HeadIR: json.RawMessage(`{}`)}); err == nil {
+		t.Fatal("Compare 503 should error")
+	}
+
+	failMode.Store(2)
+	if _, err := c.Render(context.Background(), RenderRequest{Type: "architecture", IR: json.RawMessage(`{"a":2}`)}); err == nil {
+		t.Fatal("Render empty body should error")
+	}
+
+	// Invalid URL triggers NewRequestWithContext / Do error branch.
+	bad := New("://bad-url", 0)
+	if _, err := bad.Render(context.Background(), RenderRequest{Type: "architecture", IR: json.RawMessage(`{}`)}); err == nil {
+		t.Fatal("invalid URL Render should error")
+	}
+
+	// LRU eviction & overwrite & oversize guard.
+	c.put("k1", "v1")
+	c.put("k1", "v1-updated") // overwrite existing
+	if got, ok := c.get("k1"); !ok || got != "v1-updated" {
+		t.Fatalf("overwrite get = (%q, %v)", got, ok)
+	}
+	c.put("oversize", string(make([]byte, maxCacheBytes+1)))
+	if _, ok := c.get("oversize"); ok {
+		t.Fatal("oversize value must not be cached")
+	}
+	for i := 0; i < maxCacheItems+5; i++ {
+		k := string(rune('a'+(i%26))) + string(rune('0'+(i/26)))
+		c.put(k, "val")
+	}
+	if c.lru.Len() > maxCacheItems {
+		t.Fatalf("lru len %d > max %d", c.lru.Len(), maxCacheItems)
+	}
+	if _, ok := c.get("missing"); ok {
+		t.Fatal("missing key must miss")
+	}
 }
