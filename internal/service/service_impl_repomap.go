@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/yi-nology/argus/internal/archifyclient"
 	"github.com/yi-nology/argus/internal/execx"
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/tenant"
@@ -136,6 +137,25 @@ func repoMapArchifyIR(s *Service, ctx context.Context, platform, owner, repo str
 		return nil, err
 	}
 	return raw, nil
+}
+
+// repoMapRenderHTML 的包级实现（#238）：优先委托独立 argus-archify 容器渲染，
+// 未配置或远端失败时 fail-open 降级至内置 HTML。
+func repoMapRenderHTML(s *Service, ctx context.Context, platform, owner, repo string) (string, error) {
+	if s.Archify.Enabled() {
+		raw, err := repoMapArchifyIR(s, ctx, platform, owner, repo)
+		if err != nil {
+			return "", err
+		}
+		if page, rerr := s.Archify.Render(ctx, archifyclient.RenderRequest{
+			Type: "architecture", IR: raw, Quality: "showcase", Locale: "zh-CN",
+		}); rerr == nil && page != "" {
+			return page, nil
+		} else if rerr != nil && s.Log != nil {
+			s.Log.Warn("argus.archify.repomap_render_fallback", "repo", owner+"/"+repo, "error", rerr.Error())
+		}
+	}
+	return repoMapHTML(s, ctx, platform, owner, repo)
 }
 
 // repoMap 的包级实现（转发壳见原文件）。

@@ -31,6 +31,12 @@ modules:
     owner: argus
     managed: true
     notes: agentrun 原生流式事件 → kernel delta.Pacer 节流增量（纯适配层，无 internal 依赖）
+  - id: archifyclient
+    roots: [internal/archifyclient]
+    requires: []
+    owner: argus
+    managed: true
+    notes: argus-archify 无状态渲染容器 HTTP 客户端 + SHA-256 LRU 缓存（#238）——纯 stdlib 零 internal 依赖，调用失败 fail-open 降级内置渲染
   - id: harness
     roots: [internal/harness]
     requires: [domain, plugin, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg]
@@ -62,7 +68,7 @@ modules:
     managed: true
   - id: bootstrap
     roots: [internal/bootstrap]
-    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
+    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, archifyclient, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
     owner: argus
     managed: true
   - id: bot
@@ -374,7 +380,7 @@ modules:
     managed: true
   - id: service
     roots: [internal/service]
-    requires: [acpxsandbox, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, rpolicy, semsearch, storage, tenant, writing]
+    requires: [acpxsandbox, archifyclient, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, rpolicy, semsearch, storage, tenant, writing]
     owner: argus
     managed: true
     notes: 控制面裁决参数直接使用 kernel sideeffect.Resolution（存储契约入参），不引入 kernel controlplane 类型
@@ -588,6 +594,7 @@ thresholds:
     - internal/rpolicy
     - internal/severity
     - internal/agentstream
+    - internal/archifyclient
     - internal/argusctx
     - internal/bootstrap
     - internal/bot

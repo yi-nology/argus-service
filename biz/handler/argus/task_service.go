@@ -190,6 +190,14 @@ func TaskImpact(ctx context.Context, c *app.RequestContext) {
 		c.Header("Content-Disposition", `attachment; filename="argus-impact.architecture.json"`)
 		c.Data(consts.StatusOK, "application/json; charset=utf-8", raw)
 		return
+	case "render":
+		page, ok := Svc.ImpactViewRenderHTML(ctx, taskID)
+		if !ok {
+			mw.ErrorResp(c, consts.StatusNotFound, "任务不存在或尚无影响面快照")
+			return
+		}
+		c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
+		return
 	}
 	page, ok := Svc.ImpactViewHTML(ctx, taskID)
 	if !ok {
@@ -247,6 +255,14 @@ func RepoMap(ctx context.Context, c *app.RequestContext) {
 		}
 		c.Header("Content-Disposition", `attachment; filename="argus-repo-map.architecture.json"`)
 		c.Data(consts.StatusOK, "application/json; charset=utf-8", raw)
+		return
+	case "render":
+		page, err := Svc.RepoMapRenderHTML(ctx, platform, owner, repo)
+		if err != nil {
+			repoMapErrorResp(c, err)
+			return
+		}
+		c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
 		return
 	}
 	page, err := Svc.RepoMapHTML(ctx, platform, owner, repo)

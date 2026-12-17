@@ -20,6 +20,7 @@ import (
 
 	oagentprogress "github.com/oagentkit/runtime/progress"
 	"github.com/yi-nology/argus/internal/acpxsandbox"
+	"github.com/yi-nology/argus/internal/archifyclient"
 	"github.com/yi-nology/argus/internal/argusctx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/dispatch"
@@ -163,6 +164,7 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 		RouterModel: models.Router,
 		WC:          sys.WC,        // testgen 沙箱验证（ARGUS_TESTGEN_VERIFY_CMD 启用；nil 安全）
 		SemSearch:   semMgr,        // search_sem 底座（ARGUS_SEMSEARCH 启用；nil 安全）
+		Archify:     archifyclient.New(cfg.ArchifyURL, cfg.ArchifyRenderTimeout), // argus-archify 无状态渲染容器（#238）
 		MemKernel:   sys.MemKernel, // 评审记忆内核（v5.0.0 起记忆唯一路径）
 		Audit:       auditLog, Version: version,
 	}

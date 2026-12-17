@@ -44,6 +44,10 @@ func loadCoreConfig() *Config {
 		SASTTimeout:              envDuration("ARGUS_SAST_TIMEOUT", 0),
 		ArchifyBin:               envStr("ARGUS_ARCHIFY_BIN", ""),
 		ArchifyTimeout:           envDuration("ARGUS_ARCHIFY_TIMEOUT", 0),
+		archifyRenderConfig: archifyRenderConfig{
+			ArchifyURL:           envStr("ARGUS_ARCHIFY_URL", ""),
+			ArchifyRenderTimeout: envDuration("ARGUS_ARCHIFY_RENDER_TIMEOUT", 0),
+		},
 		Codegraph:                envBool("ARGUS_CODEGRAPH", true),
 		CodeSearch:               envBool("ARGUS_CODESEARCH", true),
 		ImpactView:               envBool("ARGUS_IMPACTVIEW", true),

@@ -271,8 +271,9 @@ type Config struct {
 	SASTGitleaksBin   string        // ARGUS_SAST_GITLEAKS_BIN
 	SASTSemgrepBin    string        // ARGUS_SAST_SEMGREP_BIN
 	SASTSemgrepConfig string        // ARGUS_SAST_SEMGREP_CONFIG（--config 值）
-	SASTTimeout       time.Duration // ARGUS_SAST_TIMEOUT（0 = 120s）
-	// Archify 静态架构诊断（#229）：可选外置 code-analysis 前置（ARGUS_ARCHIFY_BIN/ARGUS_ARCHIFY_TIMEOUT；空 = 关闭）。
+	SASTTimeout time.Duration // ARGUS_SAST_TIMEOUT（0 = 120s）
+	// Archify CLI 与独立渲染容器配置组（#229 / #238；拆至 config_archify.go）。
+	archifyRenderConfig
 	ArchifyBin     string        // ARGUS_ARCHIFY_BIN
 	ArchifyTimeout time.Duration // ARGUS_ARCHIFY_TIMEOUT（0 = 60s）
 
@@ -314,27 +315,13 @@ type Config struct {
 	// WebhookRateRPM 每仓库坐标入站限速（#82，ARGUS_WEBHOOK_RATE_RPM，0=关缺省 60，per-repo 桶）。
 	WebhookRateRPM int
 
-	// RepoAllowlist 外部入口的仓库白名单（v3.134.0，ARGUS_REPO_ALLOWLIST）：
-	// 逗号分隔 "platform:owner/repo"（repo 可用 /* 后缀按前缀放行，如 gitlab:obs/*）。
-	// 空 = 不限（向后兼容）；非空时 MCP/TaskAPI/QA/webhook 入站只能触达清单内
-	// 仓库——收窄 ci token 泄露半径与「共享平台上的任意仓库 push 即烧预算」面
-	// （#82：webhook 原豁免此门，共享平台单 secret 即全平台可投任务）。
-	// poller 受信路径不受此门约束（任务源来自本服务配置）。
+	// RepoAllowlist 外部入口仓库白名单（v3.134.0；空=不限；#82 收窄 ci token 半径）。
 	RepoAllowlist []string
 
-	// SemSearch 工作副本语义检索（v3.126.0）：为 MCP 挂 search_sem 工具——
-	// 结构化摘要 embedding + 进程内余弦，补词法 grep 答不了的「按意图找代码」
-	// （哪里处理认证/哪里刷新 token——代码里未必有查询词）。需 ARGUS_EMBEDDING_*
-	// 就绪（与知识库共用一套 embedding 配置）；缺省关——embedding 调用有成本，
-	// 由部署方显式开启。
+	// SemSearch 工作副本语义检索（v3.126.0，需 ARGUS_EMBEDDING_*；缺省关）。
 	SemSearch bool
 
-	// GraphPrecise 精确调用边档（v5.10.0，ARGUS_GRAPH_PRECISE）：search_sem
-	// 符号图邻接/路径面从词法近似升级为 go/types 类型解析级精确边
-	// （internal/goedges 全仓类型解析）。需工作副本可编译+依赖可解析
-	// （vendor/ 或内部 GOPROXY——沙箱/离线环境注意 vendor 完整性），
-	// 不可编译自动降级词法边（per Index 失败闩，不重试）；与 ARGUS_SEMSEARCH
-	// 组合生效——SemSearch 未就绪时本档无消费面（仅启动 warn，不报错）。
+	// GraphPrecise 精确调用边档（v5.10.0，goedges 类型解析；不可编译自动降级）。
 	GraphPrecise bool
 
 	// EvalReportPath 评测基线报告路径（ARGUS_EVAL_REPORT，#27 质量趋势面数据源）：

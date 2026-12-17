@@ -52,6 +52,12 @@ func (s *Service) ImpactArchifyIR(ctx context.Context, taskID string) ([]byte, b
 	return impactArchifyIR(s, ctx, taskID)
 }
 
+// ImpactViewRenderHTML 影响面 Archify 渲染视图（#238）：委托独立 argus-archify 容器按
+// Architecture IR 渲染自包含交互 HTML；未配置容器或远端异常时 fail-open 降级至内置 HTML。
+func (s *Service) ImpactViewRenderHTML(ctx context.Context, taskID string) (string, bool) {
+	return impactViewRenderHTML(s, ctx, taskID)
+}
+
 // repoMapLink 整仓地图互跳链接（share 令牌可选注入）。#91：租户域绑定——
 // 生成侧按 ctx 租户出令牌，校验侧按坐标反查同一租户。
 func repoMapLink(secret, tenantID, platform, owner, repo string) string {

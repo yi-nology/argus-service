@@ -15,6 +15,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/oagentkit/rag"
 	"github.com/oagentkit/textx/textutil"
+	"github.com/yi-nology/argus/internal/archifyclient"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/plugin"
@@ -193,6 +194,23 @@ func impactArchifyIR(s *Service, ctx context.Context, taskID string) ([]byte, bo
 		return nil, false
 	}
 	return raw, true
+}
+
+// impactViewRenderHTML 的包级实现（#238）：优先委托独立 argus-archify 容器渲染，
+// 容器未配置或远端失败时 fail-open 降级至内置 HTML。
+func impactViewRenderHTML(s *Service, ctx context.Context, taskID string) (string, bool) {
+	if s.Archify.Enabled() {
+		if raw, ok := impactArchifyIR(s, ctx, taskID); ok {
+			if page, err := s.Archify.Render(ctx, archifyclient.RenderRequest{
+				Type: "architecture", IR: raw, Quality: "showcase", Locale: "zh-CN",
+			}); err == nil && page != "" {
+				return page, true
+			} else if err != nil && s.Log != nil {
+				s.Log.Warn("argus.archify.render_fallback", "task", taskID, "error", err.Error())
+			}
+		}
+	}
+	return impactViewHTML(s, ctx, taskID)
 }
 
 // searchKnowledge 的包级实现（转发壳见原文件）。
