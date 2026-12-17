@@ -18,6 +18,8 @@ service:
 config:
   ARGUS_ADDR: ":8899"
   ARGUS_ENSURE_WEBHOOK: "1"
+  ARGUS_LLM_RATE_LIMIT: "2.0"
+  ARGUS_LLM_RATE_BURST: "3"
   ARGUS_ARCHIFY_URL: "http://argus-archify:3100"
   ARGUS_ARCHIFY_BIN: "/opt/archify/bin/archify.mjs"
 migrationJob:
