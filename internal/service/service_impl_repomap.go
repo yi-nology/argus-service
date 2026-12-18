@@ -76,26 +76,40 @@ func repoMapView(s *Service, ctx context.Context, platform, owner, repo string) 
 	return string(b), true
 }
 
-// repoMapHTML 的包级实现（转发壳见原文件）。
+// repoMapHTML 的包级实现：仓库代码地图交互页统一由外部 Archify 渲染器生成；
+// 未配置渲染器或远端失败时 fail-open 降级为静态列表页（自研 HTML/SVG/JS 绘图层
+// 已退役，见 #226/#230 Layer 3）。空图仍返回诚实的 200 空态页（P1-1）。
 func repoMapHTML(s *Service, ctx context.Context, platform, owner, repo string) (string, error) {
-	if !s.Authorize(ctx, platform, owner, repo) {
-		authzDeniedMetric(ctx, "/repos/map")
-		return "", ErrAuthzDenied
-	}
-	b, err := s.repoMap(ctx, platform, owner, repo)
+	b, err := repoMapSnapshotData(s, ctx, platform, owner, repo)
 	if err != nil {
 		return "", err
 	}
+	label := owner + "/" + repo + "（" + platform + "）"
 	var snap impactview.Snapshot
 	if err := json.Unmarshal(b, &snap); err != nil {
 		return "", fmt.Errorf("地图快照损坏: %w", err)
 	}
-	htmlOut := impactview.RenderRepoHTML(&snap, owner+"/"+repo+"（"+platform+"）")
-	if htmlOut == "" {
-		// P1-1：纯文档仓等确实无代码节点时返回 200 诚实空态页，避免 HTTP 502 误报服务故障。
-		htmlOut = impactview.RenderEmptyRepoHTML(owner+"/"+repo+"（"+platform+"）", snap.Notes)
+	if len(snap.Nodes) == 0 {
+		return impactview.RenderEmptyRepoHTML(label, snap.Notes), nil
 	}
-	return htmlOut, nil
+	if s.Archify.Enabled() {
+		if raw, err := impactview.MarshalArchifyIR(&snap, impactview.ViewOpts{RepoMode: true}); err == nil {
+			if page, rerr := s.Archify.Render(ctx, archifyclient.RenderRequest{
+				Type: "architecture", IR: raw, Quality: "showcase", Locale: "zh-CN",
+			}); rerr == nil && page != "" {
+				return page, nil
+			} else if rerr != nil && s.Log != nil {
+				s.Log.Warn("argus.archify.repomap_render_fallback", "repo", owner+"/"+repo, "error", rerr.Error())
+			}
+		} else if s.Log != nil {
+			s.Log.Warn("argus.archify.repomap_ir_failed", "repo", owner+"/"+repo, "error", err.Error())
+		}
+	}
+	page := impactview.RenderFallbackHTML(&snap, "Argus 仓库代码地图", label, impactview.ViewOpts{RepoMode: true})
+	if page == "" {
+		page = impactview.RenderEmptyRepoHTML(label, snap.Notes)
+	}
+	return page, nil
 }
 
 // repoMapSnapshotData 仓库地图快照字节（授权 + 缓存 + 扫描；错误保留哨兵语义）。
@@ -137,25 +151,6 @@ func repoMapArchifyIR(s *Service, ctx context.Context, platform, owner, repo str
 		return nil, err
 	}
 	return raw, nil
-}
-
-// repoMapRenderHTML 的包级实现（#238）：优先委托独立 argus-archify 容器渲染，
-// 未配置或远端失败时 fail-open 降级至内置 HTML。
-func repoMapRenderHTML(s *Service, ctx context.Context, platform, owner, repo string) (string, error) {
-	if s.Archify.Enabled() {
-		raw, err := repoMapArchifyIR(s, ctx, platform, owner, repo)
-		if err != nil {
-			return "", err
-		}
-		if page, rerr := s.Archify.Render(ctx, archifyclient.RenderRequest{
-			Type: "architecture", IR: raw, Quality: "showcase", Locale: "zh-CN",
-		}); rerr == nil && page != "" {
-			return page, nil
-		} else if rerr != nil && s.Log != nil {
-			s.Log.Warn("argus.archify.repomap_render_fallback", "repo", owner+"/"+repo, "error", rerr.Error())
-		}
-	}
-	return repoMapHTML(s, ctx, platform, owner, repo)
 }
 
 // repoMap 的包级实现（转发壳见原文件）。

@@ -63,9 +63,16 @@ type ArchifyMeta struct {
 	Output   string `json:"output"`
 }
 
-// ArchifyLayout 自动布局（layout.mode=auto 时组件无需 pos/size）。
+// ArchifyLayout 自动布局（mode=auto）或网格布局（mode=grid，v2026-12-18：
+// 模块聚合后给显式 row/col，避免 Archify 自动排布在大图上耗时失控）。
 type ArchifyLayout struct {
-	Mode string `json:"mode"`
+	Mode   string `json:"mode"`
+	Cols   int    `json:"cols,omitempty"`
+	Origin []int  `json:"origin,omitempty"`
+	GapX   int    `json:"gapX,omitempty"`
+	GapY   int    `json:"gapY,omitempty"`
+	CellW  int    `json:"cellW,omitempty"`
+	CellH  int    `json:"cellH,omitempty"`
 }
 
 // ArchifyComponent 图组件（type 枚举：frontend|backend|database|cloud|security|
@@ -79,6 +86,9 @@ type ArchifyComponent struct {
 	Explanation string `json:"explanation,omitempty"`
 	Change      string `json:"change,omitempty"`
 	Emphasis    bool   `json:"emphasis,omitempty"`
+	Row         *int   `json:"row,omitempty"`
+	Col         *int   `json:"col,omitempty"`
+	Size        []int  `json:"size,omitempty"`
 }
 
 // ArchifyConnection 有向连接（from/to 必须引用已存在的组件 id）。
@@ -114,6 +124,9 @@ func BuildArchifyIR(s *Snapshot, opts ViewOpts) (*ArchifyIR, error) {
 	nodes := archifyCollectNodes(s, opts.Compare)
 	if len(nodes) == 0 {
 		return nil, ErrArchifyEmptySnapshot
+	}
+	if len(nodes) > archifyAggregateThreshold {
+		return buildArchifyAggregated(s, opts, nodes, addedNodes, removedNodes, addedEdges, removedEdges), nil
 	}
 
 	fs := archifySortFindings(opts.Findings)

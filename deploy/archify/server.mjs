@@ -16,7 +16,7 @@
  */
 
 import http from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +31,8 @@ const NODE_BIN = process.execPath;
 const MAX_CONCURRENCY = Math.max(1, Number(process.env.ARCHIFY_MAX_CONCURRENCY || 4));
 const MAX_IR_BYTES = Math.max(64 * 1024, Number(process.env.ARCHIFY_MAX_IR_BYTES || 4 * 1024 * 1024));
 const MAX_TAR_BYTES = Math.max(512 * 1024, Number(process.env.ARCHIFY_MAX_TAR_BYTES || 20 * 1024 * 1024));
-const EXEC_TIMEOUT_MS = Math.max(5000, Number(process.env.ARCHIFY_EXEC_TIMEOUT_MS || 45000));
+const EXEC_TIMEOUT_MS = Math.max(5000, Number(process.env.ARCHIFY_EXEC_TIMEOUT_MS || 60000));
+const MAX_EXEC_OUTPUT = 16 * 1024 * 1024;
 
 const ALLOWED_TYPES = new Set([
   'architecture',
@@ -69,19 +70,79 @@ function releaseSlot() {
 }
 
 function runArchifyCli(args, timeoutMs = EXEC_TIMEOUT_MS) {
+  // 独立进程组 + 超时整组 SIGKILL：archify.mjs 会再派生子渲染进程，仅杀父
+  // 进程会留下孤儿渲染器持续占 CPU（43 实弹：一次超时后容器越跑越慢）。
   return new Promise((resolve, reject) => {
-    execFile(
-      NODE_BIN,
-      [ARCHIFY_BIN, ...args],
-      { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ARCHIFY_UPDATE_NOTICE_DISABLED: '1' } },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(new Error((stderr || stdout || err.message || 'archify failed').trim()));
-          return;
-        }
-        resolve({ stdout, stderr });
+    const child = spawn(NODE_BIN, [ARCHIFY_BIN, ...args], {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        ARCHIFY_UPDATE_CHECK_DISABLED: '1',
+        ARCHIFY_UPDATE_NOTICE_DISABLED: '1',
       },
-    );
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timedOut = false;
+    let overflow = false;
+    let timer = null;
+    const killGroup = () => {
+      try {
+        if (child.pid) process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // 进程组已退出
+      }
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // 忽略
+      }
+    };
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve({ stdout, stderr });
+    };
+    timer = setTimeout(() => {
+      timedOut = true;
+      killGroup();
+    }, timeoutMs);
+    const append = (chunk, which) => {
+      if (overflow) return;
+      const text = chunk.toString('utf8');
+      if (which === 'out') stdout += text;
+      else stderr += text;
+      if (stdout.length + stderr.length > MAX_EXEC_OUTPUT) {
+        overflow = true;
+        killGroup();
+      }
+    };
+    child.stdout.on('data', (d) => append(d, 'out'));
+    child.stderr.on('data', (d) => append(d, 'err'));
+    child.on('error', (err) => finish(err));
+    child.on('close', (code, signal) => {
+      if (timedOut) {
+        finish(new Error(`archify timed out after ${timeoutMs}ms`));
+        return;
+      }
+      if (overflow) {
+        finish(new Error('archify output exceeded limit'));
+        return;
+      }
+      if (code !== 0) {
+        const msg = (stderr || stdout || `archify exited ${code}${signal ? ` (${signal})` : ''}`).trim();
+        finish(new Error(msg));
+        return;
+      }
+      finish(null);
+    });
   });
 }
 

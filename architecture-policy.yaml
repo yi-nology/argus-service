@@ -36,7 +36,7 @@ modules:
     requires: []
     owner: argus
     managed: true
-    notes: argus-archify 无状态渲染容器 HTTP 客户端 + SHA-256 LRU 缓存（#238）——纯 stdlib 零 internal 依赖，调用失败 fail-open 降级内置渲染
+    notes: argus-archify 无状态渲染容器 HTTP 客户端 + SHA-256 LRU 缓存（#238）——纯 stdlib 零 internal 依赖，调用失败 fail-open 降级静态列表页
   - id: harness
     roots: [internal/harness]
     requires: [domain, plugin, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg]

@@ -1,6 +1,6 @@
 // repomap.go —— 仓库级代码地图（v5.6.2，图谱可视化 D 项）：整仓目录依赖图。
 //
-// 与 PR 影响面（Build）共用 Snapshot 契约与渲染面（HTML/JSON 同构），差异：
+// 与 PR 影响面（Build）共用 Snapshot 契约与 Archify IR/JSON 数据面，差异：
 // Changed 为空、不做风险评分、粒度收敛到目录。Go 目录=包（import 聚合）；
 // 词法面多语言依赖跨目录聚合（shell source 装载、py/js/ts/rust/jvm/c-family
 // import/include、SQL 表血缘——源=scriptgraph 词法解析，覆盖面 langcap）。

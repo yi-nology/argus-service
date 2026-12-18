@@ -159,7 +159,8 @@ func StatsOverview(ctx context.Context, c *app.RequestContext) {
 	reply(c, status, data, "概览查询失败")
 }
 
-// TaskImpact 任务影响面视图（text/html 自包含单文件，零外链，v3.183.0）。
+// TaskImpact 任务影响面视图（text/html：外部 Archify 渲染器直出；未配置/失败
+// 时降级为静态列表页）。
 // @router /tasks/:taskId/impact [GET]
 func TaskImpact(ctx context.Context, c *app.RequestContext) {
 	if !ensureSvc(c) {
@@ -171,7 +172,7 @@ func TaskImpact(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	// #230：?format=json（前端交互图数据面）/ ?format=archify（Archify IR 导出）；
-	// 缺省/其他值保持既有 text/html 行为不变。
+	// 缺省（含兼容旧 ?format=render）统一走 ImpactViewHTML（Archify 优先 + 静态兜底）。
 	switch strings.ToLower(strings.TrimSpace(c.Query("format"))) {
 	case "json":
 		data, ok := Svc.ImpactViewJSON(ctx, taskID)
@@ -189,14 +190,6 @@ func TaskImpact(ctx context.Context, c *app.RequestContext) {
 		}
 		c.Header("Content-Disposition", `attachment; filename="argus-impact.architecture.json"`)
 		c.Data(consts.StatusOK, "application/json; charset=utf-8", raw)
-		return
-	case "render":
-		page, ok := Svc.ImpactViewRenderHTML(ctx, taskID)
-		if !ok {
-			mw.ErrorResp(c, consts.StatusNotFound, "任务不存在或尚无影响面快照")
-			return
-		}
-		c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
 		return
 	}
 	page, ok := Svc.ImpactViewHTML(ctx, taskID)
@@ -220,7 +213,8 @@ func HealthReport(ctx context.Context, c *app.RequestContext) {
 	reply(c, status, resp, "健康报告构建失败")
 }
 
-// RepoMap 仓库级代码地图（自包含交互 HTML 直写，v5.6.2）。
+// RepoMap 仓库级代码地图（text/html：外部 Archify 渲染器直出；未配置/失败时
+// 降级静态列表页；空图返回诚实空态页）。
 // owner/repo 走 query：repo 常含子群斜杠（obs/ops/deploy-sql），路径段不跨 /。
 // @router /repos/map [GET]
 func RepoMap(ctx context.Context, c *app.RequestContext) {
@@ -237,7 +231,8 @@ func RepoMap(ctx context.Context, c *app.RequestContext) {
 		mw.ErrorResp(c, consts.StatusBadRequest, err.Error())
 		return
 	}
-	// #230：?format=json（前端代码地图数据面）/?format=archify（Archify IR 导出）。
+	// #230：?format=json（前端代码地图数据面）/?format=archify（Archify IR 导出）；
+	// 缺省（含兼容旧 ?format=render）统一走 RepoMapHTML（Archify 优先 + 静态兜底）。
 	switch strings.ToLower(strings.TrimSpace(c.Query("format"))) {
 	case "json":
 		data, err := Svc.RepoMapJSON(ctx, platform, owner, repo)
@@ -255,14 +250,6 @@ func RepoMap(ctx context.Context, c *app.RequestContext) {
 		}
 		c.Header("Content-Disposition", `attachment; filename="argus-repo-map.architecture.json"`)
 		c.Data(consts.StatusOK, "application/json; charset=utf-8", raw)
-		return
-	case "render":
-		page, err := Svc.RepoMapRenderHTML(ctx, platform, owner, repo)
-		if err != nil {
-			repoMapErrorResp(c, err)
-			return
-		}
-		c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
 		return
 	}
 	page, err := Svc.RepoMapHTML(ctx, platform, owner, repo)

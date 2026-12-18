@@ -136,7 +136,8 @@ func (s *Service) RepoMapView(ctx context.Context, platform, owner, repo string)
 	return repoMapView(s, ctx, platform, owner, repo)
 }
 
-// RepoMapHTML HTTP 面：自包含交互 HTML；错误经 error 返回（handler 出 4xx/5xx，
+// RepoMapHTML HTTP 面：委托外部 Archify 渲染器生成交互页；未配置/远端失败
+// fail-open 降级为静态列表页；错误经 error 返回（handler 出 4xx/5xx，
 // ErrAuthzDenied 映射 403）。
 func (s *Service) RepoMapHTML(ctx context.Context, platform, owner, repo string) (string, error) {
 	return repoMapHTML(s, ctx, platform, owner, repo)
@@ -150,12 +151,6 @@ func (s *Service) RepoMapJSON(ctx context.Context, platform, owner, repo string)
 // RepoMapArchifyIR HTTP 面（#230）：仓库地图 Archify Architecture JSON IR。
 func (s *Service) RepoMapArchifyIR(ctx context.Context, platform, owner, repo string) ([]byte, error) {
 	return repoMapArchifyIR(s, ctx, platform, owner, repo)
-}
-
-// RepoMapRenderHTML HTTP 面（#238）：委托独立 argus-archify 容器渲染交互 HTML，
-// 未配置或远端失败时 fail-open 降级至内置 HTML。
-func (s *Service) RepoMapRenderHTML(ctx context.Context, platform, owner, repo string) (string, error) {
-	return repoMapRenderHTML(s, ctx, platform, owner, repo)
 }
 
 // repoMap 缓存主路。in-flight 占位防并发双克隆；失败短因缓存半程 TTL。

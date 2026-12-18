@@ -1,5 +1,6 @@
 // task_export_internal_test.go —— /tasks/:taskId/impact 的 format 切换契约（#230）：
-// 缺省 HTML 零回归；?format=json 走 JSON 信封；?format=archify 直写 Archify IR。
+// 缺省 HTML 走 Archify 优先 + 静态列表兜底；?format=json 走 JSON 信封；
+// ?format=archify 直写 Archify IR。
 
 package argus
 

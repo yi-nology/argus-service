@@ -16,7 +16,7 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
-func TestImpactViewRenderHTMLProxyAndFallback(t *testing.T) {
+func TestImpactViewHTMLProxyAndFallback(t *testing.T) {
 	ctx := context.Background()
 	st, err := storage.Open(filepath.Join(t.TempDir(), "argus.db"))
 	if err != nil {
@@ -63,20 +63,51 @@ func TestImpactViewRenderHTMLProxyAndFallback(t *testing.T) {
 		Log:     testLogger{},
 		Archify: archifyclient.New(goodSrv.URL, 0),
 	}
-	body, ok := svc.ImpactViewRenderHTML(ctx, task.ID)
+	body, ok := svc.ImpactViewHTML(ctx, task.ID)
 	if !ok || !strings.Contains(body, "archify-proxied") {
 		t.Fatalf("expected proxied Archify HTML, got ok=%v body=%s", ok, body)
 	}
 
-	// 2. 远端返回 500 时 fail-open 自动回退至内置 HTML。
+	// 2. 远端返回 500 时 fail-open 自动回退至静态列表降级页。
 	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer badSrv.Close()
 
 	svc.Archify = archifyclient.New(badSrv.URL, 0)
-	body, ok = svc.ImpactViewRenderHTML(ctx, task.ID)
-	if !ok || !strings.Contains(body, "Argus 影响面视图") {
-		t.Fatalf("expected fail-open fallback to built-in HTML, got ok=%v body=%s", ok, body[:min(len(body), 200)])
+	body, ok = svc.ImpactViewHTML(ctx, task.ID)
+	if !ok || !strings.Contains(body, "Argus 影响面视图") || !strings.Contains(body, "无图形降级视图") {
+		t.Fatalf("expected fail-open fallback to static list HTML, got ok=%v body=%s", ok, body[:min(len(body), 200)])
+	}
+}
+
+func TestRepoMapHTMLProxyAndFallback(t *testing.T) {
+	root := t.TempDir()
+	bare := repomapSeedRepo(t, root, "archmap")
+	svc := repomapTestService(t, root, bare)
+	svc.Log = testLogger{}
+	ctx := context.Background()
+
+	// 1. 未配置 Archify 渲染器：默认入口返回静态列表降级页（不再自绘地图）。
+	page, err := svc.RepoMapHTML(ctx, "local", "o", "r")
+	if err != nil {
+		t.Fatalf("RepoMapHTML fallback: %v", err)
+	}
+	if !strings.Contains(page, "Argus 仓库代码地图") || !strings.Contains(page, "无图形降级视图") {
+		t.Fatalf("repo map 降级页内容异常: %.200s", page)
+	}
+
+	// 2. 配置 Archify 后默认入口委托外部渲染器。
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/render" {
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte("<!doctype html><html>archify-repo-proxied</html>"))
+	}))
+	defer fake.Close()
+	svc.Archify = archifyclient.New(fake.URL, 0)
+	page, err = svc.RepoMapHTML(ctx, "local", "o", "r")
+	if err != nil || !strings.Contains(page, "archify-repo-proxied") {
+		t.Fatalf("expected proxied Archify repo map, err=%v body=%.200s", err, page)
 	}
 }

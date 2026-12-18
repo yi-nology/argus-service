@@ -8,12 +8,6 @@
 
 package impactview
 
-import (
-	"html"
-	"strconv"
-	"strings"
-)
-
 // ImpactCompare 两轮快照的集合差（JSON 面;零差异时各切片为 nil）。
 type ImpactCompare struct {
 	PrevTaskID string `json:"prev_task_id"`
@@ -104,59 +98,4 @@ func CompareSnapshots(prev, cur *Snapshot) *ImpactCompare {
 		}
 	}
 	return ic
-}
-
-// compareSummary 演化对比摘要块（v5.8.1,HTML 页头）：风险分涨跌 + 波及面
-// 增减计数 + 可展开明细。cmp=nil 返回空串（无对比面）。
-func compareSummary(cmp *ImpactCompare) string {
-	if cmp == nil {
-		return ""
-	}
-	delta := cmp.RiskAfter.Score - cmp.RiskBefore.Score
-	trend, cls := "持平", "#64748b"
-	switch {
-	case delta > 0:
-		trend, cls = "↑ +"+strconv.Itoa(delta), "#dc2626"
-	case delta < 0:
-		trend, cls = "↓ "+strconv.Itoa(delta), "#16a34a"
-	}
-	var b strings.Builder
-	b.WriteString(`<div style="margin:8px 20px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;font-size:13px">`)
-	b.WriteString(`<b>📈 对比上一轮</b>（task ` + html.EscapeString(cmp.PrevTaskID) + `）：风险 ` +
-		strconv.Itoa(cmp.RiskBefore.Score) + `→` + strconv.Itoa(cmp.RiskAfter.Score) +
-		` <b style="color:` + cls + `">` + trend + `</b>`)
-	b.WriteString(` · 节点 ` + strconv.Itoa(cmp.PrevNodes) + `→` + strconv.Itoa(cmp.CurNodes) +
-		` · 边 ` + strconv.Itoa(cmp.PrevEdges) + `→` + strconv.Itoa(cmp.CurEdges))
-	b.WriteString(`（<details style="display:inline"><summary style="display:inline;cursor:pointer;color:#2563eb">明细</summary><div style="margin-top:6px;font-size:12px">`)
-	list := func(title string, items []Node) {
-		if len(items) == 0 {
-			return
-		}
-		b.WriteString(`<div><b>` + title + ` ` + strconv.Itoa(len(items)) + `</b></div>`)
-		for _, n := range items {
-			b.WriteString(`<div style="padding-left:12px">` + html.EscapeString(n.Kind+" "+n.Label) + `</div>`)
-		}
-	}
-	list("新增波及", cmp.AddedNodes)
-	list("移除波及", cmp.RemovedNodes)
-	if len(cmp.NewFuncDiffs) > 0 {
-		b.WriteString(`<div><b>新增函数级变更 ` + strconv.Itoa(len(cmp.NewFuncDiffs)) + `</b></div>`)
-		for _, k := range cmp.NewFuncDiffs {
-			b.WriteString(`<div style="padding-left:12px">` + html.EscapeString(k) + `</div>`)
-		}
-	}
-	if len(cmp.ResolvedFuncDiffs) > 0 {
-		b.WriteString(`<div><b>已恢复函数级变更 ` + strconv.Itoa(len(cmp.ResolvedFuncDiffs)) + `</b></div>`)
-		for _, k := range cmp.ResolvedFuncDiffs {
-			b.WriteString(`<div style="padding-left:12px">` + html.EscapeString(k) + `</div>`)
-		}
-	}
-	if len(cmp.AddedEdges) > 0 || len(cmp.RemovedEdges) > 0 {
-		b.WriteString(`<div><b>边变化</b> +` + strconv.Itoa(len(cmp.AddedEdges)) + ` / −` + strconv.Itoa(len(cmp.RemovedEdges)) + `</div>`)
-	}
-	if len(cmp.AddedNodes)+len(cmp.RemovedNodes)+len(cmp.NewFuncDiffs)+len(cmp.ResolvedFuncDiffs)+len(cmp.AddedEdges)+len(cmp.RemovedEdges) == 0 {
-		b.WriteString(`<div style="color:#64748b">影响面与上一轮一致</div>`)
-	}
-	b.WriteString(`</div></details>）</div>`)
-	return b.String()
 }

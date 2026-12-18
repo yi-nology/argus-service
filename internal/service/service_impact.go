@@ -37,7 +37,8 @@ func (s *Service) ImpactView(ctx context.Context, taskID string) (map[string]any
 	return impactView(s, ctx, taskID)
 }
 
-// ImpactViewHTML 交互视图：自包含单文件 HTML（零外链，内网可用；可离线存档）。
+// ImpactViewHTML 交互视图：委托外部 Archify 渲染器生成自包含交互 HTML；
+// 未配置渲染器或远端异常时 fail-open 降级为静态列表页（不再内置 HTML/SVG/JS 地图）。
 func (s *Service) ImpactViewHTML(ctx context.Context, taskID string) (string, bool) {
 	return impactViewHTML(s, ctx, taskID)
 }
@@ -50,12 +51,6 @@ func (s *Service) ImpactViewJSON(ctx context.Context, taskID string) (map[string
 // ImpactArchifyIR 影响面 Archify Architecture JSON IR（#230）。
 func (s *Service) ImpactArchifyIR(ctx context.Context, taskID string) ([]byte, bool) {
 	return impactArchifyIR(s, ctx, taskID)
-}
-
-// ImpactViewRenderHTML 影响面 Archify 渲染视图（#238）：委托独立 argus-archify 容器按
-// Architecture IR 渲染自包含交互 HTML；未配置容器或远端异常时 fail-open 降级至内置 HTML。
-func (s *Service) ImpactViewRenderHTML(ctx context.Context, taskID string) (string, bool) {
-	return impactViewRenderHTML(s, ctx, taskID)
 }
 
 // repoMapLink 整仓地图互跳链接（share 令牌可选注入）。#91：租户域绑定——
