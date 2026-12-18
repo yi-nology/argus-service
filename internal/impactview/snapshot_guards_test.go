@@ -1,4 +1,5 @@
-// snapshot_html_test.go —— HTML 视图形态/剪枝/容量守卫/悬挂边不变量测试。
+// snapshot_guards_test.go —— 快照不变量/容量守卫/评论图渲染纪律测试（原
+// snapshot_html_test.go 的非 HTML 部分；自研 HTML 渲染层已由 Archify 取代）。
 
 package impactview
 
@@ -20,79 +21,8 @@ func nodeIDs(s *Snapshot) []string {
 	return out
 }
 
-// TestRenderHTML 交互视图：自包含 HTML（零外链）、内嵌 JSON、脚本闭合防线。
-func TestRenderHTML(t *testing.T) {
-	dir := writeFixture(t)
-	idx, _ := codeintel.NewIndex(dir, 2000)
-	s := Build(context.Background(), Input{
-		Dir: dir, ChangedFiles: []string{"pkga/a.go"},
-		HunkRanges: changedOf("pkga/a.go"), Index: idx, MaxCommits: -1,
-	})
-	page := RenderHTMLFull(s, "task-1", ViewOpts{})
-	if page == "" || !strings.HasPrefix(page, "<!DOCTYPE html>") {
-		t.Fatal("HTML 形态不对")
-	}
-	if !strings.Contains(page, `id="impact-data"`) || !strings.Contains(page, "pkga/a.go") {
-		t.Fatal("缺内嵌数据或节点标签")
-	}
-	if strings.Contains(page, `</script zen`) { // 防闭合改写必须生效的占位断言
-		t.Fatal("不应出现未转义闭合")
-	}
-	if strings.Contains(page, "argus_impactview_dummy") {
-		t.Fatal("意外内容")
-	}
-	// taskID 进页头
-	if !strings.Contains(page, "task-1") {
-		t.Fatal("页头缺任务标识")
-	}
-	// 空 taskID 页头省略
-	page2 := RenderHTMLFull(s, "", ViewOpts{})
-	if strings.Contains(page2, "任务 </span>") {
-		t.Fatal("空任务标识应省略页头段")
-	}
-	// 空快照 → 空串
-	if RenderHTMLFull(&Snapshot{}, "t", ViewOpts{}) != "" {
-		t.Fatal("空快照应返回空串")
-	}
-}
-
-// TestRenderHTMLEscapesInlineJSHandlers 内联 onclick 的 JS 字符串上下文转义
-// （2026-12-05 审计）：文件路径来自被审仓（PR 作者可控），带 ' 或 \ 可闭合
-// JS 字符串注入脚本；共变区块走服务端拼接，必须是 HTML 属性转义后的引号，
-// 面板模板的动态值必须走 jsesc（JS 转义 + HTML 转义）。
-func TestRenderHTMLEscapesInlineJSHandlers(t *testing.T) {
-	const evil = "evil');alert(1);//"
-	s := &Snapshot{
-		Version: 1,
-		Changed: []string{"ok.go"},
-		Nodes: []Node{
-			{ID: "file:ok.go", Kind: "file", Label: "ok.go"},
-			{ID: "file:" + evil, Kind: "file", Label: evil},
-		},
-		Coupling: []Couple{{File: evil, Other: "ok.go", Count: MinCoupleCount}},
-	}
-	page := RenderHTMLFull(s, "task-x", ViewOpts{})
-	if page == "" {
-		t.Fatal("非空快照应渲染")
-	}
-	// 服务端共变区块：引号必须被 HTML 转义（&#34; / &#39;），不能原样落进属性。
-	if strings.Contains(page, `focusFileNode("file:`+evil) {
-		t.Fatalf("共变内联 handler 未做属性转义")
-	}
-	if !strings.Contains(page, "&#34;file:evil&#39;);alert(1);//") {
-		t.Fatal("共变路径的 JS 字符串未按 HTML 属性转义")
-	}
-	// 面板模板：动态值必须走 jsesc（旧实现 focusFileNode('file:'+esc(o) 只做文本转义）。
-	if !strings.Contains(page, `focusFileNode(\'file:'+jsesc(o)`) {
-		t.Fatal("面板模板应使用 jsesc 转义路径")
-	}
-	if strings.Contains(page, `focusFileNode(\'file:'+esc(o)`) {
-		t.Fatal("面板模板仍在使用裸 esc 拼接内联 JS")
-	}
-}
-
 // TestNoDanglingEdges 不变量：所有边的端点必须落在节点集内。回归锚——
-// v3.183.0 曾因改动包挂边漏 file: 前缀产 3 条悬挂边，SVG/mermaid 双面静默丢边。
+// v3.183.0 曾因改动包挂边漏 file: 前缀产 3 条悬挂边，渲染面静默丢边。
 func TestNoDanglingEdges(t *testing.T) {
 	dir := writeFixture(t)
 	idx, _ := codeintel.NewIndex(dir, 2000)
@@ -215,47 +145,7 @@ func TestRenderMermaidPure(t *testing.T) {
 	if first != second {
 		t.Fatal("渲染非纯：二次调用输出漂移")
 	}
-	if got := strings.Count(s.Edges[0].From, ""); got == 0 {
-		t.Fatal("哨兵")
-	}
 	if len(s.Edges) != 10 {
 		t.Fatalf("s.Edges 被渲染污染（len=%d）", len(s.Edges))
-	}
-}
-
-// TestRenderHTMLViewPrune 交互视图剪枝（v3.185.2,与 mermaid 同纪律）：孤立
-// 改动符号不进 SVG（用户实测噪声列），SVG 无常驻边标签（悬停才显示）。
-func TestRenderHTMLViewPrune(t *testing.T) {
-	s := &Snapshot{Version: SnapshotVersion, Changed: []string{"a/a.go"}}
-	s.Nodes = append(s.Nodes,
-		Node{ID: "file:a/a.go", Kind: KindFile, Label: "a.go", Changed: true},
-		Node{ID: "sym:a/a.go:Func", Kind: KindSymbol, Label: "Func", Changed: true},
-		Node{ID: "sym:a/a.go:SomeConst", Kind: KindSymbol, Label: "SomeConst", Changed: true}, // 孤立
-		Node{ID: "file:b/b.go", Kind: KindFile, Label: "b.go"},
-	)
-	s.Edges = append(s.Edges,
-		Edge{From: "file:a/a.go", To: "sym:a/a.go:Func", Rel: RelCaller},
-		Edge{From: "sym:a/a.go:Func", To: "file:b/b.go", Rel: RelCaller},
-	)
-	page := RenderHTMLFull(s, "t", ViewOpts{})
-	// 只断 SVG 部分——内嵌 JSON 是全量快照（MCP/面板数据面），含孤立节点属预期
-	svgStart := strings.Index(page, "<svg")
-	svgEnd := strings.Index(page, "</svg>")
-	if svgStart < 0 || svgEnd < 0 {
-		t.Fatal("SVG 缺失")
-	}
-	if strings.Contains(page[svgStart:svgEnd], "SomeConst") {
-		t.Fatal("孤立常量符号未从 SVG 剪除")
-	}
-	if strings.Contains(page, `class="elabel"`) && !strings.Contains(page, "edgeg text.elabel{opacity:0") {
-		t.Fatal("边标签应默认隐藏")
-	}
-	if !strings.Contains(page, "edgeg") {
-		t.Fatal("边应包 edgeg 组（悬停显示标签）")
-	}
-	// 剪枝后仍无悬挂边（data-i 回查全量序）
-	vn, vi, ve, _ := viewGraph(s)
-	if len(vn) != 3 || len(ve) != 2 || len(vi) != 2 {
-		t.Fatalf("view 集口径错: n=%d e=%d i=%d", len(vn), len(ve), len(vi))
 	}
 }

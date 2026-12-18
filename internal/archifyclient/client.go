@@ -1,6 +1,6 @@
 // Package archifyclient 封装独立 argus-archify 无状态渲染容器的 HTTP 客户端与内容寻址缓存（#230 / #226）。
 // 纪律：未配置 ARGUS_ARCHIFY_URL 时 Enabled()=false；远端超时/不可达时返回 error 由调用方
-// fail-open 降级回内置渲染，不阻断审查与查询主链路。
+// fail-open 降级为静态列表页，不阻断审查与查询主链路。
 package archifyclient
 
 import (
@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	defaultTimeout = 15 * time.Second
+	// Archify 渲染（自动布局/走线/artifact checks）在聚合后仍需 ~10-20s，15s
+	// 旧默认会把正常渲染误判超时；60s 与容器 EXEC_TIMEOUT_MS 对齐。
+	defaultTimeout = 60 * time.Second
 	maxCacheItems  = 128
 	maxCacheBytes  = 32 << 20 // 32 MiB 上限，防大 HTML 撑爆内存
 )

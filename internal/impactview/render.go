@@ -14,6 +14,22 @@ import (
 // runeLen 字符数（mermaid 上限按源字符数，与 Gitea/Forgejo 校验口径一致）。
 func runeLen(s string) int { return len([]rune(s)) }
 
+// truncateRunes 显示截断（尾部省略号）；总长 ≤ max，截断时占满 max 个 rune
+// （末位是省略号，UTF-8 边界安全）。
+func truncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max == 1 {
+		return "…"
+	}
+	return string(r[:max-1]) + "…"
+}
+
 // RenderList markdown 缩进列表（mermaid 不可用时的降级形态；分组合读）。
 
 // RenderList markdown 缩进列表（mermaid 不可用时的降级形态；分组合读）。

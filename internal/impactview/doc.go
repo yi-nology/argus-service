@@ -1,9 +1,10 @@
 // Package impactview 代码改动影响面视图（v3.183.0）：从一次变更出发，在依赖图
-// 上反向推导受影响范围（blast radius），产出版本化快照 + 三出口渲染
-// （PR 评论 mermaid / MCP get_impact / 自包含交互 HTML）。
+// 上反向推导受影响范围（blast radius），产出版本化快照；出口为 PR 评论 mermaid、
+// MCP get_impact、JSON 数据面与 Archify Architecture JSON IR。
 //
-// 第四出口（#230）：BuildArchifyIR / MarshalArchifyIR 把快照与 ViewOpts 映射为
-// Archify Architecture JSON IR（供离线交互交付、前端导出与外部工具消费）。
+// 交互式影响面/仓库地图的 HTML 渲染外包给外部 Archify 渲染器（#226/#230
+// Layer 3）：本包只负责确定性分析快照与 IR 适配，不再内置 HTML/SVG/JS 绘图；
+// 无 Archify 时仅提供静态列表降级页（fallback.go）。
 //
 // 分层管线（每层独立可用，高层失败逐层降级并记入 Notes）：
 //

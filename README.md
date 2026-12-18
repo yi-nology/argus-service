@@ -436,9 +436,9 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `restore_finding` | 恢复误抑制意见（suppress 反向，与评论 restore fp: 同源；需 admin 档 token，v3.131.0）|
 | `get_capabilities` | 部署能力面快照（fix/检索/知识库等启用态+版本，纯读零副作用，v3.129.0）|
 | `search_findings` | 本仓历史意见账本检索（跨轮次/跨任务，status+复现次数+fp 短码，「以前怎么裁的」事实源，v3.138.0）|
-| `get_impact` | 改动影响面快照（分层管线+确定性风险分：影响图 nodes/edges、受影响 packages、risk 加分依据、历史共变、函数级图 diff（Go=AST 级，shell/Python/Rust/JS/TS=词法级）；结构化数据面，`GET /tasks/:taskId/impact` 另有交互 HTML，v3.183.0）|
+| `get_impact` | 改动影响面快照（分层管线+确定性风险分：影响图 nodes/edges、受影响 packages、risk 加分依据、历史共变、函数级图 diff（Go=AST 级，shell/Python/Rust/JS/TS=词法级）；结构化数据面，`GET /tasks/:taskId/impact` 交互 HTML 由外部 Archify 渲染（未配置时静态列表降级），v3.183.0/#226 Layer 3）|
 | `get_repo_config` | 按仓配置与生效参数只读视图（repo_settings 与 .reviewagents.yaml 合并后的预算/上限三旋钮；写入走 admin HTTP API，v3.187.0）|
-| `get_repo_map` | 整仓目录依赖地图（Go import / shell source / 多语言 import·include / SQL 表血缘跨目录聚合，nodes/edges/notes JSON；按需浅克隆缓存 30 分钟；交互 HTML `GET /repos/{owner}/{repo}/map`，v5.6.2）|
+| `get_repo_map` | 整仓目录依赖地图（Go import / shell source / 多语言 import·include / SQL 表血缘跨目录聚合，nodes/edges/notes JSON；按需浅克隆缓存 30 分钟；交互 HTML `GET /repos/{owner}/{repo}/map` 由外部 Archify 渲染，未配置时静态列表降级，v5.6.2/#226 Layer 3）|
 
 > AI agent 直接驱动的完整工作流（何时调哪个工具/失败降级/安全边界）见 agent skill [skills/argus-mcp/SKILL.md](skills/argus-mcp/SKILL.md)，参数级参考见其 `references/tools.md`。
 
@@ -691,7 +691,7 @@ internal/
                                / R4 委派 / R5 真值表
   argusctx/                    diffprep(diff 清洗+RawDiff 回填) + sdkctx（v6.2.0 前名 context/，stdlib 撞名改名）
   # 语言能力矩阵单源已上游化：oagentkit/textx/codeintel（v8.3.0 起 internal/langcap 删除）
-  impactview/                  改动影响面（分层管线 + 函数级图 diff + mermaid/HTML/MCP/prompt 四出口）
+  impactview/                  改动影响面（分层管线 + 函数级图 diff + mermaid/MCP/JSON/Archify IR 出口；交互 HTML 外包 Archify）
   storage/                     GORM：tasks(幂等/去重/心跳/staleness) + finding_prints
                                + review_targets + qa_sessions(v3.3) + leader_leases(v3.3)
   service/                     门面 API + 评论意图路由(v3.4) + Q&A ReAct(v3.3)

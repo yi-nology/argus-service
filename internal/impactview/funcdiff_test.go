@@ -170,9 +170,6 @@ func TestBuildWithFuncDiff(t *testing.T) {
 	if !strings.Contains(RenderPromptSection(s), "函数级变更") {
 		t.Fatal("prompt 段缺函数级行")
 	}
-	if page := RenderHTMLFull(s, "t", ViewOpts{}); !strings.Contains(page, "函数级图 diff") {
-		t.Fatal("HTML 缺函数级卡片区块")
-	}
 }
 
 // TestFuncDiffMermaid 图 diff mermaid：状态类与 ± 边形态。

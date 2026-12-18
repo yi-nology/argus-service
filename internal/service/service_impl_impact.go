@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"maps"
 	"slices"
 	"strings"
@@ -119,30 +118,45 @@ func impactView(s *Service, ctx context.Context, taskID string) (map[string]any,
 	return m, true
 }
 
-// impactViewHTML 的包级实现（转发壳见原文件）。
+// impactViewOpts 拼装渲染选项（findings 从任务 ResultJSON 解码；compare 同 MR
+// 上一轮快照集合差；history 跨 MR 意见史）——Archify IR 导出与静态降级页共用。
+func impactViewOpts(s *Service, ctx context.Context, task *storage.Task, snap *impactview.Snapshot) impactview.ViewOpts {
+	fs, _ := taskFindings(task.ResultJSON)
+	hist, _ := s.Store.FindingHistoryByFiles(ctx, task.Platform, task.Owner, task.Repo, snap.Changed)
+	return impactview.ViewOpts{
+		Findings: fs, Compare: s.prevImpactCompare(ctx, task), History: hist,
+	}
+}
+
+// impactViewHTML 的包级实现：影响面交互视图统一由外部 Archify 渲染器（架构 IR
+// → 自包含交互 HTML）生成；未配置渲染器或远端失败时 fail-open 降级为静态列表页
+// （自研 HTML/SVG/JS 绘图层已退役，见 #226/#230 Layer 3）。
 func impactViewHTML(s *Service, ctx context.Context, taskID string) (string, bool) {
 	snap, task, ok := s.impactSnapshot(ctx, taskID)
 	if !ok {
 		return "", false
 	}
-	// v5.8.0 审查意见挂图：findings 从任务 ResultJSON 解码（两态单源同 GetTask）
-	fs, _ := taskFindings(task.ResultJSON)
-	// v5.8.1 演化对比：同 MR 上一轮快照集合差进页头摘要
-	cmp := s.prevImpactCompare(ctx, task)
-	// v5.8.2 惯犯文件热力：prints 跨 MR 意见史（改动文件集合聚合）
-	hist, _ := s.Store.FindingHistoryByFiles(ctx, task.Platform, task.Owner, task.Repo, snap.Changed)
-	page := impactview.RenderHTMLFull(snap, task.ID, impactview.ViewOpts{
-		Findings: fs, Compare: cmp, History: hist,
-	})
-	// v5.6.4 图谱互跳：影响图页头注入整仓地图链接（同源相对路径；带 repo-map
-	// share 令牌——share 访客（免登看任务图谱）点过去不落 401；secret 空=
-	// 鉴权关闭时裸链即可）。
-	if page != "" {
-		link := repoMapLink(s.Cfg.APIToken, tenant.FromContext(ctx), task.Platform, task.Owner, task.Repo)
-		page = strings.Replace(page, "<header>",
-			`<header><a class="meta" href="`+html.EscapeString(link)+`" style="margin-left:auto">🗺 整仓地图</a>`, 1)
+	opts := impactViewOpts(s, ctx, task, snap)
+	if s.Cfg != nil {
+		// 图谱互跳：整仓地图链接（同源相对路径；带 repo-map share 令牌——share
+		// 访客免登点过去不落 401；secret 空=鉴权关闭时裸链即可）。
+		opts.NavLink = repoMapLink(s.Cfg.APIToken, tenant.FromContext(ctx), task.Platform, task.Owner, task.Repo)
 	}
-	return page, true
+	if s.Archify.Enabled() {
+		if raw, err := impactview.MarshalArchifyIR(snap, opts); err == nil {
+			if page, rerr := s.Archify.Render(ctx, archifyclient.RenderRequest{
+				Type: "architecture", IR: raw, Quality: "showcase", Locale: "zh-CN",
+			}); rerr == nil && page != "" {
+				return page, true
+			} else if rerr != nil && s.Log != nil {
+				s.Log.Warn("argus.archify.render_fallback", "task", taskID, "error", rerr.Error())
+			}
+		} else if s.Log != nil {
+			s.Log.Warn("argus.archify.ir_failed", "task", taskID, "error", err.Error())
+		}
+	}
+	page := impactview.RenderFallbackHTML(snap, "Argus 影响面视图", "任务 "+task.ID, opts)
+	return page, page != ""
 }
 
 // impactViewJSON 的包级实现（#230）：影响面快照数据面（附任务坐标与审查意见），
@@ -184,33 +198,11 @@ func impactArchifyIR(s *Service, ctx context.Context, taskID string) ([]byte, bo
 	if !ok {
 		return nil, false
 	}
-	fs, _ := taskFindings(task.ResultJSON)
-	cmp := prevImpactCompare(s, ctx, task)
-	hist, _ := s.Store.FindingHistoryByFiles(ctx, task.Platform, task.Owner, task.Repo, snap.Changed)
-	raw, err := impactview.MarshalArchifyIR(snap, impactview.ViewOpts{
-		Findings: fs, Compare: cmp, History: hist,
-	})
+	raw, err := impactview.MarshalArchifyIR(snap, impactViewOpts(s, ctx, task, snap))
 	if err != nil {
 		return nil, false
 	}
 	return raw, true
-}
-
-// impactViewRenderHTML 的包级实现（#238）：优先委托独立 argus-archify 容器渲染，
-// 容器未配置或远端失败时 fail-open 降级至内置 HTML。
-func impactViewRenderHTML(s *Service, ctx context.Context, taskID string) (string, bool) {
-	if s.Archify.Enabled() {
-		if raw, ok := impactArchifyIR(s, ctx, taskID); ok {
-			if page, err := s.Archify.Render(ctx, archifyclient.RenderRequest{
-				Type: "architecture", IR: raw, Quality: "showcase", Locale: "zh-CN",
-			}); err == nil && page != "" {
-				return page, true
-			} else if err != nil && s.Log != nil {
-				s.Log.Warn("argus.archify.render_fallback", "task", taskID, "error", err.Error())
-			}
-		}
-	}
-	return impactViewHTML(s, ctx, taskID)
 }
 
 // searchKnowledge 的包级实现（转发壳见原文件）。
