@@ -20,6 +20,7 @@ func scanScripts(dir string, deadline time.Time) *scriptGraph {
 	}
 	slices.Sort(paths)
 	fileSet, suffixIdx, crateSrc := buildScanIndexes(paths)
+	resolver := buildJSImportResolver(dir, fileSet, deadline)
 	sg := &scriptGraph{byRel: map[string]*scriptFile{}}
 	for _, rel := range paths {
 		if time.Now().After(deadline) {
@@ -29,7 +30,7 @@ func scanScripts(dir string, deadline time.Time) *scriptGraph {
 		if err != nil || len(b) > maxScriptReadBytes {
 			continue
 		}
-		sg.byRel[rel] = parseScriptFile(rel, string(b), fileSet, suffixIdx, crateSrc)
+		sg.byRel[rel] = parseScriptFileWithResolver(rel, string(b), fileSet, suffixIdx, crateSrc, resolver)
 	}
 	if len(sg.byRel) == 0 {
 		return nil
@@ -119,8 +120,12 @@ func buildScanIndexes(paths []string) (map[string]bool, map[string]string, map[s
 }
 
 // parseScriptFile 按扩展名分派单文件词法解析（未识别扩展返回空词法面文件，
-// 与原样入图保持一致）。
+// 与原样入图保持一致）。别名解析器为 nil 时仅相对 import 生效（兼容直接测试）。
 func parseScriptFile(rel, text string, fileSet map[string]bool, suffixIdx map[string]string, crateSrc map[string]bool) *scriptFile {
+	return parseScriptFileWithResolver(rel, text, fileSet, suffixIdx, crateSrc, nil)
+}
+
+func parseScriptFileWithResolver(rel, text string, fileSet map[string]bool, suffixIdx map[string]string, crateSrc map[string]bool, resolver *jsImportResolver) *scriptFile {
 	sf := &scriptFile{rel: rel}
 	switch ext := filepath.Ext(rel); {
 	case ext == ".sh" || ext == ".bash":
@@ -128,7 +133,7 @@ func parseScriptFile(rel, text string, fileSet map[string]bool, suffixIdx map[st
 	case ext == ".py" || ext == ".pyw":
 		parsePyScript(sf, rel, text, fileSet, suffixIdx)
 	case ext == ".js" || ext == ".mjs" || ext == ".cjs" || ext == ".ts" || ext == ".jsx" || ext == ".tsx":
-		parseJSScript(sf, rel, text, fileSet)
+		parseJSScriptWith(sf, rel, text, fileSet, resolver)
 	case ext == ".rs":
 		parseRustScript(sf, rel, text, crateSrc, fileSet)
 	case ext == ".java" || ext == ".kt":
@@ -138,7 +143,7 @@ func parseScriptFile(rel, text string, fileSet map[string]bool, suffixIdx map[st
 	case ext == ".sql":
 		parseSQLScript(sf, text)
 	case ext == ".vue":
-		parseVueScript(sf, rel, text, fileSet)
+		parseVueScriptWith(sf, rel, text, fileSet, resolver)
 	case ext == ".yaml" || ext == ".yml" || ext == ".tpl":
 		parseYAMLScript(sf, rel, text, fileSet)
 	}
@@ -199,29 +204,30 @@ func parsePyScript(sf *scriptFile, rel, text string, fileSet map[string]bool, su
 	}
 }
 
-// parseJSScript JS/TS：只做文件级相对 import（裸名=node_modules 域不入图）；
-// 函数级刻意不做（箭头函数/重导出形态太多，误报面失控）。
-func parseJSScript(sf *scriptFile, rel, text string, fileSet map[string]bool) {
+// parseJSScriptWith JS/TS：文件级相对 import + tsconfig/workspace 别名（裸
+// 第三方包名仍不入图）；函数级刻意不做（箭头函数/重导出形态太多，误报面失控）。
+func parseJSScriptWith(sf *scriptFile, rel, text string, fileSet map[string]bool, resolver *jsImportResolver) {
 	for _, m := range reJSImport.FindAllStringSubmatch(text, -1) {
-		spec := m[1]
-		for _, g := range m[2:] {
-			if spec == "" {
+		spec := ""
+		for _, g := range m[1:] {
+			if g != "" {
 				spec = g
+				break
 			}
 		}
-		if p := resolveJSRel(rel, spec, fileSet); p != "" {
+		if p := resolveJSImport(rel, spec, fileSet, resolver); p != "" {
 			sf.srcs = appendUnique(sf.srcs, p)
 		}
 	}
 }
 
-// parseVueScript Vue SFC：剥离 <script>/<script setup> 块交给 JS 解析器
-// （文件级相对 import；模板/样式块不参与——模板内的组件引用在 <script> 的
+// parseVueScriptWith Vue SFC：剥离 <script>/<script setup> 块交给 JS 解析器
+// （文件级相对/别名 import；模板/样式块不参与——模板内的组件引用在 <script> 的
 // import 已覆盖，props/emit 等无文件级语义）。lang="ts" 同块处理。
-func parseVueScript(sf *scriptFile, rel, text string, fileSet map[string]bool) {
+func parseVueScriptWith(sf *scriptFile, rel, text string, fileSet map[string]bool, resolver *jsImportResolver) {
 	for _, m := range reVueScript.FindAllStringSubmatch(text, -1) {
 		if len(m) > 1 && strings.TrimSpace(m[1]) != "" {
-			parseJSScript(sf, rel, m[1], fileSet)
+			parseJSScriptWith(sf, rel, m[1], fileSet, resolver)
 		}
 	}
 }

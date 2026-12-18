@@ -19,6 +19,7 @@ package impactview
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -71,9 +72,12 @@ var (
 	rePyFunc   = regexp.MustCompile(`(?m)^[ \t]*def[ \t]+([a-zA-Z_][a-zA-Z0-9_]*)[ \t]*\(`)
 	// import x.y[, z] / from x.y import …（from 的模块可为相对点前缀）
 	rePyImport = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+(\.+[\w.]*|[\w.]+)[ \t]+import|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))`)
-	// require("x") / import … from "x" / export … from "x"（CJS+ESM：from 在
-	// 路径之后，与 Python 语法相反——首版写反实弹即漏）
-	reJSImport = regexp.MustCompile(`(?:require\(\s*["']([^"']+)["']\s*\)|import[^;\n]*?from[ \t]+["']([^"']+)["']|export[^;\n]*?from[ \t]+["']([^"']+)["'])`)
+	// require("x") / import … from "x" / export … from "x" / import "x"（CJS+ESM：
+	// from 在路径之后，与 Python 语法相反——首版写反实弹即漏）。
+	// v2026-12-18：支持多行 import/export 花括号列表（真实前端仓常见形态：
+	// `import {\n a,\n b,\n} from '...'`；旧正则 [^;\n]* 在换行处截断整条漏边）。
+	// 字符类不含引号/分号，防跨越语句吞到字符串字面量里的 from。
+	reJSImport = regexp.MustCompile(`(?:require\(\s*["']([^"']+)["']\s*\)|(?:^|[;\n])[ \t]*(?:import|export)\s+(?:type\s+)?[\w$*,{}\s]+?\bfrom\s*["']([^"']+)["']|(?:^|[;\n])[ \t]*import\s*["']([^"']+)["'])`)
 	reToken    = regexp.MustCompile(`[a-zA-Z_][a-zA-Z0-9_]*`)
 	// Vue：SFC <script>/<script setup> 块提取（v2026-12-11 语言支持；块内交
 	// parseJSScript 做文件级 import 边）。
@@ -105,25 +109,55 @@ var (
 	reSQLRead  = regexp.MustCompile("(?i)\\b(?:FROM|JOIN)\\s+[\"`\\[]?([a-zA-Z_][\\w$]*(?:\\.[a-zA-Z_][\\w$]*)?)")
 )
 
-// scriptLayerSink 词法层写入器：节点/边去重 + 波及/调用位/边数计数 + 截断
-// 标记收拢（原函数内闭包局部变量的等价迁移，写入顺序不变）。
+// scriptLayerSink 词法层写入器：节点/边去重 + 唯一受影响文件/调用位/边数
+// 计数 + 截断标记收拢。affected 自 v2026-12-18 起按唯一受影响文件集合计
+// （旧口径按边计数，同一文件可被多个改动源重复计入，且传递闭包拍平后
+// 「波及 N」严重虚高）。
 type scriptLayerSink struct {
 	s         *Snapshot
 	nodeSeen  map[string]bool
 	edgeSeen  map[Edge]bool
-	affected  int
+	changed   map[string]bool
+	affected  map[string]bool
 	callSites int
 	edges     int
+	hubCuts   int
 	truncated bool
 }
 
 // newScriptLayerSink 以快照现有节点为去重基线构造写入器。
 func newScriptLayerSink(s *Snapshot) *scriptLayerSink {
-	k := &scriptLayerSink{s: s, nodeSeen: map[string]bool{}, edgeSeen: map[Edge]bool{}}
+	k := &scriptLayerSink{
+		s: s, nodeSeen: map[string]bool{}, edgeSeen: map[Edge]bool{},
+		changed: map[string]bool{}, affected: map[string]bool{},
+	}
 	for _, n := range s.Nodes {
 		k.nodeSeen[n.ID] = true
 	}
+	for _, c := range s.Changed {
+		k.changed[c] = true
+	}
 	return k
+}
+
+// allowAffected 受影响文件预算闸：改动文件/已计入文件恒允许，新文件受
+// MaxScriptTargets 唯一文件封顶约束（触顶置 truncated 返回 false）。
+func (k *scriptLayerSink) allowAffected(rel string) bool {
+	if k.changed[rel] || k.affected[rel] {
+		return true
+	}
+	if len(k.affected) >= MaxScriptTargets {
+		k.truncated = true
+		return false
+	}
+	return true
+}
+
+// recordAffected 登记受影响文件（唯一计数；改动文件不计入）。
+func (k *scriptLayerSink) recordAffected(rel string) {
+	if !k.changed[rel] {
+		k.affected[rel] = true
+	}
 }
 
 // addNode 幂等加节点（已有同 ID 节点跳过）。
@@ -154,6 +188,9 @@ func buildScriptLayer(ctx context.Context, dir string, s *Snapshot, deadline tim
 	indexReverse(sg)
 
 	k := newScriptLayerSink(s)
+	// source/import 反向闭包先做多源 BFS：全部改动文件的直接装载方（depth 1）
+	// 先于任何 depth≥2 的传递方纳入，避免字典序靠前的改动源吃光预算。
+	applySourceClosure(k, sg, s.Changed, deadline)
 	for _, c := range s.Changed {
 		if ctx.Err() != nil || time.Now().After(deadline) {
 			k.truncated = true
@@ -164,7 +201,6 @@ func buildScriptLayer(ctx context.Context, dir string, s *Snapshot, deadline tim
 			continue
 		}
 		applyScriptCallers(k, sg, c, sf)
-		applySourceClosure(k, sg, c)
 		applySQLLineage(k, sg, c, sf)
 	}
 
@@ -174,6 +210,9 @@ func buildScriptLayer(ctx context.Context, dir string, s *Snapshot, deadline tim
 	}
 	if k.edges > 0 {
 		note := "词法图补充：source/import 装载、函数调用、SQL 血缘边 " + strconv.Itoa(k.edges) + " 条"
+		if k.hubCuts > 0 {
+			note += "（枢纽文件停止深层扩散 " + strconv.Itoa(k.hubCuts) + " 处）"
+		}
 		if k.truncated {
 			s.Stats.Truncated = true
 			note += "（超封顶已截断）"
@@ -187,7 +226,7 @@ func buildScriptLayer(ctx context.Context, dir string, s *Snapshot, deadline tim
 		}
 		s.Notes = append(s.Notes, note)
 	}
-	return k.affected, k.callSites
+	return len(k.affected), k.callSites
 }
 
 // genericScriptFnNames 脚本/多语言高频通用短函数名（P1-4，43 MR!23 实测）：
@@ -238,41 +277,16 @@ func applyScriptCallers(k *scriptLayerSink, sg *scriptGraph, c string, sf *scrip
 				k.truncated = true
 				break
 			}
+			if !k.allowAffected(g) {
+				break
+			}
 			k.addNode(Node{ID: "file:" + g, Kind: KindFile, Label: shortLabel(g), Detail: g})
+			k.recordAffected(g)
 			if k.addEdge(Edge{From: symID, To: "file:" + g, Rel: RelCaller}) {
 				k.callSites++
 				k.edges++
 			}
 		}
-	}
-}
-
-// applySourceClosure source 反向闭包（装载我的文件，以及沿装载链继续上游）。
-func applySourceClosure(k *scriptLayerSink, sg *scriptGraph, c string) {
-	cFile := "file:" + c
-	seen := map[string]bool{c: true}
-	queue := []string{c}
-	for depth := 0; depth <= MaxImportDepth && len(queue) > 0; depth++ {
-		var next []string
-		for _, t := range queue {
-			for _, up := range sg.sourcedBy[t] {
-				if seen[up] {
-					continue
-				}
-				seen[up] = true
-				if k.affected >= MaxScriptTargets {
-					k.truncated = true
-					continue
-				}
-				k.addNode(Node{ID: "file:" + up, Kind: KindFile, Label: shortLabel(up), Detail: up})
-				if k.addEdge(Edge{From: cFile, To: "file:" + up, Rel: RelSource}) {
-					k.affected++
-					k.edges++
-				}
-				next = append(next, up)
-			}
-		}
-		queue = next
 	}
 }
 
@@ -290,9 +304,12 @@ func applySQLLineage(k *scriptLayerSink, sg *scriptGraph, c string, sf *scriptFi
 				k.truncated = true
 				break
 			}
+			if !k.allowAffected(g) {
+				break
+			}
 			k.addNode(Node{ID: "file:" + g, Kind: KindFile, Label: shortLabel(g), Detail: g})
+			k.recordAffected(g)
 			if k.addEdge(Edge{From: tid, To: "file:" + g, Rel: RelLineage}) {
-				k.affected++
 				k.edges++
 			}
 		}
@@ -364,5 +381,15 @@ func indexReverse(sg *scriptGraph) {
 			}
 		}
 		sg.readsBy[t] = keep
+	}
+	// 确定性（多源 BFS 封顶截断依赖稳定顺序，map 迭代随机会让截断漂移）
+	for _, list := range sg.sourcedBy {
+		slices.Sort(list)
+	}
+	for _, list := range sg.callersOf {
+		slices.Sort(list)
+	}
+	for _, list := range sg.readsBy {
+		slices.Sort(list)
 	}
 }

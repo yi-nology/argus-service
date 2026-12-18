@@ -120,7 +120,7 @@ func finalize(s *Snapshot) {
 		s.Edges = edges
 		s.Stats.Truncated = true
 		s.Notes = append(s.Notes,
-			"影响面节点超上限，按影响权重截断 "+strconv.Itoa(total)+"→"+strconv.Itoa(MaxSnapshotNodes)+"（边随端点裁剪；完整面见交互视图/get_impact）")
+			"影响面节点超上限，按影响权重截断 "+strconv.Itoa(total)+"→"+strconv.Itoa(MaxSnapshotNodes)+"（边随端点裁剪；交互视图/get_impact 亦基于本快照）")
 	}
 
 	// JSON 体积守卫：超 48KB 逐批降节点重排（Changed 清单是语义源不裁，
@@ -151,7 +151,7 @@ func finalize(s *Snapshot) {
 		s.Nodes, s.Edges = kept, edges
 		s.Stats.Truncated = true
 		if !containsNote(s.Notes, "体积守卫") {
-			s.Notes = append(s.Notes, "快照 JSON 超 48KB 体积守卫，逐批裁节点至达标（完整面见交互视图/get_impact）")
+			s.Notes = append(s.Notes, "快照 JSON 超 48KB 体积守卫，逐批裁节点至达标（交互视图/get_impact 亦基于本快照）")
 		}
 	}
 	slices.Sort(s.Notes)
