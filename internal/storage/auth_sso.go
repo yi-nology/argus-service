@@ -8,6 +8,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -87,4 +88,45 @@ func (s *AuthStore) ConsumeSSOEphemeral(ctx context.Context, kind, key string) (
 		})
 	})
 	return payload, ok, err
+}
+
+// GetUserBySSOSubject 按 (issuer, subject) 读取已绑定的 SSO 用户；未绑定返回 ErrNotFound。
+func (s *AuthStore) GetUserBySSOSubject(ctx context.Context, issuer, subject string) (*User, error) {
+	issuer, subject = strings.TrimSpace(issuer), strings.TrimSpace(subject)
+	if issuer == "" || subject == "" {
+		return nil, ErrNotFound
+	}
+	var u User
+	err := s.db.WithContext(ctx).
+		Where("sso_issuer = ? AND sso_subject = ?", issuer, subject).First(&u).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &u, nil
+}
+
+// BindSSOSubject 首次绑定 (issuer, subject) 到用户；仅当前未绑定时成功（CAS）。
+// 返回 false 表示用户已被其他 SSO 身份绑定（或不存在），调用方须拒绝或复核。
+func (s *AuthStore) BindSSOSubject(ctx context.Context, userID, issuer, subject string) (bool, error) {
+	issuer, subject = strings.TrimSpace(issuer), strings.TrimSpace(subject)
+	if userID == "" || issuer == "" || subject == "" {
+		return false, errors.New("storage: SSO 绑定参数不能为空")
+	}
+	bound := false
+	err := s.withWrite(func() error {
+		res := s.db.WithContext(ctx).Model(&User{}).
+			Where("id = ? AND (sso_issuer = '' OR sso_issuer IS NULL) AND (sso_subject = '' OR sso_subject IS NULL)", userID).
+			Updates(map[string]any{
+				"sso_issuer": issuer, "sso_subject": subject, "updated_at": time.Now(),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		bound = res.RowsAffected == 1
+		return nil
+	})
+	return bound, err
 }

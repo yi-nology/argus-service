@@ -131,6 +131,26 @@ func safeSSORedirectPath(raw string) string {
 	return "/dashboard"
 }
 
+// discardSSOState 作废未完成登录的 state（OP 回跳 error 路径，防状态残留/重放）。
+func discardSSOState(ctx context.Context, s *Service, state string) {
+	if s == nil || s.Store == nil || strings.TrimSpace(state) == "" {
+		return
+	}
+	_, _, _ = s.Store.Auths().ConsumeSSOEphemeral(ctx, storage.SSOKindState, state)
+}
+
+// ssoCallbackErrorMessage 构造回调错误提示（截断防超长文本反射到跳转 URL）。
+func ssoCallbackErrorMessage(code, desc string) string {
+	msg := "SSO 授权失败: " + strings.TrimSpace(code)
+	if d := strings.TrimSpace(desc); d != "" {
+		msg += " (" + d + ")"
+	}
+	if r := []rune(msg); len(r) > 240 {
+		msg = string(r[:240])
+	}
+	return msg
+}
+
 func ssoPublicConfig(s *Service) map[string]any {
 	if s.Cfg == nil || !s.Cfg.SSO.Enabled() {
 		return map[string]any{"enabled": false}
@@ -234,13 +254,17 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 		if cerr != nil {
 			return "", "", cerr
 		}
-		_, oid, cerr := cli.ExchangeIdentity(ctx, oidc.ExchangeRequest{
+		tok, oid, cerr := cli.ExchangeIdentity(ctx, oidc.ExchangeRequest{
 			Code: code, CodeVerifier: pending.Verifier, Nonce: pending.Nonce,
 		})
 		if cerr != nil {
 			return "", "", cerr
 		}
-		ident = ssoUserIdentity{username: oid.Username, email: oid.Email}
+		issuer := tok.Claims.Issuer
+		if issuer == "" {
+			issuer = s.Cfg.SSO.IssuerURL
+		}
+		ident = ssoUserIdentity{username: oid.Username, email: oid.Email, issuer: issuer, subject: tok.Claims.Subject}
 	} else {
 		ep, cerr := resolveSSOEndpoints(s.Cfg.SSO)
 		if cerr != nil {
@@ -259,7 +283,7 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 		s.audit(ctx, "auth.sso_denied", "username", ident.username, "reason", "email_domain_denied")
 		return "", "", errors.New("当前账号邮箱域名不在企业允许清单内")
 	}
-	u, err := findOrProvisionSSOUser(ctx, s.Store, ident.username, s.Cfg.SSO.EffectiveDefaultRole())
+	u, err := findOrProvisionSSOUser(ctx, s.Store, ident, s.Cfg.SSO.EffectiveDefaultRole())
 	if err != nil {
 		return "", "", err
 	}

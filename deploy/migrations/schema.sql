@@ -444,6 +444,8 @@ CREATE TABLE IF NOT EXISTS `users` (
     `password_hash` VARCHAR(128) NOT NULL,
     `salt`          VARCHAR(32)  NOT NULL,
     `disabled`      TINYINT(1)   NOT NULL DEFAULT 0,
+    `sso_issuer`    VARCHAR(255) NOT NULL DEFAULT '',
+    `sso_subject`   VARCHAR(255) NOT NULL DEFAULT '',
     `created_at`    DATETIME(3)  DEFAULT NULL,
     `updated_at`    DATETIME(3)  DEFAULT NULL,
     PRIMARY KEY (`id`),
