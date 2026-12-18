@@ -282,6 +282,12 @@ modules:
     requires: [adapter_cli, domain, execx, ext:github.com/mark3labs/mcp-go, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oekit/logx, gitdeepen, plugin]
     owner: argus
     managed: true
+  - id: oidc
+    roots: [internal/oidc]
+    requires: []
+    owner: argus
+    managed: true
+    notes: 标准 OIDC RP 协议面（Discovery/JWKS/RS256 ID Token/PKCE/token/userinfo），纯标准库零 internal 依赖；service SSO oidc provider 消费
   - id: outbound
     roots: [internal/outbound]
     requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oagentkit/goagent-kernel]
@@ -380,7 +386,7 @@ modules:
     managed: true
   - id: service
     roots: [internal/service]
-    requires: [acpxsandbox, archifyclient, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, rpolicy, semsearch, storage, tenant, writing]
+    requires: [acpxsandbox, archifyclient, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, oidc, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, rpolicy, semsearch, storage, tenant, writing]
     owner: argus
     managed: true
     notes: 控制面裁决参数直接使用 kernel sideeffect.Resolution（存储契约入参），不引入 kernel controlplane 类型
@@ -645,6 +651,7 @@ thresholds:
     - internal/obs
     - internal/ocrdeleg
     - internal/ocrshim
+    - internal/oidc
     - internal/osbsandbox
     - internal/outbound
     - internal/platformcheck

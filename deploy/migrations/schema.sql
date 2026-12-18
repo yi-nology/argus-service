@@ -863,3 +863,16 @@ CREATE TABLE IF NOT EXISTS `exec_leases` (
     INDEX `idx_exec_leases_tenant_id` (`tenant_id`),
     INDEX `idx_exec_leases_expires_at` (`expires_at`)
 );
+
+-- ============================================================
+-- sso_ephemerals —— 企业 SSO 一次性状态/换票票据（跨副本共享；多副本必需）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `sso_ephemerals` (
+    `kind`       VARCHAR(16)  NOT NULL,
+    `key_hash`   VARCHAR(64)  NOT NULL,
+    `payload`    LONGTEXT     NOT NULL,
+    `expires_at` DATETIME(3)  DEFAULT NULL,
+    `created_at` DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`kind`, `key_hash`),
+    KEY `idx_sso_ephemerals_expires_at` (`expires_at`)
+);

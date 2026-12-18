@@ -45,6 +45,10 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
       - name: argus
@@ -101,6 +105,9 @@ spec:
         - name: plugins
           mountPath: /app/plugins.yaml
           subPath: plugins.yaml
+        {{- with .Values.extraVolumeMounts }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       volumes:
       - name: data
         persistentVolumeClaim:
@@ -111,3 +118,6 @@ spec:
       - name: plugins
         configMap:
           name: {{ .Values.pluginsConfigMap }}
+      {{- with .Values.extraVolumes }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}

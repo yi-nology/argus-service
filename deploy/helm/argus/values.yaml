@@ -87,6 +87,9 @@ pluginsConfigMap: argus-plugins
 nodeSelector: {}
 tolerations: []
 affinity: {}
+hostAliases: []
+extraVolumes: []
+extraVolumeMounts: []
 
 # ---- Migration Job（升级先行拆分；v6.7.0 迁移语义联动）----
 migrationJob:

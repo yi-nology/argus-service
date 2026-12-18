@@ -2,7 +2,7 @@
 # 用法：helm upgrade argus deploy/helm/argus -n argus -f deploy/helm/argus/values-k3s43.yaml --force-conflicts
 image:
   repository: ghcr.io/yi-nology/argus
-  tag: sha-c8be356
+  tag: oidc-20261218-r2
   pullPolicy: IfNotPresent
 replicaCount: 2
 nodeSelector:
@@ -32,6 +32,30 @@ config:
   ARGUS_MODEL_PROFILES: '{"strong":{"model":"qwen3.8-flash-2"},"glm":{"model":"cec-glm5.3"},"fast":{"model":"cec-ds-flash"}}'
   # 阶段级多模型路由示例：R2 摘要使用 fast 档案（R3/R5 等仍用主模型）。
   ARGUS_MODEL_R2: "fast"
+  # 标准 OIDC（Zeus 43）：issuer 必须与 discovery 逐字一致；client_secret 在 argus-env。
+  ARGUS_SSO_PROVIDER: "oidc"
+  ARGUS_SSO_ISSUER_URL: "https://zeus.10.60.226.44.nip.io"
+  ARGUS_SSO_CLIENT_ID: "argus"
+  ARGUS_SSO_REDIRECT_URL: "http://10.60.226.43:30898/api/auth/sso/callback"
+  ARGUS_SSO_SCOPES: "openid profile email"
+  ARGUS_SSO_DISPLAY_NAME: "Zeus 统一登录"
+  ARGUS_SSO_DEFAULT_ROLE: "viewer"
+  # fuxi-oidc-ca 组合包（系统根 + fuxi-k3s43-ca），使 Argus 出站 HTTPS 信任 Zeus 入口证书。
+  SSL_CERT_FILE: "/etc/argus-ca/ca.crt"
+# Pod 内解析 Zeus nip.io 域名（43 集群无外部 DNS）。
+hostAliases:
+  - ip: "10.60.226.44"
+    hostnames:
+      - "zeus.10.60.226.44.nip.io"
+# CA 组合包挂载（Secret argus-oidc-ca 由 fuxi-oidc-ca 复制到 argus 命名空间）。
+extraVolumes:
+  - name: oidc-ca
+    secret:
+      secretName: argus-oidc-ca
+extraVolumeMounts:
+  - name: oidc-ca
+    mountPath: /etc/argus-ca
+    readOnly: true
 migrationJob:
   enabled: true
 frontend:

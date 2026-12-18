@@ -1,4 +1,5 @@
-// service_auth_sso_idp.go —— 企业 SSO IdP 协议交互（OIDC Discovery / Token 换票 / UserInfo / JIT 建号）。
+// service_auth_sso_idp.go —— 传统 OAuth2 SSO IdP 协议交互（GitLab/GitHub 或显式端点覆盖）与 JIT 建号。
+// 标准 OIDC 协议面已抽至 internal/oidc。
 package service
 
 import (
@@ -12,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/storage"
@@ -23,7 +23,7 @@ type ssoUserIdentity struct {
 	email    string
 }
 
-func resolveSSOEndpoints(ctx context.Context, mgr *ssoManager, cfg config.SSOConfig) (ssoEndpoints, error) {
+func resolveSSOEndpoints(cfg config.SSOConfig) (ssoEndpoints, error) {
 	ep := ssoEndpoints{
 		authURL:     cfg.AuthURL,
 		tokenURL:    cfg.TokenURL,
@@ -32,7 +32,7 @@ func resolveSSOEndpoints(ctx context.Context, mgr *ssoManager, cfg config.SSOCon
 	if ep.authURL != "" && ep.tokenURL != "" && ep.userInfoURL != "" {
 		return ep, nil
 	}
-	switch cfg.Provider {
+	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
 	case "gitlab":
 		base := strings.TrimRight(cfg.IssuerURL, "/")
 		if ep.authURL == "" {
@@ -55,52 +55,6 @@ func resolveSSOEndpoints(ctx context.Context, mgr *ssoManager, cfg config.SSOCon
 		if ep.userInfoURL == "" {
 			ep.userInfoURL = "https://api.github.com/user"
 		}
-		return ep, nil
-	case "oidc":
-		mgr.mu.Lock()
-		if mgr.cached != nil && time.Since(mgr.cached.fetchedAt) < 30*time.Minute {
-			c := *mgr.cached
-			mgr.mu.Unlock()
-			return c, nil
-		}
-		mgr.mu.Unlock()
-		discURL := strings.TrimRight(cfg.IssuerURL, "/") + ssoDiscoveryPath
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, discURL, nil)
-		if err != nil {
-			return ssoEndpoints{}, err
-		}
-		res, err := mgr.httpCli.Do(req)
-		if err != nil {
-			return ssoEndpoints{}, fmt.Errorf("sso discovery 请求失败: %w", err)
-		}
-		defer func() { _ = res.Body.Close() }()
-		if res.StatusCode != http.StatusOK {
-			return ssoEndpoints{}, fmt.Errorf("sso discovery HTTP %d", res.StatusCode)
-		}
-		var doc struct {
-			AuthorizationEndpoint string `json:"authorization_endpoint"`
-			TokenEndpoint         string `json:"token_endpoint"`
-			UserinfoEndpoint      string `json:"userinfo_endpoint"`
-		}
-		if err := json.NewDecoder(io.LimitReader(res.Body, ssoMaxRespBytes)).Decode(&doc); err != nil {
-			return ssoEndpoints{}, fmt.Errorf("sso discovery JSON 解析失败: %w", err)
-		}
-		if ep.authURL == "" {
-			ep.authURL = doc.AuthorizationEndpoint
-		}
-		if ep.tokenURL == "" {
-			ep.tokenURL = doc.TokenEndpoint
-		}
-		if ep.userInfoURL == "" {
-			ep.userInfoURL = doc.UserinfoEndpoint
-		}
-		if ep.authURL == "" || ep.tokenURL == "" || ep.userInfoURL == "" {
-			return ssoEndpoints{}, errors.New("sso discovery 缺少必须的端点字段")
-		}
-		ep.fetchedAt = time.Now()
-		mgr.mu.Lock()
-		mgr.cached = &ep
-		mgr.mu.Unlock()
 		return ep, nil
 	default:
 		return ssoEndpoints{}, errors.New("未启用或不支持的 SSO provider")
