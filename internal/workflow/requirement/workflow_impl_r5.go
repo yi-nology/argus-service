@@ -234,7 +234,11 @@ func judgeAndGate(ctx context.Context, w *Workflow, task plugin.Task, spec *plug
 	// 降级审查）。失败项经 plugin.WorkflowOutput.Completeness 进报告独立「完备性检查」段
 	//（不并入 Merged.Degraded，避免与插件降级说明重复）；demote 策略在 R5 后降级。
 	completeness = JudgeCompleteness(sel, outcomes, pruned, task, spec, report,
-		CompletenessOptions{RequireCoverage: w.RequireCoverage, Scope: taskReviewScope(task)})
+		CompletenessOptions{
+			RequireCoverage:  w.RequireCoverage,
+			Scope:            taskReviewScope(task),
+			DiffShardCovered: w.diffShardCovered,
+		})
 	merged.Degraded = append(merged.Degraded, retryNotes...)
 
 	// R5：确定性真值表（按序求值，首条命中即短路；模型自评 verdict 不参与）。

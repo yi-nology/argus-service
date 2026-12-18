@@ -5,6 +5,7 @@ package requirement
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -17,7 +18,7 @@ import (
 // Fixes/Closes/Resolves 前缀；颜色值等误匹配由 extractIssueRefs 的上下文守卫排除。
 var (
 	issueHashRe  = regexp.MustCompile(`([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#(\d{1,8})\b`)
-	issueURLRe   = regexp.MustCompile(`https?://[^\s"'<>\])]+/(?:issues|merge_requests|pull)/(\d{1,8})\b`)
+	issueURLRe   = regexp.MustCompile(`https?://[^\s"'<>\])]+/(?:-/)?issues/(\d{1,8})\b`)
 	issueFixesRe = regexp.MustCompile(`(?i)\b(?:fixes|closes|resolves|fixed|closed|resolved)\s*:?\s*(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?(\d{1,8})\b`)
 )
 
@@ -102,7 +103,7 @@ func extractIssueRefs(s string) []string {
 		hits = append(hits, issueRefHit{pos: start, ref: prefix + "#" + num})
 	}
 	for _, m := range issueURLRe.FindAllStringSubmatchIndex(s, -1) {
-		hits = append(hits, issueRefHit{pos: m[0], ref: s[m[2]:m[3]]})
+		hits = append(hits, issueRefHit{pos: m[0], ref: issueURLRef(s[m[0]:m[1]], s[m[2]:m[3]])})
 	}
 	for _, m := range issueFixesRe.FindAllStringSubmatchIndex(s, -1) {
 		prefix := ""
@@ -130,6 +131,29 @@ func extractIssueRefs(s string) []string {
 		}
 	}
 	return out
+}
+
+// issueURLRef 从 issue 完整 URL 提取 owner/repo#N（#240）：GitHub
+// `<host>/<owner>/<repo>/issues/N`、GitLab `<host>/<namespace...>/<repo>/-/issues/N`
+// （兼容无 /-/ 形态）。无法提取 owner/repo 时退回裸编号。
+func issueURLRef(raw, num string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return num
+	}
+	path := strings.Trim(u.Path, "/")
+	suffix := "/issues/" + num
+	if !strings.HasSuffix(path, suffix) {
+		return num
+	}
+	prefix := strings.TrimSuffix(strings.TrimSuffix(path, suffix), "/-")
+	if i := strings.LastIndex(prefix, "/"); i > 0 {
+		owner, repo := prefix[:i], prefix[i+1:]
+		if owner != "" && repo != "" {
+			return owner + "/" + repo + "#" + num
+		}
+	}
+	return num
 }
 
 func isWordByte(b byte) bool {

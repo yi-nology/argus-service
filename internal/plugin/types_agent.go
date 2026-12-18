@@ -125,6 +125,9 @@ type DiffContext struct {
 	Omitted []DiffChunk
 	// Unreviewed 因预算被排除的文件路径清单（#221 报告未审文件可见面）。
 	Unreviewed []string
+	// PartialTruncated 某文件内容被总量预算腰斩（#239：文件 Included 但只剩前半，
+	// 分片补审只覆盖整文件 Omitted，不覆盖文件内截断，完备性仍须判失败）。
+	PartialTruncated bool
 	// NoNewChanges 增量审查标记：当前 diff 与上次审查完全一致，无新变更。
 	NoNewChanges bool
 }

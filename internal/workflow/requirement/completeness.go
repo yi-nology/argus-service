@@ -30,6 +30,9 @@ const unverifiableRatioThreshold = 0.5
 type CompletenessOptions struct {
 	RequireCoverage bool
 	Scope           *plugin.ReviewScope
+	// DiffShardCovered 分片补审已覆盖的未审文件集合（#239）：全部未审文件被
+	// 覆盖且无文件内容腰斩时，diff_truncated 判通过；默认 nil 行为不变。
+	DiffShardCovered map[string]bool
 }
 
 // JudgeCompleteness 完备性检查（纯函数，确定性）。
@@ -56,7 +59,7 @@ func JudgeCompleteness(sel []dispatch.Selection, outcomes []dispatch.Outcome, pr
 	}
 
 	// 1. diff 截断
-	checkDiffTruncated(task, fail, pass)
+	checkDiffTruncated(task, opt, fail, pass)
 	// 2. 插件未产出（超时/熔断/预算/错误）——R5.0 管全缺，这里管部分缺失
 	checkPluginsMissing(sel, outcomes, pruned, fail, pass)
 	// 3. AC 覆盖 + unverifiable 占比（R3 失败/缺席 = 全部未覆盖）
@@ -111,12 +114,50 @@ func checkCoverageScope(outcomes []dispatch.Outcome, scope *plugin.ReviewScope,
 }
 
 // checkDiffTruncated 检查 1：diff 超限截断（乐观截断信号，截掉的部分未被审查）。
-func checkDiffTruncated(task plugin.Task, fail, pass func(check, detail string)) {
-	if task.Diff != nil && task.Diff.Truncated {
-		fail(plugin.CheckDiffTruncated, "diff 超过上限被截断，本次审查仅覆盖保留部分")
-	} else {
+// #239：分片补审覆盖全部未审文件且无文件内容腰斩时判通过；仍有剩余未审文件列出。
+func checkDiffTruncated(task plugin.Task, opt CompletenessOptions, fail, pass func(check, detail string)) {
+	if task.Diff == nil || !task.Diff.Truncated {
 		pass(plugin.CheckDiffTruncated, "")
+		return
 	}
+	if task.Diff.PartialTruncated {
+		fail(plugin.CheckDiffTruncated, "diff 超过上限被截断（存在文件内容截断，分片补审不覆盖），本次审查仅覆盖保留部分")
+		return
+	}
+	remaining := unreviewedAfterShards(task.Diff, opt.DiffShardCovered)
+	if len(task.Diff.Unreviewed) > 0 && len(remaining) == 0 {
+		pass(plugin.CheckDiffTruncated, "")
+		return
+	}
+	detail := "diff 超过上限被截断，本次审查仅覆盖保留部分"
+	if len(remaining) > 0 {
+		shown := remaining
+		if len(shown) > 5 {
+			shown = shown[:5]
+		}
+		suffix := ""
+		if len(remaining) > len(shown) {
+			suffix = fmt.Sprintf(" 等 %d 个", len(remaining))
+		}
+		detail = fmt.Sprintf("diff 超过上限被截断，仍有 %d 个未审文件未覆盖：%s%s",
+			len(remaining), strings.Join(shown, ", "), suffix)
+	}
+	fail(plugin.CheckDiffTruncated, detail)
+}
+
+// unreviewedAfterShards 扣除分片补审已覆盖文件后的剩余未审清单（#239）。
+func unreviewedAfterShards(diff *plugin.DiffContext, covered map[string]bool) []string {
+	if diff == nil || len(diff.Unreviewed) == 0 {
+		return nil
+	}
+	var out []string
+	for _, p := range diff.Unreviewed {
+		if covered != nil && covered[p] {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // checkPluginsMissing 检查 2：插件未产出（超时/熔断/预算/错误）——部分缺失面；

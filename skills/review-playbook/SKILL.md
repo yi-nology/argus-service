@@ -4,13 +4,13 @@ description: 评审方法论单一来源（mr-review playbook 受控内置版）
 compatibility: ">=10.2.0 <12.0.0"
 ---
 
-<!-- review-playbook version: mr-review-5.4@2026-12-16 checksum: 7f3c9a2e5b1d8406 source: mr-review playbook (suoxiaocong) -->
+<!-- review-playbook version: mr-review-5.4@2026-12-16 checksum: c8fae781ed2772c0 source: mr-review playbook (suoxiaocong) -->
 
 # 评审方法论（review-playbook）
 
 > 本文件是 argus prompt 中评审纪律/检查表的受控单一来源（#223）：管理员挂载于
 > `ARGUS_SKILLS_DIR/review-playbook/SKILL.md`，仓库内容不可改写。
-> 版本与校验锚点：`mr-review-5.4@2026-12-16` / `7f3c9a2e5b1d8406`。
+> 版本与校验锚点：`mr-review-5.4@2026-12-16`（内容校验和见文首注释）。
 > 改这里必须同步 `internal/reporttmpl/playbook.go` 与 analyst 综合段提示词
 > （漂移核对测试 `internal/reporttmpl/playbook_drift_test.go` 会拦截）。
 

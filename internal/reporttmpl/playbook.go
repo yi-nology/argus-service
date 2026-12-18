@@ -6,9 +6,10 @@ package reporttmpl
 const (
 	// ReviewPlaybookVersion 与 skills/review-playbook/SKILL.md 头部的版本同步。
 	ReviewPlaybookVersion = "mr-review-5.4@2026-12-16"
-	// ReviewPlaybookChecksum 源自 mr-review playbook 提炼版的 sha256 校验锚点
-	// （改 SKILL.md 内容须同步版本与校验和，漂移核对测试会拦截）。
-	ReviewPlaybookChecksum = "7f3c9a2e5b1d8406"
+	// ReviewPlaybookChecksum 为 skills/review-playbook/SKILL.md 剥离自带
+	// checksum 注释行后的真实 sha256 前 16 hex（#241；改内容须同步版本与
+	// 校验和，漂移核对测试会实测哈希并拦截）。
+	ReviewPlaybookChecksum = "c8fae781ed2772c0"
 )
 
 // SmellChecklistItems mr-review playbook 5.3 十二类代码坏味（顺序即词表顺序）。

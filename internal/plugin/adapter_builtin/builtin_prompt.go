@@ -16,8 +16,14 @@ func (r *Reviewer) buildReviewSystem(task plugin.Task, strategy string) string {
 	if strategy != "" {
 		sys += "\n\n===【工具使用策略】===\n" + strategy
 	}
-	if text := r.skillPromptText(); text != "" {
-		sys += "\n\n===【审查方法论（skill 注入）】===\n" + text
+	skillText := r.skillPromptText()
+	if skillText != "" {
+		sys += "\n\n===【审查方法论（skill 注入）】===\n" + skillText
+	}
+	// #241 坏味检查表单源注入：skill 文本已覆盖 12 类词表时不重复注入内置段；
+	// 无 skill / 非 review-playbook skill 时补内置段（覆盖不能丢）。
+	if !reporttmpl.ContainsSmellCheckpoint(skillText) {
+		sys += reporttmpl.SmellChecklistSection
 	}
 	// v6.10.0 报告契约模板：仅 analyst 追加 chain 证据链纪律（standard/minimal
 	// 提示词逐字节不动，由 builtin_test golden 钉住）。模板键经 Task.Artifacts
@@ -109,8 +115,6 @@ func guidelinesPrompt(task plugin.Task) string {
 			"未决讨论的处置可在报告的「已核」段交代。文件路径仍须遵守【路径纪律】。\n")
 		b.WriteString(d)
 	}
-	// #218 代码坏味检查表（十二类，与 analyst 综合段单源）：R4 builtin 恒定注入。
-	b.WriteString(reporttmpl.SmellChecklistSection)
 	for _, key := range []string{plugin.ArtifactOCRTriage, plugin.ArtifactOCRRules, plugin.ArtifactCodegraphTouched, plugin.ArtifactRelatedContracts, plugin.ArtifactImpactSummary, plugin.ArtifactDeterministicFacts, plugin.ArtifactArchAnalysis} {
 		if s := strings.TrimSpace(task.Artifacts[key]); s != "" {
 			b.WriteString("\n\n")
