@@ -66,6 +66,38 @@ func TestAggregateSamples_WordDriftMerges(t *testing.T) {
 	}
 }
 
+// #253：best-of-N 聚合保留有效行号与后到采样携带的可选字段。
+func TestAggregateSamples_PreservesLineAndOptionalFields(t *testing.T) {
+	first := domain.Finding{File: "a.go", Line: 0, Severity: plugin.SeverityMedium, Comment: "空值检查缺失"}
+	later := domain.Finding{
+		File: "a.go", Line: 7, Severity: plugin.SeverityLow, Comment: "空值检查缺失",
+		SuggestedFix: "if v == nil { return }", Confidence: 0.85,
+		Evidence: "a.go:7 空值检查缺失", EvidenceSnippet: "if v == nil {", EvidenceSHA256: "sha",
+		Chain: "改动侧 a.go:7",
+	}
+	agg := aggregateSamples(4, 4, []plugin.Result{
+		{Findings: []domain.Finding{first}},
+		{Findings: []domain.Finding{later}},
+		{Findings: []domain.Finding{first}},
+		{Findings: []domain.Finding{first}},
+	}, nil)
+	if len(agg.Findings) != 1 {
+		t.Fatalf("应聚合为 1 条: %+v", agg.Findings)
+	}
+	f := agg.Findings[0]
+	if f.Line != 7 {
+		t.Fatalf("应保留后到采样的有效行号 7，got %d", f.Line)
+	}
+	if f.SuggestedFix != later.SuggestedFix || f.Confidence != later.Confidence ||
+		f.Evidence != later.Evidence || f.EvidenceSnippet != later.EvidenceSnippet ||
+		f.EvidenceSHA256 != later.EvidenceSHA256 || f.Chain != later.Chain {
+		t.Fatalf("可选字段未补齐: %+v", f)
+	}
+	if f.Samples != "4/4" {
+		t.Fatalf("复现计数应为 4/4，got %q", f.Samples)
+	}
+}
+
 func TestAggregateSamples_PartialFailureNote(t *testing.T) {
 	results := []plugin.Result{
 		{Findings: []domain.Finding{{File: "a.go", Line: 3, Severity: plugin.SeverityMedium, Comment: "x"}}},

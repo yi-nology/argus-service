@@ -176,12 +176,17 @@ var evidenceRe = regexp.MustCompile(`^\S+\.(go|js|ts|tsx|jsx|py|java|kt|rs|c|h|c
 //   - 带范围：config/config.go:72-73
 //   - 带括号说明：config/config.go:72-73 (yaml.Unmarshal)
 //   - 多条逗号拼接：a.go:1 (x), b.go:2 (y)——任一条合法即通过
-func ValidEvidence(e string) bool {
+func ValidEvidence(e string) bool { return len(validEvidencePaths(e)) > 0 }
+
+// validEvidencePaths 单次解析逗号拼接证据，只返回**通过格式校验**的片段路径。
+// 格式校验与范围校验必须共用同一份解析结果——旧实现各自拆片段，可被
+// "main.go:bad, fake.go:1" 拼接绕过：格式由 fake.go:1 过、范围由 main.go:bad 过（#250）。
+func validEvidencePaths(e string) []string {
 	e = strings.TrimSpace(e)
 	if e == "" {
-		return false
+		return nil
 	}
-	// 逗号分割：多条证据任一合法即通过
+	var paths []string
 	for _, part := range strings.Split(e, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -193,14 +198,24 @@ func ValidEvidence(e string) bool {
 			part = strings.TrimSpace(part[:i])
 		}
 		// 提取 file:line 部分（去掉行尾多余内容）
-		if i := strings.LastIndex(part, ":"); i >= 0 {
-			candidate := part[:i+1] + strings.Split(part[i+1:], " ")[0]
-			if evidenceRe.MatchString(candidate) {
-				return true
-			}
+		i := strings.LastIndex(part, ":")
+		if i <= 0 {
+			continue
 		}
+		candidate := part[:i+1] + strings.Split(part[i+1:], " ")[0]
+		if !evidenceRe.MatchString(candidate) {
+			continue
+		}
+		path := strings.TrimSpace(part[:i])
+		if path == "" {
+			continue
+		}
+		if j := strings.IndexAny(path, " \t"); j > 0 {
+			path = path[:j]
+		}
+		paths = append(paths, path)
 	}
-	return false
+	return paths
 }
 
 // EnforceEvidenceScoped 防线 #2 + 证据指向校验（深挖修复）：implemented/partial
@@ -239,26 +254,11 @@ func EnforceEvidenceScoped(report *plugin.ComplianceReport, changedPaths map[str
 	return downgraded
 }
 
-// evidenceInScope 证据字符串中引用的路径是否至少一条在变更集内。
+// evidenceInScope 合法证据片段中引用的路径是否至少一条在变更集内。
 func evidenceInScope(e string, changedPaths map[string]bool) bool {
-	for _, part := range strings.Split(e, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		part = strings.ReplaceAll(part, "：", ":")
-		if i := strings.Index(part, "("); i > 0 {
-			part = strings.TrimSpace(part[:i])
-		}
-		if i := strings.LastIndex(part, ":"); i >= 0 {
-			path := strings.TrimSpace(part[:i])
-			// 剥行内空白说明（"a.go:1 x" 形态已在 ValidEvidence 处理，此处取冒号前路径）
-			if j := strings.IndexAny(path, " \t"); j > 0 {
-				path = path[:j]
-			}
-			if changedPaths[path] {
-				return true
-			}
+	for _, path := range validEvidencePaths(e) {
+		if changedPaths[path] {
+			return true
 		}
 	}
 	return false

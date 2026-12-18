@@ -122,8 +122,9 @@ func aggregateSamples(n, k int, results []plugin.Result, failed []plugin.Executi
 	}
 	for _, g := range groups {
 		f := g.Representative
-		for _, it := range g.Items[1:] { // severity 合并（与首见者取高）
+		for _, it := range g.Items[1:] { // severity 合并（与首见者取高）+ 补齐缺失可选字段
 			f.Severity = plugin.HigherSeverity(f.Severity, it.Severity)
+			mergeSampleFinding(&f, it)
 		}
 		if g.Count >= 2 {
 			// 复现 ≥2：确定性可信度信号 → 复现标注（k/n），严重度不上调。
@@ -150,8 +151,10 @@ var envelopeArtifactKeys = map[string]bool{
 }
 
 // envelopeConsensus 语义一致性判定（不比较 JSON 排版）：requirement_spec 要求
-// AC 的 id→text 集合完全一致；compliance_report 要求 check 的 id→status 集合
-// 完全一致（evidence/detail 允许采样差异，取首份）。返回首份原文作为代表。
+// AC 的 id→text 集合与 Ambiguous 集合完全一致；compliance_report 要求 check 的
+// id→status 集合与 ScopeCreep 集合完全一致（evidence/detail 允许采样差异，取首份）。
+// scope_creep / ambiguous 属于需求符合性结论的一部分，采样间不一致同样不能拿首份
+// 采样冒充共识（#248）。
 func envelopeConsensus(key string, vals []string) (string, bool) {
 	if len(vals) == 0 {
 		return "", false
@@ -162,10 +165,11 @@ func envelopeConsensus(key string, vals []string) (string, bool) {
 		if err := json.Unmarshal([]byte(vals[0]), &first); err != nil {
 			return "", false
 		}
-		base := acSet(first.ACs)
+		base, baseAmb := acSet(first.ACs), normalizedTextList(first.Ambiguous)
 		for _, raw := range vals[1:] {
 			var other plugin.RequirementSpec
-			if err := json.Unmarshal([]byte(raw), &other); err != nil || !mapsEqual(base, acSet(other.ACs)) {
+			if err := json.Unmarshal([]byte(raw), &other); err != nil ||
+				!mapsEqual(base, acSet(other.ACs)) || !slices.Equal(baseAmb, normalizedTextList(other.Ambiguous)) {
 				return "", false
 			}
 		}
@@ -174,15 +178,79 @@ func envelopeConsensus(key string, vals []string) (string, bool) {
 		if err := json.Unmarshal([]byte(vals[0]), &first); err != nil {
 			return "", false
 		}
-		base := checkSet(first.Checks)
+		base, baseCreep := checkSet(first.Checks), scopeCreepSet(first.ScopeCreep)
 		for _, raw := range vals[1:] {
 			var other plugin.ComplianceReport
-			if err := json.Unmarshal([]byte(raw), &other); err != nil || !mapsEqual(base, checkSet(other.Checks)) {
+			if err := json.Unmarshal([]byte(raw), &other); err != nil ||
+				!mapsEqual(base, checkSet(other.Checks)) || !slices.Equal(baseCreep, scopeCreepSet(other.ScopeCreep)) {
 				return "", false
 			}
 		}
 	}
 	return vals[0], true
+}
+
+// normalizedTextList 文本列表的确定性归一集合（去首尾空白/折叠空白、丢弃空串、排序）。
+func normalizedTextList(items []string) []string {
+	out := make([]string, 0, len(items))
+	for _, s := range items {
+		if n := normalizeEnvelopeText(s); n != "" {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// scopeCreepSet 需求外改动集合（file + 归一 note 的确定性排序）。
+func scopeCreepSet(items []plugin.ScopeCreepItem) []string {
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		file := strings.TrimSpace(it.File)
+		note := normalizeEnvelopeText(it.Note)
+		if file == "" && note == "" {
+			continue
+		}
+		out = append(out, file+"\x00"+note)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// mergeSampleFinding 从同组其余采样补齐代表条目缺失的有效行号/可选字段
+// （#253）：linesCompatible 允许代表行号 0 与后续有效行号归组，若只保留首份
+// 采样则丢有效行号与 SuggestedFix/Confidence/Evidence*/Chain 等可选信息。
+func mergeSampleFinding(dst *domain.Finding, src domain.Finding) {
+	if dst.File == "" && src.File != "" {
+		dst.File = src.File
+	}
+	if dst.Line <= 0 && src.Line > 0 {
+		dst.Line = src.Line
+	}
+	if dst.Comment == "" && src.Comment != "" {
+		dst.Comment = src.Comment
+	}
+	if dst.SuggestedFix == "" {
+		dst.SuggestedFix = src.SuggestedFix
+	}
+	if dst.Confidence == 0 && src.Confidence > 0 {
+		dst.Confidence = src.Confidence
+	}
+	if dst.Chain == "" {
+		dst.Chain = src.Chain
+	}
+	if dst.Evidence == "" {
+		dst.Evidence = src.Evidence
+	}
+	if dst.EvidenceSnippet == "" {
+		dst.EvidenceSnippet = src.EvidenceSnippet
+	}
+	if dst.EvidenceSHA256 == "" {
+		dst.EvidenceSHA256 = src.EvidenceSHA256
+	}
+	if !dst.Verified && src.Verified {
+		dst.Verified = true
+	}
 }
 
 func acSet(acs []plugin.AcceptanceCriterion) map[string]string {

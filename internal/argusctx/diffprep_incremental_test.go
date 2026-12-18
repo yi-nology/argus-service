@@ -205,3 +205,51 @@ func TestPrepareIncremental_RawDiffBackfill(t *testing.T) {
 		t.Fatal("RawDiff 回填内容应进 Text")
 	}
 }
+
+// #249 回归：以 Prepare() 真实产出的 DiffContext.Text 作为基线（=== path（性质） ===
+// 头 + per-file hunk），第二轮未变化文件必须 AlreadyReviewed 并从 Text 跳过。
+func TestPrepareIncremental_PreparedBaselineFormat(t *testing.T) {
+	diffA := "@@ -1,3 +1,3 @@\n package main\n-old line that is long enough to exceed one hundred characters for baseline\n+new line\n"
+	diffB := "@@ -1,3 +1,3 @@\n package util\n-func old() { return }\n+func New() { return }\n"
+	md1 := &model.MergeDiff{Files: []*model.ChangedFile{
+		diffFile("a.go", diffA, 1),
+		diffFile("b.go", diffB, 1),
+	}}
+	baseline := Prepare(context.Background(), md1, 100000).Text
+	if strings.Contains(baseline, "diff --git") {
+		t.Fatalf("Prepare 基线应为归属头格式: %q", baseline)
+	}
+
+	// 第二轮：a.go 改动，b.go 不变
+	newDiffA := "@@ -1,3 +1,3 @@\n package main\n-old line changed again in this push with enough length\n+final replacement line for incremental\n"
+	md2 := &model.MergeDiff{Files: []*model.ChangedFile{
+		diffFile("a.go", newDiffA, 1),
+		diffFile("b.go", diffB, 1),
+	}}
+	dc := PrepareIncremental(context.Background(), md2, baseline, 100000)
+	if dc.NoNewChanges {
+		t.Fatal("a.go 有变化不应 NoNewChanges")
+	}
+	if !strings.Contains(dc.Text, "final replacement") {
+		t.Fatal("变化文件 diff 应进 Text")
+	}
+	if strings.Contains(dc.Text, "func New()") {
+		t.Fatalf("未变化文件不应进 Text: %q", dc.Text)
+	}
+	byPath := map[string]plugin.DiffFile{}
+	for _, f := range dc.Files {
+		byPath[f.Path] = f
+	}
+	if byPath["a.go"].AlreadyReviewed {
+		t.Fatal("a.go 有变化不应 AlreadyReviewed")
+	}
+	if !byPath["b.go"].AlreadyReviewed {
+		t.Fatal("b.go 未变化应 AlreadyReviewed（此前基线格式不匹配永不跳过）")
+	}
+
+	// 完全一致 → NoNewChanges
+	dcSame := PrepareIncremental(context.Background(), md1, baseline, 100000)
+	if !dcSame.NoNewChanges || dcSame.Text != "" {
+		t.Fatalf("完全一致应 NoNewChanges 且 Text 空: %+v", dcSame)
+	}
+}

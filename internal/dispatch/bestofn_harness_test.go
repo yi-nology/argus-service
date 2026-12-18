@@ -75,3 +75,52 @@ func TestAggregateSamplesEnvelopeCompliance(t *testing.T) {
 		t.Fatalf("应注明不一致：%q", drop.Notes)
 	}
 }
+
+// #248：envelope 共识比较必须覆盖 scope_creep / ambiguous（不能只比 checks/ACs）。
+func TestAggregateSamplesEnvelopeScopeCreepAndAmbiguous(t *testing.T) {
+	mkSpec := func(ambiguous string) plugin.Result {
+		return plugin.Result{Artifact: map[string]string{
+			plugin.ArtifactRequirementSpec: `{"acceptance_criteria":[{"id":"AC-1","text":"登录"}],"ambiguous":` + ambiguous + `}`,
+		}}
+	}
+	// ambiguous 不一致 → 剔除产物
+	dropAmb := aggregateSamples(2, 2, []plugin.Result{mkSpec(`["补充分页参数"]`), mkSpec(`["补充分页参数","导出格式未定义"]`)}, nil)
+	if _, ok := dropAmb.Artifact[plugin.ArtifactRequirementSpec]; ok {
+		t.Fatal("ambiguous 不一致应剔除 requirement_spec")
+	}
+	if !strings.Contains(dropAmb.Notes, plugin.ArtifactRequirementSpec) || !strings.Contains(dropAmb.Notes, "不一致") {
+		t.Fatalf("应注明 requirement_spec 不一致: %q", dropAmb.Notes)
+	}
+	// 顺序/空白差异但语义一致 → 保留；全部空 → 一致
+	keepAmb := aggregateSamples(2, 2, []plugin.Result{mkSpec(`["b","a"]`), mkSpec(`[" a ","b"]`)}, nil)
+	if keepAmb.Artifact[plugin.ArtifactRequirementSpec] == "" {
+		t.Fatal("ambiguous 语义一致应保留")
+	}
+	sameEmpty := aggregateSamples(2, 2, []plugin.Result{mkSpec(`[]`), mkSpec(`["  "]`)}, nil)
+	if sameEmpty.Artifact[plugin.ArtifactRequirementSpec] == "" {
+		t.Fatal("ambiguous 同为空集应视为一致")
+	}
+
+	mkRep := func(scope string) plugin.Result {
+		return plugin.Result{Artifact: map[string]string{
+			plugin.ArtifactComplianceReport: `{"checks":[{"id":"AC-1","status":"implemented"}],"scope_creep":` + scope + `}`,
+		}}
+	}
+	dropCreep := aggregateSamples(2, 2, []plugin.Result{
+		mkRep(`[{"file":"a.go","note":"顺手重构"}]`),
+		mkRep(`[{"file":"b.go","note":"额外改动"}]`),
+	}, nil)
+	if _, ok := dropCreep.Artifact[plugin.ArtifactComplianceReport]; ok {
+		t.Fatal("scope_creep 不一致应剔除 compliance_report")
+	}
+	if !strings.Contains(dropCreep.Notes, plugin.ArtifactComplianceReport) {
+		t.Fatalf("应注明 compliance_report 不一致: %q", dropCreep.Notes)
+	}
+	keepCreep := aggregateSamples(2, 2, []plugin.Result{
+		mkRep(`[{"file":"a.go","note":"顺手 重构"},{"file":"b.go","note":"额外改动"}]`),
+		mkRep(`[{"file":"b.go","note":"额外改动"},{"file":"a.go","note":" 顺手 重构 "}]`),
+	}, nil)
+	if keepCreep.Artifact[plugin.ArtifactComplianceReport] == "" {
+		t.Fatal("scope_creep 语义一致（顺序/空白差异）应保留")
+	}
+}

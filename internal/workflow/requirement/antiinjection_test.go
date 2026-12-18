@@ -80,3 +80,35 @@ func TestLooksInstructional_ApprovalDomainWhitelist(t *testing.T) {
 		}
 	}
 }
+
+// #250 回归：证据门不得跨片段拼接绕过——格式校验与范围校验必须作用于同一合法片段。
+func TestEnforceEvidenceScoped_CrossFragmentBypass(t *testing.T) {
+	changed := map[string]bool{"main.go": true}
+	cases := []struct {
+		name string
+		ev   string
+	}{
+		{"in-scope 片段格式非法 + 范围外片段格式合法", "main.go:not-a-line, fake.go:1"},
+		{"范围外片段格式合法 + in-scope 片段冒号后非行号", "fake.go:1, main.go:abc"},
+		{"in-scope 片段无行号 + 范围外片段合法", "main.go, fake.go:42"},
+	}
+	for _, tc := range cases {
+		rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+			{ID: "AC-1", Status: plugin.ACImplemented, Evidence: tc.ev},
+		}}
+		if !ValidEvidence(tc.ev) {
+			t.Fatalf("%s: 前置条件应仍有一条格式合法片段（ValidEvidence=true）: %q", tc.name, tc.ev)
+		}
+		n := EnforceEvidenceScoped(rep, changed)
+		if n != 1 || rep.Checks[0].Status != plugin.ACUnverifiable {
+			t.Fatalf("%s: 跨片段拼接应被降级，got n=%d status=%s", tc.name, n, rep.Checks[0].Status)
+		}
+	}
+	// 合法的 in-scope 合法片段 + 附带 out-of-scope 合法引用：仍按设计放行
+	ok := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+		{ID: "AC-1", Status: plugin.ACImplemented, Evidence: "main.go:12 (入口), internal/def.go:3 (定义)"},
+	}}
+	if n := EnforceEvidenceScoped(ok, changed); n != 0 || ok.Checks[0].Status != plugin.ACImplemented {
+		t.Fatalf("合法的 in-scope 引用应放行: n=%d %+v", n, ok.Checks[0])
+	}
+}

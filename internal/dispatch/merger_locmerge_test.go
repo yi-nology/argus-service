@@ -102,3 +102,34 @@ func TestMergeDeduplicatesRedundantLongComments(t *testing.T) {
 		t.Fatalf("主条目缺 SuggestedFix 时应补齐: %q", f.SuggestedFix)
 	}
 }
+
+// #251 回归：同位置合并（子串早退 / 互补拼接）都不能丢后到 finding 的 SuggestedFix。
+func TestMergeKeepLaterSuggestedFix(t *testing.T) {
+	m := NewMerger(nil, logx.Nop())
+	mf, err := m.Merge(context.Background(), regretTestPR(), "t-fix",
+		[]Outcome{{Name: "correctness", Result: &plugin.Result{Findings: []domain.Finding{
+			// 子串包含（早退分支）：后到带 SuggestedFix
+			{File: "a.go", Line: 10, Severity: plugin.SeverityMedium, Comment: "切片越界"},
+			{File: "a.go", Line: 10, Severity: plugin.SeverityHigh, Comment: "切片越界风险", SuggestedFix: "bound := len(os.Args[1])"},
+			// 互补评语（拼接分支）：后到带 SuggestedFix
+			{File: "b.go", Line: 20, Severity: plugin.SeverityMedium, Comment: "参数未校验"},
+			{File: "b.go", Line: 20, Severity: plugin.SeverityMedium, Comment: "入参长度未检查", SuggestedFix: "if len(arg) < 10 { return }"},
+		}}}},
+		time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mf.Findings) != 2 {
+		t.Fatalf("应按位置合并为 2 条: %+v", mf.Findings)
+	}
+	byFile := map[string]domain.Finding{}
+	for _, f := range mf.Findings {
+		byFile[f.File] = f
+	}
+	if byFile["a.go"].SuggestedFix != "bound := len(os.Args[1])" {
+		t.Fatalf("子串早退分支丢 SuggestedFix: %+v", byFile["a.go"])
+	}
+	if byFile["b.go"].SuggestedFix != "if len(arg) < 10 { return }" {
+		t.Fatalf("互补拼接分支丢 SuggestedFix: %+v", byFile["b.go"])
+	}
+}

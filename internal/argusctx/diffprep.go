@@ -323,8 +323,12 @@ func PrepareIncremental(ctx context.Context, md *model.MergeDiff, lastDiffText s
 		return Prepare(ctx, md, totalLimit, opts...)
 	}
 
-	// 解析上次 diff 为 per-file map
-	lastByPath := diffx.SplitUnifiedDiff(lastDiffText)
+	// 解析上次 diff 为 per-file map：优先本轮保存的「=== path（性质） ===」格式
+	// （DiffContext.Text 真实形态），仅当无归属头时回退 legacy unified diff 解析。
+	lastByPath := splitPreparedDiff(lastDiffText)
+	if len(lastByPath) == 0 {
+		lastByPath = diffx.SplitUnifiedDiff(lastDiffText)
+	}
 
 	files := resolveFiles(md)
 	d := newDiffBuild(totalLimit, len(files), opts)
@@ -335,7 +339,7 @@ func PrepareIncremental(ctx context.Context, md *model.MergeDiff, lastDiffText s
 			continue
 		}
 		// 比对：当前文件 diff 与上次完全一致 → 标记已审查，不进文本
-		if lastDiff, existed := lastByPath[entry.Path]; existed && f.Diff == lastDiff {
+		if lastDiff, existed := lastByPath[entry.Path]; existed && diffBodiesEqual(f.Diff, lastDiff) {
 			entry.AlreadyReviewed = true
 			d.dc.Files = append(d.dc.Files, entry)
 			continue
