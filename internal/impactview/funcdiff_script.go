@@ -73,6 +73,12 @@ func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []str
 		notes = append(notes, "改动脚本文件超函数级对比上限（"+strconv.Itoa(MaxFuncDiffFiles)+"），仅对比前序部分")
 		files = files[:MaxFuncDiffFiles]
 	}
+	// base 参照本身是否可得：可得时「git show 取不到单文件」= 真实新增文件（正常
+	// 情况），不再逐文件刷「base 版本不可达」噪声注记；仅参照整体不可达才记一次。
+	baseRefOK := baseRef != "" && gitRefExists(ctx, dir, baseRef)
+	if baseRef != "" && !baseRefOK {
+		notes = append(notes, "base 参照不可达（"+baseRef+"），函数级对比按新增口径处理")
+	}
 	var out []FuncDiff
 	for _, f := range files {
 		afterDefs, afterOK := diskScriptFuncs(dir, f)
@@ -85,8 +91,13 @@ func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []str
 			}
 			continue
 		}
-		if !beforeOK {
-			notes = append(notes, f+":base 版本不可达（按新文件处理，函数全量新增口径）")
+		isNewFile := false
+		if !beforeOK && baseRefOK {
+			if gitPathInRef(ctx, dir, baseRef, f) {
+				notes = append(notes, f+":base 版本不可达（按新文件处理，函数全量新增口径）")
+			} else {
+				isNewFile = true
+			}
 		}
 		beforeIdx := map[string]scriptFuncDef{}
 		for _, d := range beforeDefs {
@@ -95,14 +106,14 @@ func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []str
 		for _, d := range afterDefs {
 			prev, existed := beforeIdx[d.name]
 			if !existed {
-				if !lineTouched(d.line, ranges[f]) {
+				if !isNewFile && !lineTouched(d.line, ranges[f]) {
 					continue // 未触达的新函数不收编（与 Go 版同防噪）
 				}
 				out = append(out, FuncDiff{File: f, Name: d.name, Status: FuncAdded,
 					After: &FuncSnap{Signature: d.sig, Lines: d.body, BodyHash: d.bodyHash}})
 				continue
 			}
-			if !lineTouched(d.line, ranges[f]) {
+			if !isNewFile && !lineTouched(d.line, ranges[f]) {
 				continue
 			}
 			if prev.sig == d.sig && prev.body == d.body && prev.bodyHash == d.bodyHash {
@@ -131,6 +142,26 @@ func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []str
 		notes = append(notes, "函数级 diff 超 "+strconv.Itoa(MaxFuncDiffs)+" 条已截断")
 	}
 	return out, notes
+}
+
+// gitRefExists base 参照是否可解析为 commit。
+func gitRefExists(ctx context.Context, dir, ref string) bool {
+	req := execx.ProcessRequest{
+		Argv:    []string{"git", "-C", dir, "rev-parse", "--verify", "--quiet", ref + "^{commit}"},
+		Timeout: gitShowTimeout,
+	}
+	out, _, code, err := execx.ProcessRun(ctx, req)
+	return err == nil && code == 0 && len(strings.TrimSpace(string(out))) > 0
+}
+
+// gitPathInRef base 树中是否存在该路径（cat-file -e；存在返回 true）。
+func gitPathInRef(ctx context.Context, dir, ref, rel string) bool {
+	req := execx.ProcessRequest{
+		Argv:    []string{"git", "-C", dir, "cat-file", "-e", ref + ":" + rel},
+		Timeout: gitShowTimeout,
+	}
+	_, _, code, err := execx.ProcessRun(ctx, req)
+	return err == nil && code == 0
 }
 
 // diskScriptFuncs 工作副本侧定义提取；文件不存在 ok=false（删除口径）。

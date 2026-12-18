@@ -71,10 +71,30 @@ func applyYAMLSemantics(k *scriptLayerSink, sg *scriptGraph) (semEdges, driftCou
 	for _, c := range k.s.Changed {
 		changed[c] = true
 	}
+	// v2026-12-18：YAML 语义层只纳入「与本轮改动相关」的资源——旧实现无条件
+	// 把全仓所有 YAML 资源（如前端仓里一份示例 manifest + build/nslock-secret）
+	// 塞进快照，纯 TS MR 也平白多出无关资源节点与语义边注记。相关性口径：
+	//   ①改动文件本身是 YAML/Helm 路径（该目录=一个部署单元，同目录资源全部纳入）；
+	//   ②从①的资源沿引用边双向扩 2 跳（改 ConfigMap 波及引用它的 Deployment 等）；
+	//   ③values/sed 边仅当任一端涉及本轮改动或活动 YAML 文件。
+	changedYAMLDirs := map[string]bool{}
+	for _, c := range k.s.Changed {
+		if _, ok := sg.byRel[c]; !ok {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(c)) {
+		case ".yaml", ".yml", ".tpl":
+			changedYAMLDirs[filepath.ToSlash(filepath.Dir(c))] = true
+		}
+	}
 	addFile := func(rel string) {
+		depth := 0
+		if !changed[rel] {
+			depth = 1
+		}
 		k.addNode(Node{
 			ID: "file:" + rel, Kind: KindFile, Label: shortLabel(rel),
-			Changed: changed[rel], Detail: rel,
+			Changed: changed[rel], Detail: rel, Depth: depth,
 		})
 	}
 	// 第一遍：资源索引（kind/name）；name→资源 ID 供引用解析
@@ -87,21 +107,107 @@ func applyYAMLSemantics(k *scriptLayerSink, sg *scriptGraph) (semEdges, driftCou
 	resByID := map[string]*resDef{}
 	nameToRes := map[string][]string{}
 	var resOrder []string
-	for rel, sf := range sg.byRel {
-		if sf.resKind != "" && sf.resName != "" {
-			rid := "resource:" + sf.resKind + "/" + sf.resName
-			rd := resByID[rid]
-			if rd == nil {
-				rd = &resDef{id: rid, kind: sf.resKind, name: sf.resName}
-				resByID[rid] = rd
-				nameToRes[sf.resName] = append(nameToRes[sf.resName], rid)
-				resOrder = append(resOrder, rid)
-			}
-			rd.files = appendUnique(rd.files, rel)
+	resIDOf := func(sf *scriptFile) string {
+		if sf.resKind == "" || sf.resName == "" {
+			return ""
 		}
+		return "resource:" + sf.resKind + "/" + sf.resName
+	}
+	for rel, sf := range sg.byRel {
+		rid := resIDOf(sf)
+		if rid == "" {
+			continue
+		}
+		rd := resByID[rid]
+		if rd == nil {
+			rd = &resDef{id: rid, kind: sf.resKind, name: sf.resName}
+			resByID[rid] = rd
+			nameToRes[sf.resName] = append(nameToRes[sf.resName], rid)
+			resOrder = append(resOrder, rid)
+		}
+		rd.files = appendUnique(rd.files, rel)
 	}
 	sort.Strings(resOrder)
+	// 资源引用图（双向）供相关集扩张
+	outRefs := map[string]map[string]bool{}
+	inRefs := map[string]map[string]bool{}
+	for _, sf := range sg.byRel {
+		rid := resIDOf(sf)
+		if rid == "" || resByID[rid] == nil {
+			continue
+		}
+		for _, name := range sf.refNames {
+			for _, tid := range nameToRes[name] {
+				if tid == rid || resByID[tid] == nil {
+					continue
+				}
+				if outRefs[rid] == nil {
+					outRefs[rid] = map[string]bool{}
+				}
+				if inRefs[tid] == nil {
+					inRefs[tid] = map[string]bool{}
+				}
+				outRefs[rid][tid] = true
+				inRefs[tid][rid] = true
+			}
+		}
+	}
+	// 相关资源集：改动 YAML 目录内资源 + 引用双向 2 跳
+	const maxActiveYAMLResources = 80
+	activeRes := map[string]bool{}
+	var queue []string
 	for _, rid := range resOrder {
+		rd := resByID[rid]
+		for _, f := range rd.files {
+			if changed[f] || changedYAMLDirs[filepath.ToSlash(filepath.Dir(f))] {
+				activeRes[rid] = true
+				queue = append(queue, rid)
+				break
+			}
+		}
+	}
+	for depth := 0; depth < 2 && len(queue) > 0; depth++ {
+		var next []string
+		for _, rid := range queue {
+			var nbs []string
+			for tid := range outRefs[rid] {
+				nbs = append(nbs, tid)
+			}
+			for tid := range inRefs[rid] {
+				nbs = append(nbs, tid)
+			}
+			slices.Sort(nbs)
+			for _, tid := range nbs {
+				if activeRes[tid] || resByID[tid] == nil {
+					continue
+				}
+				if len(activeRes) >= maxActiveYAMLResources {
+					k.truncated = true
+					break
+				}
+				activeRes[tid] = true
+				next = append(next, tid)
+			}
+		}
+		queue = next
+	}
+	activeFiles := map[string]bool{}
+	for _, rid := range resOrder {
+		if activeRes[rid] {
+			for _, f := range resByID[rid].files {
+				activeFiles[f] = true
+			}
+		}
+	}
+	for c := range changed {
+		if _, ok := sg.byRel[c]; ok && changedYAMLDirs[filepath.ToSlash(filepath.Dir(c))] {
+			activeFiles[c] = true
+		}
+	}
+	for _, rid := range resOrder {
+		if !activeRes[rid] {
+			continue
+		}
 		rd := resByID[rid]
 		sort.Strings(rd.files)
 		label := rd.kind + "/" + rd.name
@@ -116,30 +222,25 @@ func applyYAMLSemantics(k *scriptLayerSink, sg *scriptGraph) (semEdges, driftCou
 				semEdges++
 			}
 		}
-	}
-	// 第二遍：资源引用 / values 键 / sed 占位符 / 并行定义漂移
-	for rel, sf := range sg.byRel {
-		rid := ""
-		if sf.resKind != "" && sf.resName != "" {
-			rid = "resource:" + sf.resKind + "/" + sf.resName
-		}
-		if rid != "" {
-			sort.Strings(sf.refNames)
-			for _, name := range sf.refNames {
-				targets := nameToRes[name]
-				sort.Strings(targets)
-				for _, tid := range targets {
-					if tid == rid {
-						continue
-					}
-					if k.addEdge(Edge{From: rid, To: tid, Rel: RelYAMLRef}) {
-						semEdges++
-					}
-				}
+		// 资源引用边：仅两端均在相关集内
+		var tids []string
+		for tid := range outRefs[rid] {
+			if activeRes[tid] {
+				tids = append(tids, tid)
 			}
 		}
+		slices.Sort(tids)
+		for _, tid := range tids {
+			if k.addEdge(Edge{From: rid, To: tid, Rel: RelYAMLRef}) {
+				semEdges++
+			}
+		}
+	}
+	// 第二遍：values 键 / sed 占位符（仅本轮改动或活动 YAML 文件参与）
+	for rel, sf := range sg.byRel {
 		if len(sf.valuesRefs) > 0 {
-			if vp := chartValuesPath(rel, sg.byRel); vp != "" {
+			if vp := chartValuesPath(rel, sg.byRel); vp != "" &&
+				(changed[rel] || changed[vp] || activeFiles[rel]) {
 				addFile(rel)
 				addFile(vp)
 				if k.addEdge(Edge{From: "file:" + rel, To: "file:" + vp, Rel: RelValues}) {
@@ -150,6 +251,9 @@ func applyYAMLSemantics(k *scriptLayerSink, sg *scriptGraph) (semEdges, driftCou
 		if len(sf.placeholders) > 0 {
 			for otherRel, osf := range sg.byRel {
 				if otherRel == rel || len(osf.sedTargets) == 0 {
+					continue
+				}
+				if !changed[rel] && !activeFiles[rel] && !changed[otherRel] {
 					continue
 				}
 				for _, ph := range sf.placeholders {
@@ -165,7 +269,11 @@ func applyYAMLSemantics(k *scriptLayerSink, sg *scriptGraph) (semEdges, driftCou
 			}
 		}
 	}
+	// 并行定义漂移：仅相关资源
 	for _, rid := range resOrder {
+		if !activeRes[rid] {
+			continue
+		}
 		rd := resByID[rid]
 		if len(rd.files) < 2 {
 			continue

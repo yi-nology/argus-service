@@ -100,12 +100,12 @@ func RenderReportSection(s *Snapshot) string {
 		// 截断注明（渲染端点在 keep 集外的边会静默消失——与悬挂边同形态，
 		// 必须让读者知道这是视图截断而非完整面）
 		if len(s.Nodes) > MaxMermaidNodes {
-			fmt.Fprintf(&b, "\n> 图示按影响权重截断至 %d 节点；完整影响面请在 Argus 控制台任务影响面交互视图查看。\n", MaxMermaidNodes)
+			fmt.Fprintf(&b, "\n> 图示按影响权重截断至 %d 节点；交互视图可查看当前快照全部节点与逐边详情。\n", MaxMermaidNodes)
 		}
 	} else if l := RenderList(s); l != "" {
 		b.WriteString(l + "\n")
 		if len(s.Nodes) > MaxMermaidNodes {
-			b.WriteString("\n> 清单已截断；完整影响面请在 Argus 控制台任务影响面交互视图查看。\n")
+			b.WriteString("\n> 清单已截断；交互视图可查看当前快照全部节点与逐边详情。\n")
 		}
 	}
 	// 函数级图 diff（v3.185.0）：图 + 清单双形态，无数据整块省略

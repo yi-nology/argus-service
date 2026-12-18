@@ -11,12 +11,26 @@ import (
 	"strings"
 )
 
-// entrypointPathFrag 入口面路径启发式（HTTP handler / 路由 / CLI 入口所在的
-// 常见目录词根，大小写不敏感子串匹配）。
-var entrypointPathFrag = []string{"handler", "router", "route", "controller", "transport", "apiserver", "middleware", "cmd/"}
+// entrypointPathSeg 入口面路径启发式（HTTP handler / 路由 / CLI 入口所在的
+// 常见目录段，整段匹配——旧实现按子串匹配，前端 RouteFormDrawer.vue /
+// inferencePoolRouteRules.ts 等文件名含 "route" 即误判入口面 +6 分）。
+var entrypointPathSeg = map[string]bool{
+	"handler": true, "handlers": true,
+	"router": true, "routers": true, "route": true, "routes": true,
+	"controller": true, "controllers": true, "middleware": true,
+	"transport": true, "apiserver": true, "cmd": true,
+}
 
-// entrypointNameSuffix 入口面函数名启发式后缀/全名。
-var entrypointNameSuffix = []string{"handler", "handle", "main"}
+// entrypointSkipExt 前端视图/文档/样式/测试文件不参与入口面启发式。
+var entrypointSkipExt = map[string]bool{
+	".vue": true, ".tsx": true, ".jsx": true, ".md": true, ".css": true,
+	".scss": true, ".less": true, ".svg": true, ".json": true,
+	".yaml": true, ".yml": true,
+}
+
+// entrypointNameSuffix 入口面函数名启发式后缀（main 单独精确匹配，避免
+// "remain" 之类以 main 结尾的普通词误中）。
+var entrypointNameSuffix = []string{"handler", "handle"}
 
 // scoreRisk 确定性评分。输入为 Build 各层中间产物的聚合面（避免与 Snapshot
 // 相互依赖形成渲染耦合）。
@@ -117,22 +131,33 @@ func funcDeclRevised(s string) bool {
 	return strings.HasPrefix(t, "func ")
 }
 
-// touchesEntrypoint 入口面启发式：改动文件路径词根命中，或触达符号名后缀命中。
+// touchesEntrypoint 入口面启发式：改动文件路径目录段整段命中，或触达符号名
+// 后缀命中。UI 视图/文档/样式/测试文件不计入（v2026-12-18 校准）。
 func touchesEntrypoint(changed []string, syms []symHits) bool {
 	for _, f := range changed {
 		lf := strings.ToLower(filepath.ToSlash(f))
-		for _, frag := range entrypointPathFrag {
-			if strings.Contains(lf, frag) {
+		base := filepath.Base(lf)
+		if atEntrypointFileExt(lf) || strings.Contains(base, ".test.") ||
+			strings.Contains(base, ".spec.") || strings.Contains(base, "_test.") ||
+			strings.HasPrefix(base, "test_") {
+			continue
+		}
+		if base == "main.go" || base == "handler.go" || strings.HasSuffix(base, "_handler.go") ||
+			strings.HasSuffix(base, "_handler.ts") || strings.HasSuffix(base, "_handler.js") {
+			return true
+		}
+		segs := strings.Split(lf, "/")
+		for _, seg := range segs[:len(segs)-1] {
+			if entrypointPathSeg[seg] {
 				return true
 			}
-		}
-		base := strings.ToLower(filepath.Base(f))
-		if base == "main.go" {
-			return true
 		}
 	}
 	for _, s := range syms {
 		ln := strings.ToLower(s.Name)
+		if ln == "main" {
+			return true
+		}
 		for _, suf := range entrypointNameSuffix {
 			if strings.HasSuffix(ln, suf) {
 				return true
@@ -140,6 +165,10 @@ func touchesEntrypoint(changed []string, syms []symHits) bool {
 		}
 	}
 	return false
+}
+
+func atEntrypointFileExt(path string) bool {
+	return entrypointSkipExt[filepath.Ext(path)]
 }
 
 // testsMissing 受影响包（含改动包）是否全部无测试文件。

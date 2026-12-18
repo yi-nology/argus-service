@@ -80,8 +80,9 @@ func renderMermaid(s *Snapshot, nodes []Node, edges []Edge) string {
 	}
 	keep := nodes
 	if len(keep) > MaxMermaidNodes {
-		// 改动节点优先保留，其余按 (Kind 权重, ID) 截断
-		keep = prioritizeNodes(nodes, MaxMermaidNodes)
+		// v2026-12-18：优先保留有依赖边的改动/受影响节点并为受影响面留槽，
+		// 避免大改动集把 24 槽全部占满、图里只剩改动文件清单。
+		keep = prioritizeMermaidNodes(nodes, edges, MaxMermaidNodes)
 	}
 	keepIDs := map[string]bool{}
 	for _, n := range keep {
