@@ -60,7 +60,8 @@ type fakePlatform struct {
 	createdReviews []provider.CreateReviewOptions
 	reviewErrs     []error // 按次出队；耗尽后走 reviewDefaultErr（nil=成功）
 
-	reviews []model.Review // ListReviews 返回
+	reviews      []model.Review // ListReviews 返回
+	listReviewsN int            // ListReviews 调用计数（#254 短路回归）
 
 	comments    []*model.IssueComment
 	updateErrs  map[int64]error // UpdateIssueComment 按 ID 注入错误
@@ -104,7 +105,14 @@ func (f *fakePlatform) CreateReview(_ context.Context, _, _, _ string, opts prov
 func (f *fakePlatform) ListReviews(context.Context, string, string, string) ([]model.Review, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.listReviewsN++
 	return append([]model.Review(nil), f.reviews...), nil
+}
+
+func (f *fakePlatform) listReviewsCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.listReviewsN
 }
 
 func (f *fakePlatform) ListIssueComments(context.Context, string, string, string) ([]*model.IssueComment, error) {

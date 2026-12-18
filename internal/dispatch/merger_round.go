@@ -51,6 +51,10 @@ func (a *mergeAcc) mergeInto(f domain.Finding) {
 	if abs(a.finding.Line-f.Line) <= 2 && f.Line > 0 {
 		a.finding.Line = f.Line
 	}
+	// 后到 finding 的修复建议不能因合并路径（子串早退/互补拼接/同义复述）丢失（#251）
+	if a.finding.SuggestedFix == "" {
+		a.finding.SuggestedFix = f.SuggestedFix
+	}
 	// best-of-N 采样复现计数随条目透传（多插件命中同题时保留首个非空，
 	// 数据在结构化字段——入 Comment 会污染指纹/模式键，v3.10.0）
 	if a.finding.Samples == "" {
@@ -67,9 +71,6 @@ func (a *mergeAcc) mergeInto(f domain.Finding) {
 		// 高度同义复述：若后到条目更严重则替换为主评语，否则保留首见评语、仅合并署名。
 		if incomingMoreSevere {
 			a.finding.Comment = f.Comment
-		}
-		if a.finding.SuggestedFix == "" {
-			a.finding.SuggestedFix = f.SuggestedFix
 		}
 		return
 	}

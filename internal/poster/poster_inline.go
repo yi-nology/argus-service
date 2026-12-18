@@ -151,23 +151,21 @@ func reviewEventFor(verdict string) string {
 // v3.36.0：review_posted 库标记短路——此前重跑任务必 ListReviews 拉全量评审
 // （大 PR 有延迟）。查库失败/未标记时回退平台锚点查询（宁多查一次）。
 func (p *Poster) reviewAlreadyPosted(ctx context.Context, pr plugin.PRContext, rep reportview.Report) bool {
-	alreadyPosted := false
 	if t, gerr := p.Store.GetTask(ctx, rep.TaskID); gerr == nil && t != nil && t.ReviewPosted {
-		alreadyPosted = true
 		p.Log.Info("argus.poster.review_skip_by_flag", "task", rep.TaskID,
 			"action", "跳过重复评审（review_posted；总结评论照常更新）")
+		return true
 	}
-	if posted, err := p.SDK.ListReviews(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number); err == nil && !alreadyPosted {
+	if posted, err := p.SDK.ListReviews(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number); err == nil {
 		for _, r := range posted {
 			if strings.Contains(r.Body, "argus:review task_id="+rep.TaskID+" ") {
-				alreadyPosted = true
 				p.Log.Warn("argus.poster.review_already_posted",
 					"task", rep.TaskID, "review_id", r.ID, "action", "跳过重复评审（总结评论照常更新）")
-				break
+				return true
 			}
 		}
 	}
-	return alreadyPosted
+	return false
 }
 
 // createReviewWithFallback 精准分类降级投递：

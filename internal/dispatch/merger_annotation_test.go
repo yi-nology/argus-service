@@ -81,3 +81,26 @@ func TestMerge_SameFingerprintFarLinesKeptSeparate(t *testing.T) {
 		t.Fatalf("两条应各自保留原行号: %+v", mf.Findings)
 	}
 }
+
+// #252 回归：编队成员 ≥2 但仅有 1 条 finding 时，另一成员未复现仍是分歧，必须标注。
+func TestMergerAnnotateCrossReview_SingleFindingStillAnnotated(t *testing.T) {
+	m := NewMerger(nil, logx.Nop())
+	mf := &plugin.MergedFindings{Findings: []domain.Finding{
+		{File: "a.go", Line: 10, Severity: "high", Comment: "空指针风险", By: "claude"},
+	}}
+	m.AnnotateCrossReview(mf, []string{"claude", "kimi"})
+	if !strings.Contains(mf.Findings[0].Comment, "交叉审查分歧") {
+		t.Fatalf("单条编队 finding 应标注分歧: %q", mf.Findings[0].Comment)
+	}
+	if mf.CrossReview == "" {
+		t.Fatal("应设置 CrossReview 编队注记")
+	}
+	// 单条但 By 已含双方（Merge 合并）→ 一致，不标注
+	mf2 := &plugin.MergedFindings{Findings: []domain.Finding{
+		{File: "a.go", Line: 10, Severity: "high", Comment: "同题", By: "claude,kimi"},
+	}}
+	m.AnnotateCrossReview(mf2, []string{"claude", "kimi"})
+	if strings.Contains(mf2.Findings[0].Comment, "交叉审查分歧") || mf2.CrossReview != "" {
+		t.Fatalf("双方已复现不应标注: %+v / %q", mf2.Findings[0], mf2.CrossReview)
+	}
+}

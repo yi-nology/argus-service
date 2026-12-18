@@ -155,6 +155,9 @@ func TestSendReview_ShortCircuitByFlag(t *testing.T) {
 	if fp.reviewCount() != 0 {
 		t.Fatalf("短路后不应 CreateReview: %d", fp.reviewCount())
 	}
+	if fp.listReviewsCount() != 0 {
+		t.Fatalf("review_posted 命中后不应调用 ListReviews: %d", fp.listReviewsCount())
+	}
 }
 
 // 平台锚点查询回退：ListReviews 已有同 task_id 评审 → 跳过。

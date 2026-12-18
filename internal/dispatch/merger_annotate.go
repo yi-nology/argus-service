@@ -73,7 +73,7 @@ func (m *Merger) annotateCross(mf *plugin.MergedFindings, memberSet map[string]b
 		}
 		recs = append(recs, rec{idx: i, bys: bys, line: f.Line, file: f.File})
 	}
-	if len(recs) < 2 {
+	if len(recs) == 0 {
 		return
 	}
 	// 按文件分桶：分歧判定只在同文件内两两比对，免全量 O(n²)（大编队多意见时）。
