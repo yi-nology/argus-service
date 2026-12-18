@@ -3,6 +3,23 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.3.1] — 2026-12-18
+
+### fix: #239/#240/#241 分片补审完备性门、issue URL 跨仓解析、playbook 单源收口
+
+- #239 分片补审与完备性门脱节：DiffContext 增 PartialTruncated（文件内容被总量预算腰斩）；
+  CompletenessOptions 增 DiffShardCovered，全部未审文件被分片覆盖且无内容腰斩时
+  diff_truncated 判通过（不再 R5.C 降级），仍有剩余时列出剩余文件；judgeAndGate 透传
+- #240 issue URL 解析丢 owner/repo：issueURLRe 仅匹配 /issues/（不再混入 /pull/、
+  /merge_requests/）；新增 issueURLRef 从 URL 路径提取 owner/repo#N（GitHub、GitLab
+  嵌套 group 与无 /-/ 形态）
+- #241 review-playbook 双注入 + checksum 非真实哈希：内置坏味段按 skill 是否已覆盖
+  12 类词表决定是否补注入；ReviewPlaybookChecksum 改为 SKILL.md 剥离 checksum 注释行后
+  的真实 sha256 前 16 hex（c8fae781ed2772c0），漂移测试实测内容哈希
+- 拆分 internal/argusctx/diffprep_budget.go（singleFileLimit）守 400 行文件阈值
+- 测试：分片覆盖三分支 + judgeAndGate APPROVE 不降级 + diffprep PartialTruncated +
+  跨仓 URL/PR-MR URL 忽略 + skill 注入计数/真实 checksum 校验
+
 ## [v10.3.0] — 2026-12-17
 
 ### feat(service): impact/repomap 增加 json|archify 出口并透出工作流观测数据（#230 / #226 Layer 3）

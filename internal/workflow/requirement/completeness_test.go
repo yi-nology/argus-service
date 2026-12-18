@@ -51,6 +51,63 @@ func TestJudgeCompleteness_DiffTruncated(t *testing.T) {
 	}
 }
 
+// #239 分片补审覆盖全部未审文件后 diff_truncated 应判通过（不再 R5.C 降级）。
+func TestJudgeCompleteness_DiffTruncatedFullyCoveredByShards(t *testing.T) {
+	task := plugin.Task{Diff: &plugin.DiffContext{
+		Text:       "x",
+		Truncated:  true,
+		Unreviewed: []string{"a.go", "b.go"},
+		Omitted:    []plugin.DiffChunk{{Path: "a.go", Text: "a"}, {Path: "b.go", Text: "b"}},
+	}}
+	rep := JudgeCompleteness(nil, nil, nil, task, nil, nil, CompletenessOptions{
+		DiffShardCovered: map[string]bool{"a.go": true, "b.go": true},
+	})
+	if !rep.OK {
+		t.Fatalf("分片全覆盖后应通过完备性: %+v", rep)
+	}
+	for _, it := range rep.Items {
+		if it.Check == plugin.CheckDiffTruncated && !it.OK {
+			t.Fatalf("全覆盖不应判 diff_truncated 失败: %+v", it)
+		}
+	}
+}
+
+// #239 分片只覆盖部分文件：仍判失败且失败项点出剩余未审文件。
+func TestJudgeCompleteness_DiffTruncatedPartiallyCoveredByShards(t *testing.T) {
+	task := plugin.Task{Diff: &plugin.DiffContext{
+		Text:       "x",
+		Truncated:  true,
+		Unreviewed: []string{"a.go", "b.go"},
+		Omitted:    []plugin.DiffChunk{{Path: "a.go", Text: "a"}, {Path: "b.go", Text: "b"}},
+	}}
+	rep := JudgeCompleteness(nil, nil, nil, task, nil, nil, CompletenessOptions{
+		DiffShardCovered: map[string]bool{"a.go": true},
+	})
+	if rep.OK {
+		t.Fatal("仍有未覆盖文件应判不过")
+	}
+	text := strings.Join(rep.Failures, "\n")
+	if !strings.Contains(text, "b.go") {
+		t.Fatalf("失败项应列出剩余未审文件 b.go: %s", text)
+	}
+}
+
+// #239 文件内容被腰斩（PartialTruncated）不可被分片补审覆盖，仍判失败。
+func TestJudgeCompleteness_PartialTruncationNotCoveredByShards(t *testing.T) {
+	task := plugin.Task{Diff: &plugin.DiffContext{
+		Text:             "x",
+		Truncated:        true,
+		PartialTruncated: true,
+		Unreviewed:       []string{"a.go"},
+	}}
+	rep := JudgeCompleteness(nil, nil, nil, task, nil, nil, CompletenessOptions{
+		DiffShardCovered: map[string]bool{"a.go": true},
+	})
+	if rep.OK {
+		t.Fatal("文件内容截断不可被分片补审覆盖，应判不过")
+	}
+}
+
 func TestJudgeCompleteness_PluginsMissing(t *testing.T) {
 	task := plugin.Task{}
 	outcomes := []dispatch.Outcome{
