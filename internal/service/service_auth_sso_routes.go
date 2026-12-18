@@ -60,7 +60,7 @@ func RegisterSSORoutes(h *server.Hertz, s *Service) {
 			mw.ErrorResp(c, http.StatusBadRequest, "请求体 JSON 格式错误")
 			return
 		}
-		resp, ok := consumeSSOExchange(s, body.Code)
+		resp, ok := consumeSSOExchange(ctx, s, body.Code)
 		if !ok {
 			mw.ErrorResp(c, http.StatusUnauthorized, "SSO 登录凭证无效或已过期，请重新登录")
 			return

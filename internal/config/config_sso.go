@@ -12,7 +12,9 @@ type SSOConfig struct {
 	Provider string
 	// DisplayName 登录页按钮文案（缺省「企业单点登录」）。
 	DisplayName string
-	// IssuerURL OIDC Discovery 根地址，或自建 GitLab 实例根地址（如 https://git.corp.local）。
+	// IssuerURL 标准 OIDC Discovery 根地址（无尾斜杠；issuer 必须与 OP 签发值逐字一致），
+	// 或自建 GitLab 实例根地址（如 https://git.corp.local）。oidc provider 配了 IssuerURL
+	// 即走标准 OIDC（Discovery/JWKS/RS256 ID Token/nonce/PKCE），否则回退显式端点旧式流程。
 	IssuerURL string
 	// 显式端点覆盖（留空时由 Provider/IssuerURL 自动派生或走 OIDC Discovery）。
 	AuthURL     string
@@ -22,7 +24,7 @@ type SSOConfig struct {
 	ClientID     string
 	ClientSecret string
 	RedirectURL  string
-	// Scopes 缺省：oidc="openid profile email"、gitlab="read_user"、github="read:user user:email"。
+	// Scopes 缺省：oidc="openid profile email"（必须包含 openid）、gitlab="read_user"、github="read:user user:email"。
 	Scopes string
 	// DefaultRole JIT 首次登录建号赋予的默认角色（缺省 viewer，绝不允许 admin）。
 	DefaultRole string

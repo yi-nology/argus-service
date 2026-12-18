@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,50 +17,88 @@ import (
 	"time"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
+	"github.com/yi-nology/argus/internal/config"
+	"github.com/yi-nology/argus/internal/oidc"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
 const (
-	ssoStateTTL      = 10 * time.Minute
-	ssoExchangeTTL   = 60 * time.Second
-	ssoMaxPending    = 2048
-	ssoHTTPTimeout   = 10 * time.Second
-	ssoMaxRespBytes  = 1 << 20
-	ssoDiscoveryPath = "/.well-known/openid-configuration"
+	ssoStateTTL     = 10 * time.Minute
+	ssoExchangeTTL  = 60 * time.Second
+	ssoHTTPTimeout  = 10 * time.Second
+	ssoMaxRespBytes = 1 << 20
 )
 
+// ssoPendingState 授权跳转待完成上下文（存 DB，跨副本共享）。
 type ssoPendingState struct {
-	verifier  string
-	redirect  string
-	expiresAt time.Time
+	Verifier string `json:"verifier"`
+	Nonce    string `json:"nonce"`
+	Redirect string `json:"redirect"`
 }
 
+// ssoExchangeTicket 一次性 sso_code 换票票据（存 DB，跨副本共享）。
 type ssoExchangeTicket struct {
-	resp      *argus.AuthLoginResponse
-	expiresAt time.Time
+	Token     string `json:"token"`
+	Username  string `json:"username"`
+	Role      string `json:"role"`
+	Scope     string `json:"scope"`
+	ExpiresAt int64  `json:"expires_at"`
 }
 
 type ssoEndpoints struct {
 	authURL     string
 	tokenURL    string
 	userInfoURL string
-	fetchedAt   time.Time
 }
 
 type ssoManager struct {
-	mu        sync.Mutex
-	httpCli   *http.Client
-	states    map[string]ssoPendingState
-	exchanges map[string]ssoExchangeTicket
-	cached    *ssoEndpoints
+	mu      sync.Mutex
+	httpCli *http.Client
+	oidcFP  string
+	oidcCli *oidc.Client
+}
+
+// standardOIDCEnabled 判断 oidc provider 是否走标准 OIDC 协议（issuer 驱动 Discovery）。
+func standardOIDCEnabled(cfg config.SSOConfig) bool {
+	return strings.EqualFold(strings.TrimSpace(cfg.Provider), "oidc") &&
+		strings.TrimSpace(cfg.IssuerURL) != ""
+}
+
+// standardOIDC 返回标准 OIDC 客户端（按配置指纹缓存，配置变更时重建）。
+func (m *ssoManager) standardOIDC(cfg config.SSOConfig) (*oidc.Client, error) {
+	fp := strings.Join([]string{
+		cfg.IssuerURL, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURL,
+		cfg.EffectiveScopes(), cfg.AuthURL, cfg.TokenURL, cfg.UserInfoURL,
+	}, "\x00")
+	m.mu.Lock()
+	if m.oidcCli != nil && m.oidcFP == fp {
+		cli := m.oidcCli
+		m.mu.Unlock()
+		return cli, nil
+	}
+	m.mu.Unlock()
+	cli, err := oidc.New(oidc.Config{
+		IssuerURL:    cfg.IssuerURL,
+		ClientID:     cfg.ClientID,
+		ClientSecret: cfg.ClientSecret,
+		RedirectURL:  cfg.RedirectURL,
+		Scopes:       cfg.EffectiveScopes(),
+		AuthURL:      cfg.AuthURL,
+		TokenURL:     cfg.TokenURL,
+		UserInfoURL:  cfg.UserInfoURL,
+	})
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.oidcCli = cli
+	m.oidcFP = fp
+	m.mu.Unlock()
+	return cli, nil
 }
 
 func newSSOManager() *ssoManager {
-	return &ssoManager{
-		httpCli:   &http.Client{Timeout: ssoHTTPTimeout},
-		states:    map[string]ssoPendingState{},
-		exchanges: map[string]ssoExchangeTicket{},
-	}
+	return &ssoManager{httpCli: &http.Client{Timeout: ssoHTTPTimeout}}
 }
 
 func ssoManagerOf(s *Service) *ssoManager {
@@ -104,13 +143,8 @@ func ssoPublicConfig(s *Service) map[string]any {
 }
 
 func startSSOLogin(s *Service, ctx context.Context, redirectPath string) (string, error) {
-	if s.Cfg == nil || !s.Cfg.SSO.Enabled() {
-		return "", errors.New("企业 SSO 未启用")
-	}
-	mgr := ssoManagerOf(s)
-	ep, err := resolveSSOEndpoints(ctx, mgr, s.Cfg.SSO)
-	if err != nil {
-		return "", err
+	if s.Cfg == nil || !s.Cfg.SSO.Enabled() || s.Store == nil {
+		return "", errors.New("企业 SSO 或存储未就绪")
 	}
 	state, err := randomURLSafe(32)
 	if err != nil {
@@ -120,31 +154,57 @@ func startSSOLogin(s *Service, ctx context.Context, redirectPath string) (string
 	if err != nil {
 		return "", err
 	}
-	now := time.Now()
-	mgr.mu.Lock()
-	if len(mgr.states) >= ssoMaxPending {
-		for k, v := range mgr.states {
-			if now.After(v.expiresAt) {
-				delete(mgr.states, k)
-			}
+	mgr := ssoManagerOf(s)
+	pending := ssoPendingState{
+		Verifier: verifier,
+		Redirect: safeSSORedirectPath(redirectPath),
+	}
+	var target string
+	if standardOIDCEnabled(s.Cfg.SSO) {
+		nonce, err := randomURLSafe(32)
+		if err != nil {
+			return "", err
+		}
+		cli, err := mgr.standardOIDC(s.Cfg.SSO)
+		if err != nil {
+			return "", err
+		}
+		target, err = cli.AuthorizeURL(ctx, oidc.AuthRequest{State: state, Nonce: nonce, CodeVerifier: verifier})
+		if err != nil {
+			return "", err
+		}
+		pending.Nonce = nonce
+	} else {
+		ep, err := resolveSSOEndpoints(s.Cfg.SSO)
+		if err != nil {
+			return "", err
+		}
+		target, err = buildLegacyAuthorizeURL(ep.authURL, s.Cfg.SSO, state, verifier)
+		if err != nil {
+			return "", err
 		}
 	}
-	mgr.states[state] = ssoPendingState{
-		verifier:  verifier,
-		redirect:  safeSSORedirectPath(redirectPath),
-		expiresAt: now.Add(ssoStateTTL),
+	raw, err := json.Marshal(pending)
+	if err != nil {
+		return "", err
 	}
-	mgr.mu.Unlock()
+	if err := s.Store.Auths().PutSSOEphemeral(ctx, storage.SSOKindState, state, string(raw), ssoStateTTL); err != nil {
+		return "", fmt.Errorf("保存 SSO state 失败: %w", err)
+	}
+	return target, nil
+}
 
-	u, err := url.Parse(ep.authURL)
+// buildLegacyAuthorizeURL 生成 GitLab/GitHub OAuth2（或显式端点覆盖）授权地址。
+func buildLegacyAuthorizeURL(authURL string, cfg config.SSOConfig, state, verifier string) (string, error) {
+	u, err := url.Parse(authURL)
 	if err != nil {
 		return "", err
 	}
 	q := u.Query()
 	q.Set("response_type", "code")
-	q.Set("client_id", s.Cfg.SSO.ClientID)
-	q.Set("redirect_uri", s.Cfg.SSO.RedirectURL)
-	q.Set("scope", s.Cfg.SSO.EffectiveScopes())
+	q.Set("client_id", cfg.ClientID)
+	q.Set("redirect_uri", cfg.RedirectURL)
+	q.Set("scope", cfg.EffectiveScopes())
 	q.Set("state", state)
 	q.Set("code_challenge", pkceS256Challenge(verifier))
 	q.Set("code_challenge_method", "S256")
@@ -157,24 +217,43 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 		return "", "", errors.New("企业 SSO 或存储未就绪")
 	}
 	mgr := ssoManagerOf(s)
-	mgr.mu.Lock()
-	pending, ok := mgr.states[state]
-	delete(mgr.states, state) // 一次性消费防重放
-	mgr.mu.Unlock()
-	if !ok || time.Now().After(pending.expiresAt) {
+	rawPending, ok, err := s.Store.Auths().ConsumeSSOEphemeral(ctx, storage.SSOKindState, state)
+	if err != nil {
+		return "", "", fmt.Errorf("读取 SSO state 失败: %w", err)
+	}
+	if !ok {
 		return "", "", errors.New("SSO state 无效或已过期，请重新发起登录")
 	}
-	ep, err := resolveSSOEndpoints(ctx, mgr, s.Cfg.SSO)
-	if err != nil {
-		return "", "", err
+	var pending ssoPendingState
+	if err := json.Unmarshal([]byte(rawPending), &pending); err != nil {
+		return "", "", errors.New("SSO state 载荷损坏，请重新发起登录")
 	}
-	accessTok, err := exchangeOAuthToken(ctx, mgr.httpCli, ep.tokenURL, s.Cfg.SSO, code, pending.verifier)
-	if err != nil {
-		return "", "", err
-	}
-	ident, err := fetchSSOIdentity(ctx, mgr.httpCli, ep.userInfoURL, accessTok)
-	if err != nil {
-		return "", "", err
+	var ident ssoUserIdentity
+	if standardOIDCEnabled(s.Cfg.SSO) {
+		cli, cerr := mgr.standardOIDC(s.Cfg.SSO)
+		if cerr != nil {
+			return "", "", cerr
+		}
+		_, oid, cerr := cli.ExchangeIdentity(ctx, oidc.ExchangeRequest{
+			Code: code, CodeVerifier: pending.Verifier, Nonce: pending.Nonce,
+		})
+		if cerr != nil {
+			return "", "", cerr
+		}
+		ident = ssoUserIdentity{username: oid.Username, email: oid.Email}
+	} else {
+		ep, cerr := resolveSSOEndpoints(s.Cfg.SSO)
+		if cerr != nil {
+			return "", "", cerr
+		}
+		accessTok, cerr := exchangeOAuthToken(ctx, mgr.httpCli, ep.tokenURL, s.Cfg.SSO, code, pending.Verifier)
+		if cerr != nil {
+			return "", "", cerr
+		}
+		ident, cerr = fetchSSOIdentity(ctx, mgr.httpCli, ep.userInfoURL, accessTok)
+		if cerr != nil {
+			return "", "", cerr
+		}
 	}
 	if !ssoEmailDomainAllowed(ident.email, s.Cfg.SSO.AllowedDomains) {
 		s.audit(ctx, "auth.sso_denied", "username", ident.username, "reason", "email_domain_denied")
@@ -197,30 +276,39 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 	if err != nil {
 		return "", "", err
 	}
-	mgr.mu.Lock()
-	mgr.exchanges[exchCode] = ssoExchangeTicket{
-		resp: &argus.AuthLoginResponse{
-			Token: tok, Username: u.Username, Role: u.Role,
-			Scope: storage.RoleToScope(u.Role), ExpiresAt: sess.ExpiresAt.Unix(),
-		},
-		expiresAt: time.Now().Add(ssoExchangeTTL),
+	ticket := ssoExchangeTicket{
+		Token: tok, Username: u.Username, Role: u.Role,
+		Scope: storage.RoleToScope(u.Role), ExpiresAt: sess.ExpiresAt.Unix(),
 	}
-	mgr.mu.Unlock()
-	return exchCode, pending.redirect, nil
+	rawTicket, err := json.Marshal(ticket)
+	if err != nil {
+		return "", "", err
+	}
+	if err := s.Store.Auths().PutSSOEphemeral(ctx, storage.SSOKindExchange, exchCode, string(rawTicket), ssoExchangeTTL); err != nil {
+		return "", "", fmt.Errorf("保存 SSO 换票票据失败: %w", err)
+	}
+	return exchCode, pending.Redirect, nil
 }
 
-func consumeSSOExchange(s *Service, code string) (*argus.AuthLoginResponse, bool) {
+func consumeSSOExchange(ctx context.Context, s *Service, code string) (*argus.AuthLoginResponse, bool) {
 	code = strings.TrimSpace(code)
-	if code == "" {
+	if code == "" || s == nil || s.Store == nil {
 		return nil, false
 	}
-	mgr := ssoManagerOf(s)
-	mgr.mu.Lock()
-	ticket, ok := mgr.exchanges[code]
-	delete(mgr.exchanges, code)
-	mgr.mu.Unlock()
-	if !ok || time.Now().After(ticket.expiresAt) || ticket.resp == nil {
+	raw, ok, err := s.Store.Auths().ConsumeSSOEphemeral(ctx, storage.SSOKindExchange, code)
+	if err != nil {
+		s.log().Warn("argus.auth.sso_exchange_failed", "error", err.Error())
 		return nil, false
 	}
-	return ticket.resp, true
+	if !ok {
+		return nil, false
+	}
+	var ticket ssoExchangeTicket
+	if err := json.Unmarshal([]byte(raw), &ticket); err != nil || ticket.Token == "" {
+		return nil, false
+	}
+	return &argus.AuthLoginResponse{
+		Token: ticket.Token, Username: ticket.Username, Role: ticket.Role,
+		Scope: ticket.Scope, ExpiresAt: ticket.ExpiresAt,
+	}, true
 }

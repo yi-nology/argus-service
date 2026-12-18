@@ -178,7 +178,9 @@ func autoMigrateModels() []any {
 		// #16 后半 ReviewPolicy（审查策略工作副本/版本快照/仓库绑定；消费在 service/runner）。
 		&ReviewPolicy{}, &ReviewPolicyVersion{}, &ReviewPolicyBinding{},
 		// V14-a 分布式执行平面：任务执行租约（领取授租 + 心跳续约 + epoch 围栏）。
-		&ExecLease{}}
+		&ExecLease{},
+		// 企业 SSO 一次性状态/换票票据（跨副本共享，多副本登录必需）。
+		&SSOEphemeral{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。
