@@ -31,18 +31,6 @@ const SingleFileMaxChars = 8000
 // totalTruncNote 总量预算触顶时的行内截断注记（Prepare 与 PrepareIncremental 共用）。
 const totalTruncNote = "\n…（总量截断）"
 
-// singleFileLimit 按总量推导单文件上限：总量/50，不低于全局下限。
-func singleFileLimit(totalLimit int) int {
-	if totalLimit <= 0 {
-		return SingleFileMaxChars
-	}
-	n := totalLimit / 50
-	if n < SingleFileMaxChars {
-		n = SingleFileMaxChars
-	}
-	return n
-}
-
 // noisePatKind 预分类后的噪声模式类别（init 一次，免每次调用重新分派）。
 type noisePatKind byte
 
@@ -275,6 +263,8 @@ func (d *diffBuild) addText(entry plugin.DiffFile, f *model.ChangedFile) {
 			text += totalTruncNote
 			rc = max(d.remaining-hrc, 0) + utf8.RuneCountInString(totalTruncNote)
 			d.dc.Truncated = true
+			// #239 文件内容腰斩：分片补审不覆盖文件内截断。
+			d.dc.PartialTruncated = true
 		}
 		d.remaining -= rc + hrc
 	}

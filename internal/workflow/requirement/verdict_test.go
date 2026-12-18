@@ -230,6 +230,32 @@ func TestJudgeAndGateLLMFailoverGate(t *testing.T) {
 	}
 }
 
+// #239 分片补审覆盖全部未审文件后：diff_truncated 不再触发 R5.C 降级，
+// 洁净大 MR 仍可拿到 APPROVE。
+func TestJudgeAndGateShardCoveredTruncationPasses(t *testing.T) {
+	w := &Workflow{CompletenessPolicy: plugin.CompletenessDemote, llmFailoverBase: obs.LLMFailoverTotal()}
+	ran := []dispatch.Outcome{{Name: "correctness"}}
+	task := plugin.Task{
+		PR:   plugin.PRContext{Platform: "gitea"},
+		Kind: "code_review",
+		Diff: &plugin.DiffContext{
+			Text:       "x",
+			Truncated:  true,
+			Unreviewed: []string{"big.go"},
+			Omitted:    []plugin.DiffChunk{{Path: "big.go", Text: "x"}},
+		},
+	}
+	w.diffShardCovered = map[string]bool{"big.go": true}
+	verdict, rule, comp := w.judgeAndGate(context.Background(), task, nil,
+		&plugin.ComplianceReport{}, &plugin.MergedFindings{}, nil, ran, nil, nil)
+	if comp == nil || !comp.OK {
+		t.Fatalf("分片全覆盖后完备性应通过: %+v", comp)
+	}
+	if verdict != VerdictApprove || rule != "R5.5" {
+		t.Fatalf("分片全覆盖不应 R5.C 降级: %s/%s（期望 approve/R5.5）", verdict, rule)
+	}
+}
+
 // TestJudgeAndGateVisualCommentOnly 批 G 误报控制（spec §2.3）：visual_check
 // 任务 verdict 上限 comment——high 意见驱动的 request_changes 被钳制为
 // comment/R5.G + Degraded 注明（人工终审）；code_review 不受影响。

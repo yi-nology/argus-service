@@ -1,11 +1,28 @@
 package reporttmpl
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// skillChecksum 计算 SKILL.md 的真实内容校验和：剥离自带 checksum 的版本注释行
+// （自引用）后取 sha256 前 16 hex。
+func skillChecksum(text string) string {
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		if strings.HasPrefix(strings.TrimSpace(ln), "<!-- review-playbook ") {
+			continue
+		}
+		kept = append(kept, ln)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(kept, "\n")))
+	return hex.EncodeToString(sum[:])[:16]
+}
 
 // #218/#223 漂移核对：prompt（R4 注入段 + analyst 综合段）与受控 skill 文件必须
 // 共用同一套 12 类坏味词表与关键锚点；任一侧删掉检查项即红。
@@ -54,5 +71,25 @@ func TestReviewPlaybookSkillAnchorDrift(t *testing.T) {
 	}
 	if !ContainsSmellCheckpoint(text) {
 		t.Error("skills/review-playbook/SKILL.md 未覆盖 12 类坏味词表")
+	}
+}
+
+// #241 校验和必须是真实内容哈希（而非手写常量互抄）：改 SKILL.md 忘同步
+// 版本/校验和即红。
+func TestReviewPlaybookChecksumMatchesSkillContent(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "skills", "review-playbook", "SKILL.md"))
+	if err != nil {
+		t.Fatalf("受控 skill 文件缺失: %v", err)
+	}
+	text := string(raw)
+	got := skillChecksum(text)
+	if got != ReviewPlaybookChecksum {
+		t.Fatalf("SKILL.md 实际校验和 %s != ReviewPlaybookChecksum %s（须同步版本/校验和）", got, ReviewPlaybookChecksum)
+	}
+	if !strings.Contains(text, "checksum: "+got) {
+		t.Errorf("SKILL.md 头部注释未写实际校验和 %s", got)
+	}
+	if !strings.Contains(text, "version: "+ReviewPlaybookVersion) {
+		t.Errorf("SKILL.md 头部注释未写版本 %s", ReviewPlaybookVersion)
 	}
 }
