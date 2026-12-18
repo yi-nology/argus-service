@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -98,5 +99,35 @@ func TestSSOEphemeralTwoInstances(t *testing.T) {
 	}
 	if p, ok, err := b.Auths().ConsumeSSOEphemeral(ctx, SSOKindState, "shared-state"); err != nil || !ok || p != "p" {
 		t.Fatalf("跨 Store 消费失败: ok=%v p=%q err=%v", ok, p, err)
+	}
+}
+
+func TestUserSSOSubjectBinding(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "binding.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	auths := st.Auths()
+	u := &User{Username: "alice", Role: RoleViewer, Salt: "s", PasswordHash: "h"}
+	if err := auths.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auths.GetUserBySSOSubject(ctx, "https://zeus.example", "sub-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("未绑定应 ErrNotFound, got %v", err)
+	}
+	if ok, err := auths.BindSSOSubject(ctx, u.ID, "https://zeus.example", "sub-1"); err != nil || !ok {
+		t.Fatalf("首次绑定失败: ok=%v err=%v", ok, err)
+	}
+	got, err := auths.GetUserBySSOSubject(ctx, "https://zeus.example", "sub-1")
+	if err != nil || got.ID != u.ID {
+		t.Fatalf("按 subject 查用户失败: got=%+v err=%v", got, err)
+	}
+	if ok, err := auths.BindSSOSubject(ctx, u.ID, "https://zeus.example", "sub-2"); err != nil || ok {
+		t.Fatalf("已绑定用户不得被其他 sub 覆盖: ok=%v err=%v", ok, err)
+	}
+	if _, err := auths.GetUserBySSOSubject(ctx, "https://other.example", "sub-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("issuer 不同不得命中: %v", err)
 	}
 }

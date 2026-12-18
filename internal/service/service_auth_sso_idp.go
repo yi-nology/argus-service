@@ -21,6 +21,9 @@ import (
 type ssoUserIdentity struct {
 	username string
 	email    string
+	// issuer/subject 标准 OIDC 稳定身份（(iss, sub)）；传统 OAuth2 流程为空。
+	issuer  string
+	subject string
 }
 
 func resolveSSOEndpoints(cfg config.SSOConfig) (ssoEndpoints, error) {
@@ -157,10 +160,42 @@ func ssoEmailDomainAllowed(email string, allowed []string) bool {
 	return false
 }
 
-func findOrProvisionSSOUser(ctx context.Context, st *storage.Store, username, defaultRole string) (*storage.User, error) {
-	u, err := st.Auths().GetUserByUsername(ctx, username)
+func findOrProvisionSSOUser(ctx context.Context, st *storage.Store, ident ssoUserIdentity, defaultRole string) (*storage.User, error) {
+	auths := st.Auths()
+	issuer, subject := strings.TrimSpace(ident.issuer), strings.TrimSpace(ident.subject)
+	subjectBound := issuer != "" && subject != ""
+	if subjectBound {
+		// (iss, sub) 优先：稳定身份命中的账号直接复用（preferred_username 变更不影响）。
+		if u, err := auths.GetUserBySSOSubject(ctx, issuer, subject); err == nil && u != nil {
+			return u, nil
+		} else if !errors.Is(err, storage.ErrNotFound) {
+			return nil, err
+		}
+	}
+	u, err := auths.GetUserByUsername(ctx, ident.username)
 	if err == nil && u != nil {
-		return u, nil
+		if !subjectBound {
+			return u, nil
+		}
+		if u.SSOIssuer == issuer && u.SSOSubject == subject {
+			return u, nil
+		}
+		if u.SSOIssuer != "" || u.SSOSubject != "" {
+			return nil, errors.New("该账号已绑定其他 SSO 身份")
+		}
+		// 存量本地账号首次 SSO 登录：原子首绑（CAS），并发下只有一个身份能绑定成功。
+		bound, berr := auths.BindSSOSubject(ctx, u.ID, issuer, subject)
+		if berr != nil {
+			return nil, berr
+		}
+		if bound {
+			u.SSOIssuer, u.SSOSubject = issuer, subject
+			return u, nil
+		}
+		if u2, gerr := auths.GetUserBySSOSubject(ctx, issuer, subject); gerr == nil && u2 != nil {
+			return u2, nil
+		}
+		return nil, errors.New("该账号已绑定其他 SSO 身份")
 	}
 	if !errors.Is(err, storage.ErrNotFound) {
 		return nil, err
@@ -174,12 +209,20 @@ func findOrProvisionSSOUser(ctx context.Context, st *storage.Store, username, de
 		return nil, err
 	}
 	created := &storage.User{
-		Username:     username,
+		Username:     ident.username,
 		Role:         defaultRole,
 		Salt:         salt,
 		PasswordHash: storage.HashPassword(salt, randPwd),
+		SSOIssuer:    issuer,
+		SSOSubject:   subject,
 	}
-	if cerr := st.Auths().CreateUser(ctx, created); cerr != nil {
+	if cerr := auths.CreateUser(ctx, created); cerr != nil {
+		// 并发首登竞争：另一请求可能已按同一 (iss, sub) 建号。
+		if subjectBound {
+			if u2, gerr := auths.GetUserBySSOSubject(ctx, issuer, subject); gerr == nil && u2 != nil {
+				return u2, nil
+			}
+		}
 		return nil, cerr
 	}
 	return created, nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -35,6 +36,12 @@ func RegisterSSORoutes(h *server.Hertz, s *Service) {
 		})
 		code := c.Query("code")
 		state := c.Query("state")
+		if errCode := strings.TrimSpace(c.Query("error")); errCode != "" {
+			discardSSOState(ctx, s, state)
+			s.log().Warn("argus.auth.sso_callback_error", "error", errCode)
+			c.Redirect(http.StatusFound, []byte("/login?sso_error="+url.QueryEscape(ssoCallbackErrorMessage(errCode, c.Query("error_description")))))
+			return
+		}
 		if code == "" || state == "" {
 			c.Redirect(http.StatusFound, []byte("/login?sso_error="+url.QueryEscape("授权回调缺少 code 或 state")))
 			return

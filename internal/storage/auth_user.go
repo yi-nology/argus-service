@@ -69,11 +69,15 @@ type User struct {
 	Role     string `gorm:"column:role;size:16;not null"`
 	// PasswordHash scrypt/sha256(salt+password) 十六进制（最小集用 sha256+salt；
 	// 生产建议升级 argon2——见 docs 注释）。
-	PasswordHash string    `gorm:"column:password_hash;size:128;not null"`
-	Salt         string    `gorm:"column:salt;size:32;not null"`
-	Disabled     bool      `gorm:"column:disabled;default:false"`
-	CreatedAt    time.Time `gorm:"column:created_at"`
-	UpdatedAt    time.Time `gorm:"column:updated_at"`
+	PasswordHash string `gorm:"column:password_hash;size:128;not null"`
+	Salt         string `gorm:"column:salt;size:32;not null"`
+	Disabled     bool   `gorm:"column:disabled;default:false"`
+	// SSOIssuer/SSOSubject 标准 OIDC 身份绑定：(iss, sub) 稳定不可变，空 = 未绑定。
+	// 首次按用户名匹配后自动绑定，防止同名 preferred_username 映射到其他 SSO 身份。
+	SSOIssuer  string    `gorm:"column:sso_issuer;size:255;not null;default:''"`
+	SSOSubject string    `gorm:"column:sso_subject;size:255;not null;default:''"`
+	CreatedAt  time.Time `gorm:"column:created_at"`
+	UpdatedAt  time.Time `gorm:"column:updated_at"`
 }
 
 func (User) TableName() string { return "users" }

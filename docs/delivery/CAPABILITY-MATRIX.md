@@ -51,7 +51,7 @@
 
 - **CI 双面**：GitHub 合并门读 **Commit Statuses + Check Runs** 双面取最坏（T16 补齐，Actions-only 不再误阻断）；其余平台以 Commit Statuses 为准（Gitee 适配层已折 check runs 进 statuses）。
 - **无 CI 的仓库不能经门合并**：有意设计（与「审查完成 ≠ 可合并」一致）。
-- **OAuth 登录（GitHub/Gitee）**：未实现；当前为用户名密码会话 + 邀请制。SSO/SCIM 不在范围。
+- **企业 SSO**：支持标准 OIDC（Discovery/JWKS/RS256 ID Token/PKCE/nonce，按 `(iss, sub)` 绑定账号）与 GitLab/GitHub OAuth2；第三方个人号登录（GitHub/Gitee）与 SCIM 不在范围。
 - **PostgreSQL RLS / HA 配额**：无；多租户在应用层与复合主键。
 - **容器回滚不能撤销已发生的远端 commit/merge**：远端回退只能平台 revert。
 

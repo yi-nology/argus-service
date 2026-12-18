@@ -55,6 +55,7 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	var lastNonce string
 	var userEmail = "alice@corp.example"
 	var userName = "alice"
+	var userSub = "user-1"
 	var mu sync.Mutex
 
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,11 +102,11 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 				return
 			}
 			mu.Lock()
-			name, email := userName, userEmail
+			name, email, sub := userName, userEmail, userSub
 			mu.Unlock()
 			now := time.Now().Unix()
 			idToken := signTestJWT(t, key, map[string]any{
-				"iss": base, "sub": "user-1", "aud": "argus-client",
+				"iss": base, "sub": sub, "aud": "argus-client",
 				"exp": now + 300, "iat": now, "nonce": nonce,
 				"preferred_username": name, "email": email,
 			})
@@ -119,10 +120,10 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 				return
 			}
 			mu.Lock()
-			name, email := userName, userEmail
+			name, email, sub := userName, userEmail, userSub
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]string{
-				"sub":                "user-1",
+				"sub":                sub,
 				"preferred_username": name,
 				"email":              email,
 			})
@@ -220,6 +221,7 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	mu.Lock()
 	userName = "outsider"
 	userEmail = "outsider@evil.org"
+	userSub = "user-out"
 	mu.Unlock()
 	wLogin2 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
 	loc2, _ := url.Parse(wLogin2.Header().Get("Location"))
@@ -232,8 +234,61 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 		t.Fatalf("非白名单邮箱域名应被拦截并带 sso_error: %s", wCb2.Header().Get("Location"))
 	}
 
-	// 校验用户 alice 确已 JIT 落库且为非禁用态
-	if u, err := store.Auths().GetUserByUsername(context.Background(), "alice"); err != nil || u.Role != "operator" {
-		t.Fatalf("JIT 建号验证失败: u=%+v err=%v", u, err)
+	// 校验用户 alice 确已 JIT 落库且绑定 (iss, sub)
+	u, err := store.Auths().GetUserByUsername(context.Background(), "alice")
+	if err != nil || u.Role != "operator" || u.SSOIssuer != idp.URL || u.SSOSubject != "user-1" {
+		t.Fatalf("JIT 建号/身份绑定验证失败: u=%+v err=%v", u, err)
+	}
+
+	// 6. 同用户名但不同 sub 必须拒绝（防同名 preferred_username 账号劫持）
+	mu.Lock()
+	userName = "alice"
+	userEmail = "alice@corp.example"
+	userSub = "user-2"
+	mu.Unlock()
+	wLogin3 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loc3, _ := url.Parse(wLogin3.Header().Get("Location"))
+	mu.Lock()
+	lastChallenge = loc3.Query().Get("code_challenge")
+	lastNonce = loc3.Query().Get("nonce")
+	mu.Unlock()
+	wCb3 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-3&state="+url.QueryEscape(loc3.Query().Get("state")), nil)
+	loc3cb, _ := url.Parse(wCb3.Header().Get("Location"))
+	if se := loc3cb.Query().Get("sso_error"); !strings.Contains(se, "已绑定其他 SSO 身份") {
+		t.Fatalf("同名不同 sub 应被拒绝，got Location=%s", wCb3.Header().Get("Location"))
+	}
+
+	// 7. 同 subject 更换 preferred_username 仍命中原账号（sub 优先于用户名）
+	mu.Lock()
+	userName = "alice-renamed"
+	userSub = "user-1"
+	mu.Unlock()
+	wLogin4 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loc4, _ := url.Parse(wLogin4.Header().Get("Location"))
+	mu.Lock()
+	lastChallenge = loc4.Query().Get("code_challenge")
+	lastNonce = loc4.Query().Get("nonce")
+	mu.Unlock()
+	wCb4 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-4&state="+url.QueryEscape(loc4.Query().Get("state")), nil)
+	cb4, _ := url.Parse(wCb4.Header().Get("Location"))
+	if cb4.Query().Get("sso_code") == "" {
+		t.Fatalf("同 sub 换用户名应登录成功: %s", wCb4.Header().Get("Location"))
+	}
+
+	// 8. OP 回跳 error 参数：带清晰错误并消费 state 防重放
+	wLogin5 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loc5, _ := url.Parse(wLogin5.Header().Get("Location"))
+	errState := loc5.Query().Get("state")
+	wErr := ut.PerformRequest(h2.Engine, "GET",
+		"/auth/sso/callback?error=access_denied&error_description=user+denied&state="+url.QueryEscape(errState), nil)
+	errLoc, _ := url.Parse(wErr.Header().Get("Location"))
+	if se := errLoc.Query().Get("sso_error"); !strings.Contains(se, "access_denied") {
+		t.Fatalf("error 回调应透传错误码: %s", wErr.Header().Get("Location"))
+	}
+	wReuse := ut.PerformRequest(h2.Engine, "GET",
+		"/auth/sso/callback?code=auth-code-5&state="+url.QueryEscape(errState), nil)
+	reuseLoc, _ := url.Parse(wReuse.Header().Get("Location"))
+	if !strings.Contains(reuseLoc.Query().Get("sso_error"), "state 无效") {
+		t.Fatalf("error 回调后 state 应已消费: %s", wReuse.Header().Get("Location"))
 	}
 }

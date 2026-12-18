@@ -26,6 +26,7 @@
 | [`ops/compaction-playbook.md`](ops/compaction-playbook.md) | 现行 | 上下文压缩处置手册 |
 | [`ops/eval-baseline.md`](ops/eval-baseline.md) | 现行 | 评测基线口径 |
 | [`ops/skills-release.md`](ops/skills-release.md) | 现行 | Skills 发布管理 |
+| [`ops/sso-oidc.md`](ops/sso-oidc.md) | 现行 | 企业 SSO / 标准 OIDC 对接（配置/安全/内部 CA） |
 
 ## Delivery（交付口径 · T6）
 
