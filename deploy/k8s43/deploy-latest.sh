@@ -105,10 +105,12 @@ if [ "$DRY_RUN" -eq 0 ]; then
     *) echo "readyz 冒烟失败: ${READY}" >&2; exit 1 ;;
   esac
   VER="$(kubectl -n "$NS" exec deploy/argus -- sh -c 'wget -qO- http://127.0.0.1:8899/version')"
-  case "$VER" in
-    *""version":"${TAG}""*) say "version OK: ${TAG}" ;;
-    *) echo "version 冒烟失败（期望 ${TAG}）: ${VER}" >&2; exit 1 ;;
-  esac
+  if printf '%s' "$VER" | grep -qF "\"version\":\"${TAG}\""; then
+    say "version OK: ${TAG}"
+  else
+    echo "version 冒烟失败（期望 ${TAG}）: ${VER}" >&2
+    exit 1
+  fi
   AH="$(kubectl -n "$NS" exec deploy/argus-archify -- sh -c 'wget -qO- http://127.0.0.1:3100/healthz')"
   case "$AH" in
     *'"ok":true'*) say "archify healthz OK" ;;
