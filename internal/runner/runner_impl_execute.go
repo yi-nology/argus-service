@@ -228,7 +228,7 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		_, ferr := finishTask(r, ctx, terminalWrite{
 			Task: task, Cause: causeStale,
 			FailReason: "结果过期：该 PR 已有更晚创建的任务接管本次审查，已提前终止以节省预算",
-			Tokens: used, Announce: true,
+			Tokens:     used, Announce: true,
 		})
 		if ferr != nil {
 			r.Log.Warn("argus.runner.finish_failed", "task", task.ID, "error", ferr.Error())
