@@ -109,17 +109,16 @@ func alignChecksToSpec(spec *plugin.RequirementSpec, report *plugin.ComplianceRe
 	if report == nil || spec == nil {
 		return 0, 0
 	}
-	known := make(map[string]bool, len(spec.ACs))
-	for _, ac := range spec.ACs {
-		known[ac.ID] = true
-	}
+	known := knownACIDs(spec)
 	kept := make([]plugin.ACCheck, 0, len(spec.ACs))
 	byID := map[string]int{} // ID → kept 下标
 	for _, c := range report.Checks {
-		if !known[c.ID] {
+		id, ok := known[canonicalACID(c.ID)]
+		if !ok {
 			dropped++
 			continue
 		}
+		c.ID = id
 		switch c.Status {
 		case plugin.ACImplemented, plugin.ACPartial, plugin.ACMissing, plugin.ACUnverifiable:
 			if i, dup := byID[c.ID]; dup {
@@ -222,9 +221,22 @@ func validEvidencePaths(e string) []string {
 		if j := strings.IndexAny(path, " \t"); j > 0 {
 			path = path[:j]
 		}
+		if path = normalizeEvidencePath(path); path == "" {
+			continue
+		}
 		paths = append(paths, path)
 	}
 	return paths
+}
+
+// normalizeEvidencePath 去掉证据路径外层装饰符（反引号/引号）与 ./ 前缀——
+// 模型常把路径写成 `src/a.go:12` 或 ./src/a.go:12，装饰符会让范围校验误判。
+func normalizeEvidencePath(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.Trim(p, "`'\"“”")
+	p = strings.TrimPrefix(p, "./")
+	p = strings.TrimPrefix(p, "/")
+	return strings.TrimSpace(p)
 }
 
 // EnforceEvidenceScoped 防线 #2 + 证据指向校验（深挖修复）：implemented/partial
