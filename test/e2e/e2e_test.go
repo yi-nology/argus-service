@@ -243,8 +243,10 @@ func TestScenario08_Staleness_OlderTaskCannotOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskA := s.waitForStatus(t, respA.TaskId, "stale")
-	if taskA.Verdict == "" && taskA.Report == "" {
-		t.Fatal("stale 任务仍应有完整结果入库")
+	// 更晚任务接管后旧任务提前中止（节省重复审查成本），不再要求完整报告；
+	// 核心不变量仍是 stale 且不回帖/不覆盖 review_targets。
+	if !strings.Contains(taskA.FailReason, "更晚") {
+		t.Fatalf("stale 任务应带接管过期说明: %+v", taskA)
 	}
 	created, _, _, _ := s.fake.snapshot()
 	if created != 0 {

@@ -6,6 +6,8 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 
 	"github.com/oagentkit/llm"
 
@@ -83,7 +85,32 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	if err := r.checkCancelled(ctx, task); err != nil {
 		return nil, nil, err
 	}
-	out, err := runWorkflowByMode(ctx, task, wf, &ptask, budget, knobs)
+	// 阶段级接管检查：PR 推新提交后同 PR 更晚任务已存在时，在进入下一阶段
+	// （R2/R3/R4/R5…）前立刻取消本任务 ctx 并提前收口——旧任务不再白跑后续
+	// 高成本阶段（线上 !228 旧任务白烧 566 万 tokens）。仅在阶段边界检查，
+	// 不打断进行中的单次 LLM 调用；兜底仍由发布前 staleness 门控负责。
+	var superseded atomic.Bool
+	stageCtx, cancelStage := context.WithCancel(ctx)
+	defer cancelStage()
+	origStage := wf.OnStage
+	wf.OnStage = func(stage string) {
+		if origStage != nil {
+			origStage(stage)
+		}
+		if superseded.Load() {
+			return
+		}
+		if err := r.checkCancelled(ctx, task); errors.Is(err, ErrTaskSuperseded) {
+			superseded.Store(true)
+			cancelStage()
+		}
+	}
+	defer func() { wf.OnStage = origStage }()
+
+	out, err := runWorkflowByMode(stageCtx, task, wf, &ptask, budget, knobs)
+	if superseded.Load() {
+		return nil, nil, ErrTaskSuperseded
+	}
 	if err != nil {
 		return nil, nil, err
 	}

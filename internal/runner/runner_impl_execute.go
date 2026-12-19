@@ -217,6 +217,24 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 			"action", "控制面已置 failed，跳过终态写入/公告/重试")
 		return
 	}
+	if errors.Is(runErr, ErrTaskSuperseded) {
+		// 同 PR 已有更晚正式任务接管：提前终止落 stale（不排期重试），避免白跑完整审查。
+		used := 0
+		if budget != nil {
+			used = budget.Used()
+		}
+		r.Log.Info("argus.runner.task_superseded", "task", task.ID,
+			"tokens", used, "action", "同 PR 已有更晚任务接管，提前终止并落 stale")
+		_, ferr := finishTask(r, ctx, terminalWrite{
+			Task: task, Cause: causeStale,
+			FailReason: "结果过期：该 PR 已有更晚创建的任务接管本次审查，已提前终止以节省预算",
+			Tokens: used, Announce: true,
+		})
+		if ferr != nil {
+			r.Log.Warn("argus.runner.finish_failed", "task", task.ID, "error", ferr.Error())
+		}
+		return
+	}
 	if ctx.Err() != nil {
 		// 停机/接管硬取消（非 OOM）：主动回队 pending 且不消耗 attempt——旧实现
 		// 留 running 等心跳过期复位，每次发布打断都递增 attempt，发布频繁时

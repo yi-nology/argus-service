@@ -21,6 +21,11 @@ import (
 // info 日志——终态已由控制面写入，rerun 侧不得再写终态/公告/安排重试。
 var ErrTaskCancelled = errors.New("runner: 任务已被操作员终止")
 
+// ErrTaskSuperseded 同 PR 已有更晚创建的正式任务接管审查（PR 推新提交等）：
+// 旧任务在检查点提前终止落 stale，不再白跑完整审查（线上 !228 旧任务白烧
+// 566 万 tokens 后仍被判 stale）。
+var ErrTaskSuperseded = errors.New("runner: 任务已被同 PR 更晚任务接管")
+
 // steerFireKey 协作中止触发器的 ctx 键（execute 注入）。
 type steerFireKey struct{}
 
@@ -52,6 +57,20 @@ func (r *Runner) checkCancelled(ctx context.Context, task *storage.Task) error {
 		// steer 吸收：先发协作中止，再报终止——下游能区分「被终止」与「进程挂了」。
 		fireSteer(ctx)
 		return ErrTaskCancelled
+	}
+	// 接管检查（与 poster staleness 门控同判据）：带 head 的在途任务若发现同 PR
+	// 已存在更晚创建的正式任务，立刻返回 ErrTaskSuperseded 提前退出——这是协作
+	// 优化不是正确性防线，查询失败 fail-open 继续跑，兜底仍由回帖前 staleness 门控。
+	if task.HeadSHA == "" {
+		return nil
+	}
+	newer, nerr := r.Store.HasNewerNonFailedTask(ctx, task.Platform, task.Owner, task.Repo, task.Number, task.ID, task.CreatedAt)
+	if nerr != nil {
+		r.Log.Warn("argus.runner.supersede_check_failed", "task", task.ID, "error", nerr.Error())
+		return nil
+	}
+	if newer {
+		return ErrTaskSuperseded
 	}
 	return nil
 }

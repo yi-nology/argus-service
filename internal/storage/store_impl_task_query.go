@@ -109,9 +109,11 @@ func listTasksByHead(s *Store, ctx context.Context, platform, owner, repo, numbe
 // （2026-12-05 审计：webhook 同 SHA 建 ci_analysis 可压掉审查结果）。
 func hasNewerNonFailedTask(s *Store, ctx context.Context, platform, owner, repo, number, taskID string, createdAt time.Time) (bool, error) {
 	var cnt int64
+	// dry_run 任务不回帖，不能作为"更晚接管"压掉正式审查（否则评测任务会把真实
+	// 审查结果静默置 stale）；只有会回帖的正式审查任务参与接管判定。
 	err := s.db.WithContext(ctx).Model(&Task{}).
-		Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND id <> ? AND created_at > ? AND kind IN ? AND status <> ? AND head_sha <> ''",
-			platform, owner, repo, number, taskID, createdAt, reviewKindList(), StatusFailed).
+		Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND id <> ? AND created_at > ? AND kind IN ? AND status <> ? AND head_sha <> '' AND dry_run = ?",
+			platform, owner, repo, number, taskID, createdAt, reviewKindList(), StatusFailed, false).
 		Count(&cnt).Error
 	return cnt > 0, err
 }
