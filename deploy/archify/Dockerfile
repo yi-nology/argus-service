@@ -14,6 +14,7 @@ WORKDIR /opt/archify
 RUN git clone --depth 1 --branch "${ARCHIFY_REF}" "${ARCHIFY_REPO}" /tmp/archify-src && \
     cp -a /tmp/archify-src/archify/. /opt/archify/ && \
     rm -rf /tmp/archify-src && \
+    node /opt/archify/bin/archify.mjs doctor && \
     chown -R 1000:1000 /opt/archify
 
 COPY deploy/archify/server.mjs /app/server.mjs
@@ -26,6 +27,11 @@ ENV ARCHIFY_HOST=0.0.0.0 \
     ARCHIFY_UPDATE_NOTICE_DISABLED=1
 
 EXPOSE 3100
+
+LABEL org.opencontainers.image.title="argus-archify" \
+      org.opencontainers.image.description="Argus 可选无状态 Archify 渲染与多语言结构诊断容器" \
+      org.opencontainers.image.source="https://github.com/yi-nology/argus-service" \
+      org.opencontainers.image.vendor="enjoydream"
 
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 \
     CMD wget -qO- http://127.0.0.1:3100/healthz || exit 1
