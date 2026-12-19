@@ -107,8 +107,8 @@ func retryFailedPlugins(w *Workflow, ctx context.Context, task plugin.Task, budg
 	if len(retrySel) == 0 {
 		return outcomes, skipped
 	}
-	if budget != nil && budget.Remaining() <= 0 {
-		return outcomes, append(skipped, "受限补审跳过：任务 token 预算已耗尽")
+	if ok, reason := retryBudgetOK(budget); !ok {
+		return outcomes, append(skipped, "受限补审跳过："+reason)
 	}
 	names := make([]string, 0, len(retrySel))
 	for _, s := range retrySel {

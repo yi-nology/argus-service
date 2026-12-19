@@ -43,6 +43,19 @@ var evidenceRefRe = regexp.MustCompile(
 		`|(?:^|[\s"'(\[（【、，；：])([\p{Han}][\p{Han}0-9._-]*/[\w\p{Han}./-]+\.[A-Za-z0-9]{1,8}:\d{1,6})`,
 )
 
+// evidenceAnchorRangeRe / evidenceAnchorRe 归一 GitHub 风格行号锚点
+// （src/a.go#L12、src/a.go:L12、src/a.go#L12-L15）为 :12 / :12-15。
+var (
+	evidenceAnchorRangeRe = regexp.MustCompile(`(?i)(?:#|:)L(\d+)-L(\d+)`)
+	evidenceAnchorRe      = regexp.MustCompile(`(?i)(?:#|:)L(\d+)`)
+)
+
+func normalizeEvidenceLineAnchors(s string) string {
+	s = evidenceAnchorRangeRe.ReplaceAllString(s, ":$1-$2")
+	s = evidenceAnchorRe.ReplaceAllString(s, ":$1")
+	return s
+}
+
 // ParseEvidenceRefs 从 Claim.Evidence 自由文本解析全部 file:line 引用。
 // 自由文本里可含叙述（"改动侧 file.go:12 与消费侧 x.go:34 不一致"）。
 // 返回空切片 = 无 file:line 形态引用（可能是纯文字差距说明）。
@@ -50,6 +63,7 @@ func ParseEvidenceRefs(s string) []EvidenceRef {
 	if s == "" {
 		return nil
 	}
+	s = normalizeEvidenceLineAnchors(s)
 	matches := evidenceRefRe.FindAllStringSubmatch(s, -1)
 	seen := map[string]bool{}
 	var refs []EvidenceRef

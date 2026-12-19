@@ -169,6 +169,19 @@ func alignChecksToSpec(spec *plugin.RequirementSpec, report *plugin.ComplianceRe
 
 var evidenceRe = regexp.MustCompile(`^\S+\.(go|js|ts|tsx|jsx|py|java|kt|rs|c|h|cpp|cc|php|rb|vue|sql|sh|yaml|yml|json|md|toml|xml|proto|mod|txt|cs|swift|m|scala|dart|ex|exs|groovy|bat|ps1)[:：][0-9]+(-[0-9]+)?$`)
 
+// evidenceAnchorRe / evidenceAnchorRangeRe 归一 GitHub 风格行号锚点
+// （file.go#L12、file.go:L12、file.go#L12-L15）为 file.go:12 / file.go:12-15。
+var (
+	evidenceAnchorRangeRe = regexp.MustCompile(`(?i)(?:#|:)L(\d+)-L(\d+)`)
+	evidenceAnchorRe      = regexp.MustCompile(`(?i)(?:#|:)L(\d+)`)
+)
+
+func normalizeEvidenceLineAnchors(s string) string {
+	s = evidenceAnchorRangeRe.ReplaceAllString(s, ":$1-$2")
+	s = evidenceAnchorRe.ReplaceAllString(s, ":$1")
+	return s
+}
+
 // ValidEvidence 判定证据字符串是否合法（file:line 格式）。
 // 支持 LLM 返回的多种格式：
 //   - 单条：config/config.go:72
@@ -195,7 +208,7 @@ func validEvidencePaths(e string) []string {
 	e = evidenceSepReplacer.Replace(e)
 	var paths []string
 	for _, part := range strings.FieldsFunc(e, evidencePartSep) {
-		part = strings.TrimSpace(part)
+		part = normalizeEvidenceLineAnchors(strings.TrimSpace(part))
 		if part == "" {
 			continue
 		}

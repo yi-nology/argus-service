@@ -32,3 +32,20 @@ func TestEnforceEvidenceScoped_PathDecorations(t *testing.T) {
 		t.Fatalf("伪造路径仍应降级: n=%d status=%s", n, rep.Checks[0].Status)
 	}
 }
+
+// TestEnforceEvidenceScoped_LineAnchors 支持 GitHub 风格 #L12 / :L12 / #L12-L15 行号锚点。
+func TestEnforceEvidenceScoped_LineAnchors(t *testing.T) {
+	changed := map[string]bool{"config/config.go": true, "pkg/a.go": true}
+	for _, ev := range []string{
+		"config/config.go#L72",
+		"pkg/a.go:L12",
+		"`config/config.go#L72-L75`",
+	} {
+		rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+			{ID: "AC-1", Status: plugin.ACImplemented, Evidence: ev},
+		}}
+		if n := EnforceEvidenceScoped(rep, changed); n != 0 || rep.Checks[0].Status != plugin.ACImplemented {
+			t.Fatalf("锚点证据 %q 不应降级: n=%d status=%s", ev, n, rep.Checks[0].Status)
+		}
+	}
+}

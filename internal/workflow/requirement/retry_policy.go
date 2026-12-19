@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/oagentkit/llm"
+
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
@@ -53,4 +55,25 @@ func retrySkipReason(err error) string {
 		}
 	}
 	return "疑似配置/鉴权错误，重试无法自愈"
+}
+
+// retryBudgetOK 受限补审预算余量门：nil/limit<=0（无界）允许；剩余 <=0 拒绝；
+// 剩余不足总额 10% 也拒绝——避免把最后零头预算交给可能再消耗数十万 token 的
+// 重型插件重试。返回 (是否允许, 拒绝原因)。
+func retryBudgetOK(budget *llm.Budget) (bool, string) {
+	if budget == nil {
+		return true, ""
+	}
+	limit := budget.Limit()
+	if limit <= 0 {
+		return true, "" // 无界预算
+	}
+	rem := budget.Remaining()
+	if rem <= 0 {
+		return false, "任务 token 预算已耗尽"
+	}
+	if rem < limit/10 {
+		return false, "剩余 token 预算不足 10%，避免重试放大成本"
+	}
+	return true, ""
 }
