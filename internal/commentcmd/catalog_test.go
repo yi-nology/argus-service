@@ -64,6 +64,28 @@ func TestExtractInfoCommands(t *testing.T) {
 	}
 }
 
+// TestHelpText_Usability 手册按场景分组、所有指令都有示例、模板与 fp 治理链路可发现。
+func TestHelpText_Usability(t *testing.T) {
+	out := HelpText(true)
+	for _, want := range []string{
+		"审查与测试", "问答与说明", "修复与误报治理",
+		"standard", "analyst", "minimal",
+		"recheck fp:短码", "suppress fp:短码", "restore fp:短码",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("手册缺易用性要素 %q", want)
+		}
+	}
+	for _, c := range cmdCatalog {
+		if c.example != "" && !strings.Contains(out, c.example) {
+			t.Errorf("手册缺指令 %q 的示例 %q", c.word, c.example)
+		}
+	}
+	if strings.Contains(HelpText(false), "fix 未启用") == false {
+		t.Error("fixEnabled=false 仍应标注未启用")
+	}
+}
+
 // TestHelpText_CoversCatalog help 手册目录全覆盖（每条指令的用法与说明必须出现在
 // 手册里，防 help 漏项）；fixEnabled=false 时标注未启用。
 func TestHelpText_CoversCatalog(t *testing.T) {

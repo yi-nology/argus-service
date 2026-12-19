@@ -30,6 +30,7 @@ type ACCheckView struct {
 	Text   string
 	Status string // implemented|partial|missing|unverifiable
 	Evid   string // 证据 file:line 或差距说明
+	Note   string // 判定/降级原因（Detail；非 implemented 且有独立说明时随证据展示）
 }
 
 // Icon 状态图标。

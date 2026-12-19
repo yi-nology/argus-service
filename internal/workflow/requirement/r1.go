@@ -53,8 +53,8 @@ func (w *Workflow) ParseRequirement(ctx context.Context, task plugin.Task) (*plu
 	return parseRequirement(w, ctx, task)
 }
 
-// collectReqSegments 需求段收集：PR 描述段（digestMax 硬上限截断）+ 关联 issue
-// 正文段（分支名 + 描述中 #N 去重封顶，issueMax×8 截断）。截断注记随段收集留痕。
+// collectReqSegments 需求段收集：PR 标题 + PR 描述段（digestMax 硬上限截断）+
+// 关联 issue 正文段（分支名 + 描述中 #N 去重封顶，issueMax×8 截断）。截断注记随段收集留痕。
 func (w *Workflow) collectReqSegments(ctx context.Context, pr plugin.PRContext,
 	digestMax, issueMax int) (segments []reqSegment, refs []string, truncNotes []string) {
 	return collectReqSegments(w, ctx, pr, digestMax, issueMax)
@@ -191,6 +191,11 @@ func issueHashValidContext(s string, start int, num string) bool {
 		}
 	}
 	return true
+}
+
+// reqRefText 关联 issue 引用的检索文本：分支名 + PR 标题 + 描述（标题常写 fixes #N）。
+func reqRefText(pr plugin.PRContext) string {
+	return pr.HeadBranch + " " + pr.Title + " " + pr.Body
 }
 
 func refs2source(refs []string) string {

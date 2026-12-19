@@ -115,6 +115,11 @@ func r3ParseAligned(w *Workflow, spec *plugin.RequirementSpec,
 		if down > 0 {
 			w.Log.Warn("argus.r3.evidence_downgraded", "count", down)
 		}
+		// 良性 scope_creep 注记过滤（必要配套/文档同步/无行为变化调整不触发 R5.3）。
+		if kept, filtered := FilterBenignScopeCreep(report.ScopeCreep); filtered > 0 {
+			report.ScopeCreep = kept
+			w.Log.Info("argus.r3.scope_creep_filtered", "count", filtered)
+		}
 		return &report, final, true
 	}
 }

@@ -44,6 +44,7 @@ type consoleRepoRow struct {
 	Platform, Owner, Repo          string
 	TasksDone, Approved, Commented int64
 	Rejected, Tokens, Suppressed   int64
+	TokensText                     string
 }
 
 // consoleLangRow 分语言质量一行。
@@ -53,8 +54,13 @@ type consoleLangRow struct {
 
 // consoleView 控制台 view model（模板唯一数据源）。
 type consoleView struct {
-	Subtitle string
-	Overview struct {
+	Subtitle  string
+	Days      int
+	Query     string
+	Sort      string
+	RepoTotal int
+	RepoShown int
+	Overview  struct {
 		TasksDone    any
 		VerdictLine  string
 		CommentRatio string
@@ -101,16 +107,16 @@ func buildConsoleView(stats map[string]any, usage map[string]any, ms []obs.Conso
 	if usage != nil {
 		v.UsageAvailable = true
 		if t, ok := usage["total"]; ok {
-			v.UsageCards = append(v.UsageCards, consoleCard{"配额账（done 口径）", fmt.Sprintf("%v", t), ""})
+			v.UsageCards = append(v.UsageCards, consoleCard{"配额账（done 口径）", formatCountAny(t), ""})
 		}
 		if t, ok := usage["real_total"]; ok {
-			v.UsageCards = append(v.UsageCards, consoleCard{"实销（逐调用）", fmt.Sprintf("%v", t), "warn"})
+			v.UsageCards = append(v.UsageCards, consoleCard{"实销（逐调用）", formatCountAny(t), "warn"})
 		}
 		if t, ok := usage["reserved_total"]; ok {
-			v.UsageCards = append(v.UsageCards, consoleCard{"活跃预留", fmt.Sprintf("%v", t), ""})
+			v.UsageCards = append(v.UsageCards, consoleCard{"活跃预留", formatCountAny(t), ""})
 		}
 		if t, ok := usage["budget"]; ok && t != nil {
-			v.UsageCards = append(v.UsageCards, consoleCard{"月度预算", fmt.Sprintf("%v", t), ""})
+			v.UsageCards = append(v.UsageCards, consoleCard{"月度预算", formatBudgetAny(t), ""})
 		}
 	}
 
@@ -177,7 +183,7 @@ func buildConsoleView(stats map[string]any, usage map[string]any, ms []obs.Conso
 			tone(verifyPassed/verifyTotal, 0.8, 0.5),
 		})
 	} else {
-		v.FixLoopCards = append(v.FixLoopCards, consoleCard{"验证通过率", "—", ""})
+		v.FixLoopCards = append(v.FixLoopCards, consoleCard{"验证通过率", "—（暂无验证记录）", ""})
 	}
 	pushTotal := pushOK + pushFail
 	if pushTotal > 0 {
@@ -187,7 +193,7 @@ func buildConsoleView(stats map[string]any, usage map[string]any, ms []obs.Conso
 			tone(pushOK/pushTotal, 0.8, 0.5),
 		})
 	} else {
-		v.FixLoopCards = append(v.FixLoopCards, consoleCard{"推送成功率", "—（环未启用）", ""})
+		v.FixLoopCards = append(v.FixLoopCards, consoleCard{"推送成功率", "—（暂无推送记录）", ""})
 	}
 
 	// 质量趋势（评测基线）。
@@ -236,6 +242,7 @@ func buildConsoleView(stats map[string]any, usage map[string]any, ms []obs.Conso
 					Platform: r.Platform, Owner: r.Owner, Repo: r.Repo,
 					TasksDone: r.TasksDone, Approved: r.Approved, Commented: r.Commented,
 					Rejected: r.Rejected, Tokens: r.Tokens, Suppressed: r.Suppressed,
+					TokensText: formatCompactInt(r.Tokens),
 				})
 			}
 		}

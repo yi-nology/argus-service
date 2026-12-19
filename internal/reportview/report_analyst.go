@@ -101,6 +101,12 @@ func renderMinimal(r Report) string {
 	if note := PRStatusNote(r.PRState, r.MergeStatus, r.PRDraft); note != "" {
 		fmt.Fprintf(&b, "\n> ⚠️ %s\n", note)
 	}
+	if lines := minimalReasonLines(r); len(lines) > 0 {
+		b.WriteString("\n### 原因摘要\n")
+		for _, line := range lines {
+			fmt.Fprintf(&b, "- %s\n", fence.EscapeUntrusted(line))
+		}
+	}
 
 	var highs []domain.Finding
 	for _, f := range r.Findings {
@@ -120,6 +126,15 @@ func renderMinimal(r Report) string {
 			fmt.Fprintf(&b, "\n> 另有 %d 条高危/严重意见从略（极简模板封顶 %d 条，详见行内评论）。\n",
 				len(highs)-minimalMaxFindings, minimalMaxFindings)
 		}
+	}
+	hiddenMidLow := 0
+	for _, f := range r.Findings {
+		if f.Severity != "high" && f.Severity != "critical" {
+			hiddenMidLow++
+		}
+	}
+	if hiddenMidLow > 0 {
+		fmt.Fprintf(&b, "\n> 另有 %d 条中/低危意见未在极简报告展开（详见行内评论或任务详情）。\n", hiddenMidLow)
 	}
 	if r.Meta {
 		fmt.Fprintf(&b, "\n> task `%s` · 耗时 %ds · tokens %d", r.TaskID, int(r.Elapsed.Seconds()), r.Tokens)

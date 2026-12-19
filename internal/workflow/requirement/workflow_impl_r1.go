@@ -91,6 +91,8 @@ func parseRequirement(w *Workflow, ctx context.Context, task plugin.Task) (*plug
 			Ambiguous: []string{"需求解析失败，需人工确认：" + truncSummary(sb.String(), 300)},
 		}, nil
 	}
+	// 元数据噪声（git trailer/分支名）不是需求，不进 Ambiguous（否则误触 R5.3）。
+	spec.Ambiguous = FilterAmbiguousMetadata(spec.Ambiguous, pr.HeadBranch)
 	w.applyR1Guardrails(&spec, refs, truncNotes, digested, len(segments), total)
 	return &spec, nil
 }
@@ -99,6 +101,16 @@ func parseRequirement(w *Workflow, ctx context.Context, task plugin.Task) (*plug
 func collectReqSegments(w *Workflow, ctx context.Context, pr plugin.PRContext,
 	digestMax, issueMax int) (segments []reqSegment, refs []string, truncNotes []string) {
 	segments = make([]reqSegment, 0, 6)
+	// PR 标题是重要需求来源：此前只喂正文/issue/分支名，空描述 PR 只剩分支名，
+	// R1 常产出空 AC 或把分支名当歧义，直接落 R5.3。
+	if s := strings.TrimSpace(pr.Title); s != "" {
+		seg := reqSegment{label: "PR 标题", content: s, rawChars: utf8.RuneCountInString(s)}
+		if t, truncated := textutil.TruncRunes(s, digestMax); truncated {
+			seg.content, seg.truncated = t, true
+			truncNotes = append(truncNotes, fmt.Sprintf("PR 标题超长已截断（原 %d 字符，保留前 %d），请人工核对完整性", seg.rawChars, digestMax))
+		}
+		segments = append(segments, seg)
+	}
 	if s := strings.TrimSpace(pr.Body); s != "" {
 		seg := reqSegment{label: "PR 描述", content: s, rawChars: utf8.RuneCountInString(s)}
 		if t, truncated := textutil.TruncRunes(s, digestMax); truncated {
@@ -109,7 +121,7 @@ func collectReqSegments(w *Workflow, ctx context.Context, pr plugin.PRContext,
 	}
 
 	// 关联 issue：分支名 + 描述中的引用（#N / owner/repo#N / URL / Fixes 语法；去重封顶）
-	refs = extractIssueRefs(pr.HeadBranch + " " + pr.Body)
+	refs = extractIssueRefs(reqRefText(pr))
 	for _, ref := range refs {
 		owner, repo, num := pr.Owner, pr.Repo, ref
 		label := "issue #" + ref

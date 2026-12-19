@@ -9,7 +9,11 @@
 @media(prefers-color-scheme:light){:root{--bg:#f6f8fa;--card:#fff;--fg:#1f2328;--dim:#656d76;--line:#d0d7de;--acc:#0969da;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700}}
 *{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
 h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px;color:var(--acc)}
-.sub{color:var(--dim);font-size:12px;margin-bottom:20px}
+.sub{color:var(--dim);font-size:12px;margin-bottom:14px}
+.filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:8px}
+.filters label{display:flex;flex-direction:column;gap:4px;color:var(--dim);font-size:12px}
+.filters select,.filters input,.filters button{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+.filters input{min-width:220px}.filters button{cursor:pointer}.filters a{color:var(--acc);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
 .card .k{color:var(--dim);font-size:12px}.card .v{font-size:24px;font-weight:600;margin-top:2px}
@@ -26,7 +30,32 @@ a{color:var(--acc)}
 <h1>📊 Argus 质量控制台</h1>
 <div class="sub">{{.Subtitle}}</div>
 
-<h2>审查概览（30 天）</h2>
+<form class="filters" method="get" action="/console">
+  <label>时间范围
+    <select name="days">
+      <option value="7" {{if eq .Days 7}}selected{{end}}>近 7 天</option>
+      <option value="30" {{if eq .Days 30}}selected{{end}}>近 30 天</option>
+      <option value="90" {{if eq .Days 90}}selected{{end}}>近 90 天</option>
+      <option value="180" {{if eq .Days 180}}selected{{end}}>近 180 天</option>
+      <option value="365" {{if eq .Days 365}}selected{{end}}>近 365 天</option>
+    </select>
+  </label>
+  <label>按仓明细筛选
+    <input type="search" name="q" value="{{.Query}}" placeholder="owner/repo 或关键字">
+  </label>
+  <label>排序
+    <select name="sort">
+      <option value="tokens" {{if eq .Sort "tokens"}}selected{{end}}>Token 降序</option>
+      <option value="tasks" {{if eq .Sort "tasks"}}selected{{end}}>任务数降序</option>
+      <option value="commented" {{if eq .Sort "commented"}}selected{{end}}>意见数降序</option>
+      <option value="rejected" {{if eq .Sort "rejected"}}selected{{end}}>打回数降序</option>
+    </select>
+  </label>
+  <button type="submit">应用筛选</button>
+  <a href="/console">重置</a>
+</form>
+
+<h2>审查概览（{{.Days}} 天）</h2>
 <div class="grid">
   <div class="card"><div class="k">已完成任务</div><div class="v">{{.Overview.TasksDone}}</div></div>
   <div class="card"><div class="k">通过 / 意见 / 打回</div><div class="v">{{.Overview.VerdictLine}}</div></div>
@@ -67,7 +96,7 @@ a{color:var(--acc)}
 
 <h2>质量趋势（评测基线）</h2>
 {{- if not .Trend}}
-<p class="muted">暂无基线——运行 <code>make eval-baseline-real</code> 归档 eval/results/baseline-latest.json 后展示</p>
+<p class="muted">暂无基线——管理员导入评测结果后自动展示</p>
 {{- else}}
 <p class="muted">模型 {{.Trend.Model}} · 生成于 {{.Trend.GeneratedAt}} · 裁决稳定性 {{.Trend.Stability}}</p>
 <div class="grid">
@@ -89,7 +118,7 @@ a{color:var(--acc)}
 {{- end}}
 {{- end}}
 
-<h2>按仓明细（30 天）</h2>
+<h2>按仓明细（{{.Days}} 天 · 显示 {{.RepoShown}} / {{.RepoTotal}} 仓{{if .Query}} · 筛选「{{.Query}}」{{end}}）</h2>
 {{- if not .RepoRows}}
 <p class="muted">{{.RepoEmpty}}</p>
 {{- else}}
@@ -102,7 +131,7 @@ a{color:var(--acc)}
     <td class="num">{{.Approved}}</td>
     <td class="num">{{.Commented}}</td>
     <td class="num">{{.Rejected}}</td>
-    <td class="num">{{.Tokens}}</td>
+    <td class="num" title="{{.Tokens}}">{{.TokensText}}</td>
     <td class="num">{{.Suppressed}}</td>
   </tr>
   {{- end}}

@@ -74,7 +74,7 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	if len(w.SASTOutcomes) > 0 {
 		outcomes = append(w.SASTOutcomes, outcomes...)
 	}
-	// G4 受限补审（opt-in）：执行失败的插件在剩余预算内重试一次（v3.11.0）
+	// G4 受限补审（opt-in）：可恢复失败的插件在剩余预算内重试一次（v3.11.0）；超时/配置类跳过
 	if w.CompletenessRetry {
 		outcomes, retryNotes = w.retryFailedPlugins(ctx, task, budget, sel, outcomes)
 	}
@@ -92,18 +92,23 @@ func retryFailedPlugins(w *Workflow, ctx context.Context, task plugin.Task, budg
 		selByName[s.Reg.Manifest.Name] = s
 	}
 	var retrySel []dispatch.Selection
+	var skipped []string
 	for _, o := range outcomes {
 		if o.Err != nil && o.SkippedReason == "" {
+			if !isRetryablePluginFailure(o.Err) {
+				skipped = append(skipped, fmt.Sprintf("受限补审：%s 跳过重试（%s）", o.Name, retrySkipReason(o.Err)))
+				continue
+			}
 			if s, ok := selByName[o.Name]; ok {
 				retrySel = append(retrySel, s)
 			}
 		}
 	}
 	if len(retrySel) == 0 {
-		return outcomes, nil
+		return outcomes, skipped
 	}
 	if budget != nil && budget.Remaining() <= 0 {
-		return outcomes, []string{"受限补审跳过：任务 token 预算已耗尽"}
+		return outcomes, append(skipped, "受限补审跳过：任务 token 预算已耗尽")
 	}
 	names := make([]string, 0, len(retrySel))
 	for _, s := range retrySel {
@@ -115,7 +120,7 @@ func retryFailedPlugins(w *Workflow, ctx context.Context, task plugin.Task, budg
 	for _, o := range retried {
 		retryByName[o.Name] = o
 	}
-	var notes []string
+	notes := skipped
 	for i := range outcomes {
 		o := &outcomes[i]
 		if o.Err == nil || o.SkippedReason != "" {

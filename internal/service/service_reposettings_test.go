@@ -141,6 +141,17 @@ func TestRepoSettingsList(t *testing.T) {
 	if string(b) != `{"max_diff_chars":1000}` {
 		t.Fatalf("settings 规范形态错: %s", b)
 	}
+	// 列表同时带生效值与来源：配置页无需每行再发详情请求即可展示“最终生效 + 来源”。
+	if items[0]["source"] != "repo_override" {
+		t.Fatalf("列表项应标注 source=repo_override: %v", items[0])
+	}
+	eff, ok := items[0]["effective"].(map[string]any)
+	if !ok {
+		t.Fatalf("列表项缺 effective: %v", items[0])
+	}
+	if eff["max_diff_chars"] != 1000 || eff["task_token_budget"] != 400_000 {
+		t.Fatalf("列表项 effective 错: %v", eff)
+	}
 }
 
 func TestRepoMaxDiffCharsFor(t *testing.T) {

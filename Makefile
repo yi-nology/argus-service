@@ -10,7 +10,7 @@ OEKIT_VER  := github.com/oekit/core/version
 LDFLAGS    := -s -w -X main.version=$(VERSION) -X $(OEKIT_VER).Version=$(VERSION) -X $(OEKIT_VER).BuildCommit=$(GIT_COMMIT) -X $(OEKIT_VER).BuildBranch=$(GIT_BRANCH) -X $(OEKIT_VER).BuildTime=$(BUILD_TIME)
 GOFILES := $(shell find . -name "*.go")
 
-.PHONY: help build run test race vet lint fmt arch arch-baseline cover cover-baseline docs docs-check crossbuild modcheck verify e2e it eval eval-real eval-baseline eval-baseline-real eval-candidates quality-report chaos chaos-container check docker compose-up compose-down k8s-apply clean openapi-gen
+.PHONY: help build run test race vet lint fmt arch arch-baseline cover cover-baseline docs docs-check crossbuild modcheck verify e2e it eval eval-real eval-baseline eval-baseline-real eval-candidates quality-report chaos chaos-container check docker compose-up compose-down k8s-apply deploy-latest clean openapi-gen
 
 help:
 	@echo "make build   - 编译二进制（静态，可跨平台）"
@@ -37,6 +37,7 @@ help:
 	@echo "make docker  - 构建镜像 argus:$(VERSION)"
 	@echo "make compose-up / compose-down - docker-compose 部署（deploy/docker-compose）"
 	@echo "make k8s-apply - kustomize 部署到当前集群（deploy/k8s）"
+	@echo "make deploy-latest - 备份+升级 43 最新镜像（TAG=sha-xxxxxxx；见 deploy/k8s43/README.md）"
 	@echo "make clean   - 清理本地产物"
 
 build:
@@ -224,6 +225,9 @@ compose-down:
 
 k8s-apply:
 	kubectl apply -k deploy/k8s
+
+deploy-latest:
+	./deploy/k8s43/deploy-latest.sh $(TAG)
 
 clean:
 	rm -rf bin argus.db argus.db-shm argus.db-wal

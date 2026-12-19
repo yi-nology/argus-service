@@ -63,14 +63,8 @@ func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, e
 	// 高危意见连带降级 medium——该 MR 7 轮 6/6 全 E0，而 ops 仓模型写了完整
 	// 路径零 E0。改动集/触达集内 basename 唯一命中 → 补全为完整相对路径；
 	// 同名多文件（歧义）不猜，保持原样走既有判定。
-	baseIdx, ambiguous := indexEvidenceBases(changed, touched)
-	for i := range refs {
-		if !strings.Contains(refs[i].File, "/") && !ambiguous[refs[i].File] {
-			if full, ok := baseIdx[refs[i].File]; ok {
-				refs[i].File = full // 原地补全：核验、badRefs、返回面同一路径
-			}
-		}
-	}
+	// 裸文件名补全：先同 finding 内兄弟完整路径（消歧），再变更/触达集唯一 basename。
+	resolveBareEvidenceRefs(refs, changed, touched)
 	worst := domain.EvidenceVerified
 	var badRefs []EvidenceRef
 	var reasons []string

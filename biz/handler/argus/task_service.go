@@ -277,7 +277,13 @@ func QualityConsole(ctx context.Context, c *app.RequestContext) {
 	if !ensureSvc(c) {
 		return
 	}
-	page, status := Svc.QualityConsoleHTML(ctx)
+	days := 0
+	if raw := string(c.Query("days")); raw != "" {
+		days, _ = strconv.Atoi(raw)
+	}
+	page, status := Svc.QualityConsoleHTMLFiltered(ctx, service.ConsoleQuery{
+		Days: days, Query: string(c.Query("q")), Sort: string(c.Query("sort")),
+	})
 	if status != consts.StatusOK {
 		mw.ErrorResp(c, status, "控制台聚合失败")
 		return

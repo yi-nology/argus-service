@@ -175,10 +175,17 @@ var evidenceRe = regexp.MustCompile(`^\S+\.(go|js|ts|tsx|jsx|py|java|kt|rs|c|h|c
 //   - 单条：config/config.go:72
 //   - 带范围：config/config.go:72-73
 //   - 带括号说明：config/config.go:72-73 (yaml.Unmarshal)
-//   - 多条逗号拼接：a.go:1 (x), b.go:2 (y)——任一条合法即通过
+//   - 多条分隔：a.go:1 (x), b.go:2 (y)；a.go:1; b.go:2 / a.go:1；b.go:2——任一条合法即通过
+//   - 行号列表：a.go:46,106（逗号拆段后首行号合法即认该路径）
 func ValidEvidence(e string) bool { return len(validEvidencePaths(e)) > 0 }
 
-// validEvidencePaths 单次解析逗号拼接证据，只返回**通过格式校验**的片段路径。
+// evidenceSepReplacer 统一证据里的全角分隔符/冒号/括号（R3 真实输出常混用
+// 逗号、分号、全角标点与括号说明）。
+var evidenceSepReplacer = strings.NewReplacer("；", ";", "：", ":", "，", ",", "（", "(")
+
+func evidencePartSep(r rune) bool { return r == ',' || r == ';' || r == '\n' || r == '\r' }
+
+// validEvidencePaths 单次解析多段证据，只返回**通过格式校验**的片段路径。
 // 格式校验与范围校验必须共用同一份解析结果——旧实现各自拆片段，可被
 // "main.go:bad, fake.go:1" 拼接绕过：格式由 fake.go:1 过、范围由 main.go:bad 过（#250）。
 func validEvidencePaths(e string) []string {
@@ -186,23 +193,25 @@ func validEvidencePaths(e string) []string {
 	if e == "" {
 		return nil
 	}
+	e = evidenceSepReplacer.Replace(e)
 	var paths []string
-	for _, part := range strings.Split(e, ",") {
+	for _, part := range strings.FieldsFunc(e, evidencePartSep) {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
-		part = strings.ReplaceAll(part, "：", ":")
 		// 去掉括号内的说明文字：a.go:1 (xxx) → a.go:1
 		if i := strings.Index(part, "("); i > 0 {
 			part = strings.TrimSpace(part[:i])
 		}
-		// 提取 file:line 部分（去掉行尾多余内容）
+		// 提取 file:line 部分（去掉行尾多余内容/句末标点）
 		i := strings.LastIndex(part, ":")
 		if i <= 0 {
 			continue
 		}
-		candidate := part[:i+1] + strings.Split(part[i+1:], " ")[0]
+		linePart := strings.Split(part[i+1:], " ")[0]
+		linePart = strings.TrimRight(linePart, "。.，,；;）)]】\"'\x60")
+		candidate := part[:i+1] + linePart
 		if !evidenceRe.MatchString(candidate) {
 			continue
 		}

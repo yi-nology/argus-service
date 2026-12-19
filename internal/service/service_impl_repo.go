@@ -74,21 +74,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		authzDeniedMetric(ctx, "/repo-settings/:platform/:owner/:repo")
 		return map[string]any{"error": ErrAuthzDenied.Error()}, http.StatusForbidden
 	}
-	effectiveNum := map[string]int{
-		"monthly_token_budget": s.Cfg.RepoMonthlyTokenBudget,
-		"task_token_budget":    s.Cfg.EffectiveTaskTokenBudget(),
-		"max_diff_chars":       s.Cfg.MaxDiffCharsResolved(),
-	}
-	// report_mode 生效值透出（#137 易用性）：配置了不知道生效是什么等于没配。
-	// 裁决链与 runner 消费同判据（reportmode.Resolve：repo > env > detailed）。
-	effectiveStr := map[string]string{
-		"report_mode":        reportmode.Resolve("", s.Cfg.ReportMode),
-		"report_template":    reporttmpl.Resolve("", s.Cfg.ReportTemplate),
-		"severity_floor":     "",
-		"decision_ci_policy": reposettings.DecisionCIPolicyDefault,
-	}
-	effectiveNum["findings_cap"] = 0
-	effectiveNum["comment_throttle_minutes"] = 0
+	effectiveNum, effectiveStr := repoSettingsGlobalEffective(s)
 	row, err := s.Store.GetRepoSetting(ctx, platform, owner, repo)
 	if err != nil {
 		s.log().Error("argus.api.repo_settings_get_failed", "error", err.Error())
@@ -108,15 +94,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 			return out, http.StatusOK
 		}
 		if !rs.IsZero() {
-			effectiveNum["monthly_token_budget"] = rs.MonthlyTokenBudgetOr(effectiveNum["monthly_token_budget"])
-			effectiveNum["task_token_budget"] = rs.TaskTokenBudgetOr(effectiveNum["task_token_budget"])
-			effectiveNum["max_diff_chars"] = rs.MaxDiffCharsOr(effectiveNum["max_diff_chars"])
-			effectiveNum["findings_cap"] = rs.FindingsCapOr(0)
-			effectiveNum["comment_throttle_minutes"] = rs.CommentThrottleMinutesOr(0)
-			effectiveStr["report_mode"] = reportmode.Resolve(rs.ReportModeOr(""), s.Cfg.ReportMode)
-			effectiveStr["report_template"] = reporttmpl.Resolve(rs.ReportTemplateOr(""), s.Cfg.ReportTemplate)
-			effectiveStr["severity_floor"] = rs.SeverityFloorOr("")
-			effectiveStr["decision_ci_policy"] = rs.DecisionCIPolicyOf()
+			applyRepoSettingsEffective(s, effectiveNum, effectiveStr, rs)
 			out["found"] = true
 			out["source"] = "repo_override"
 		}
@@ -126,15 +104,10 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 	}
 	// #144 生效值归一：数值+字符串旋钮统一装 effective；顶层同名键保留为
 	// 兼容镜像（旧消费方按顶层取 report_mode 等），契约以 effective 为准。
-	eff := make(map[string]any, len(effectiveNum)+len(effectiveStr))
-	for k, v := range effectiveNum {
-		eff[k] = v
-	}
 	for k, v := range effectiveStr {
-		eff[k] = v
 		out[k] = v
 	}
-	out["effective"] = eff
+	out["effective"] = flattenRepoEffective(effectiveNum, effectiveStr)
 	return out, http.StatusOK
 }
 
@@ -231,9 +204,15 @@ func listRepoSettings(s *Service, ctx context.Context) (map[string]any, int) {
 			})
 			continue
 		}
+		effNum, effStr := repoSettingsGlobalEffective(s)
+		if !rs.IsZero() {
+			applyRepoSettingsEffective(s, effNum, effStr, rs)
+		}
 		items = append(items, map[string]any{
 			"platform": r.Platform, "owner": r.Owner, "repo": r.Repo,
-			"settings": rs, "updated_by": r.UpdatedBy, "updated_at": r.UpdatedAt,
+			"settings": rs, "source": "repo_override",
+			"effective":  flattenRepoEffective(effNum, effStr),
+			"updated_by": r.UpdatedBy, "updated_at": r.UpdatedAt,
 		})
 	}
 	return map[string]any{"items": items, "total": len(items)}, http.StatusOK

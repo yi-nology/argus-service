@@ -37,7 +37,7 @@ func TestQualityConsoleHTML(t *testing.T) {
 		"失败原因归类",
 		"修复闭环有效率",
 		"按仓明细",
-		"零新表",
+		"统计窗口",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("页面缺段 %q", want)

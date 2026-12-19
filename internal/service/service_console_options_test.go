@@ -50,6 +50,51 @@ func TestConsoleOptionsVocab(t *testing.T) {
 	}
 }
 
+// TestConsoleOptionsIncludesTaskRepos 控制台仓库选择器必须覆盖实际有任务的仓库
+// （不仅 tenant_repos 登记面），同时保持租户隔离与 token 仓库约束。
+func TestConsoleOptionsIncludesTaskRepos(t *testing.T) {
+	st := openVisStore(t)
+	s := &Service{Cfg: &config.Config{}, Store: st}
+	ctx := tenant.WithoutScope(context.Background())
+	for _, row := range []storage.TenantRepo{
+		{TenantID: "default", Platform: "gitea", Owner: "myorg", Repo: "registered"},
+		{TenantID: "default", Platform: "gitea", Owner: "outside", Repo: "registered"},
+		{TenantID: "team-b", Platform: "gitea", Owner: "other", Repo: "secret"},
+	} {
+		if err := st.UpsertTenantRepo(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defaultCtx := tenant.NewContext(context.Background(), "default")
+	teamBCtx := tenant.NewContext(context.Background(), "team-b")
+	for _, tc := range []struct {
+		ctx         context.Context
+		owner, repo string
+	}{
+		{defaultCtx, "myorg", "taskonly"},
+		{defaultCtx, "outside", "taskonly"},
+		{teamBCtx, "other", "taskonly"},
+	} {
+		task := storage.NewTask("code_review", "gitea", tc.owner, tc.repo, "1")
+		if err := st.CreateTask(tc.ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	caller := ContextWithTokenRepos(tenant.NewContext(context.Background(), "default"), "gitea:myorg/*")
+	data, code := s.ConsoleOptions(caller)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	repos, _ := data["repos"].([]argus.RepoOption)
+	got := map[string]bool{}
+	for _, r := range repos {
+		got[r.Owner+"/"+r.Repo] = true
+	}
+	if len(repos) != 2 || !got["myorg/registered"] || !got["myorg/taskonly"] {
+		t.Fatalf("repos = %v，期望仅 myorg/registered + myorg/taskonly（任务仓并入、去重、双闸过滤）", repos)
+	}
+}
+
 // TestConsoleOptionsRepoRowFilter repos 双闸：跨租户名不透出 + 静态 token 约束外剔除。
 func TestConsoleOptionsRepoRowFilter(t *testing.T) {
 	st := openVisStore(t)

@@ -110,7 +110,8 @@ type Config struct {
 	// 缺省 demote（fail-closed）：任一完备性检查不过时 APPROVE→COMMENT；
 	// annotate = 失败项只追加降级注记，不改 verdict（不推荐作合并门禁）。
 	CompletenessPolicy string
-	// CompletenessRetry 受限补审（ARGUS_COMPLETENESS_RETRY，默认关）：失败插件重试一次。
+	// CompletenessRetry 受限补审（ARGUS_COMPLETENESS_RETRY，默认关）：失败插件在剩余预算内重试一次；
+	// 超时/配置鉴权类失败不重试（避免重复长耗时与放大成本）。
 	CompletenessRetry bool
 	// DiffShardReview diff 超预算分片补审（ARGUS_DIFF_SHARD_REVIEW，默认关）：
 	// 超出 totalLimit 被排除的文件按分片再跑 R4 审查，findings 合并去重（#221）。

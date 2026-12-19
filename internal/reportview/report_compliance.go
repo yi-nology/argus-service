@@ -41,7 +41,7 @@ func renderCompliance(b *strings.Builder, r Report) {
 		// AC 行只留短后缀（jianmu MR47 实弹：24-30 行同款长文案刷屏）。
 		rtFail := 0
 		for _, ac := range r.ACs {
-			if plugin.IsRuntimeFailDetail(ac.Evid) {
+			if plugin.IsRuntimeFailDetail(ac.Evid) || plugin.IsRuntimeFailDetail(ac.Note) {
 				rtFail++
 			}
 		}
@@ -87,9 +87,26 @@ func writeACLines(b *strings.Builder, acs []ACCheckView) {
 		if detail == "" {
 			detail = "—"
 		}
-		fmt.Fprintf(b, "- %s **%s** %s — %s（%s）\n", ac.Icon(), ac.ID,
+		fmt.Fprintf(b, "- %s **%s** %s — %s（%s）", ac.Icon(), ac.ID,
 			fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
+		// 降级/未达标原因与证据同显：否则用户看到“证据齐全”却 unverifiable 无从理解。
+		if note := strings.TrimSpace(ac.Note); note != "" &&
+			ac.Status != plugin.ACImplemented &&
+			note != strings.TrimSpace(detail) &&
+			!strings.Contains(detail, note) {
+			fmt.Fprintf(b, " — 说明：%s", fence.EscapeUntrusted(clipRunes(note, 300)))
+		}
+		b.WriteString("\n")
 	}
+}
+
+// clipRunes 按 rune 截断长说明（保留 UTF-8 边界）。
+func clipRunes(s string, max int) string {
+	rs := []rune(s)
+	if len(rs) <= max {
+		return s
+	}
+	return string(rs[:max]) + "…"
 }
 
 // complianceProgress 统计达成数（implemented 计为达成；partial/missing/unverifiable 不计）。

@@ -33,6 +33,40 @@ func TestEnforceEvidenceScoped_FabricatedPathDowngraded(t *testing.T) {
 	}
 }
 
+// 真实数据回归：R3 常输出分号分隔的多文件证据（redis.go:45; redis.go:45），
+// 必须与逗号分隔同样识别，否则 implemented 会被误降级 unverifiable。
+func TestEnforceEvidenceScoped_SemicolonMultiRef(t *testing.T) {
+	changed := map[string]bool{"svc/redis/redis.go": true}
+	cases := []string{
+		"svc/redis/redis.go:45; svc/redis/redis.go:45",
+		"svc/redis/redis.go:102-114；svc/redis/redis.go:102-114",
+		"svc/redis/redis.go:46,106; svc/redis/redis.go:46,106",
+		"svc/redis/redis.go:45 （配置读取）",
+	}
+	for _, ev := range cases {
+		rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{{
+			ID: "AC-1", Status: plugin.ACImplemented, Evidence: ev,
+		}}}
+		if n := EnforceEvidenceScoped(rep, changed); n != 0 || rep.Checks[0].Status != plugin.ACImplemented {
+			t.Fatalf("分号多路径证据应放行: ev=%q n=%d status=%s", ev, n, rep.Checks[0].Status)
+		}
+	}
+}
+
+// 分号拼接同样不能绕过跨片段校验（格式合法片段与 in-scope 片段必须同一条）。
+func TestEnforceEvidenceScoped_SemicolonCrossFragmentBypass(t *testing.T) {
+	changed := map[string]bool{"main.go": true}
+	rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{{
+		ID: "AC-1", Status: plugin.ACImplemented, Evidence: "fake.go:1; main.go:notaline",
+	}}}
+	if n := EnforceEvidenceScoped(rep, changed); n != 1 || rep.Checks[0].Status != plugin.ACUnverifiable {
+		t.Fatalf("分号跨片段拼接应被降级: n=%d status=%s", n, rep.Checks[0].Status)
+	}
+	if !strings.Contains(rep.Checks[0].Detail, "不在本次变更文件集内") {
+		t.Fatalf("降级原因缺失: %q", rep.Checks[0].Detail)
+	}
+}
+
 // 深挖修复回归：R3 同一 AC 输出两次（implemented + missing）时保留更保守状态，
 // 防重复状态把 R5.1 裁决扭曲（也防报告双计）。
 func TestAlignChecksToSpec_DuplicateIDKeepsConservative(t *testing.T) {

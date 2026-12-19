@@ -532,7 +532,7 @@ curl "localhost:8899/tasks?status=done&limit=20" -H "Authorization: Bearer $ARGU
 | `ARGUS_DREAM_INTERVAL` | 0（关闭） | 长期记忆整合周期（internal/dream）|
 | `ARGUS_HEALTH_REPORT_INTERVAL` | 0（关闭） | 审查健康报告周期（v3.11.0，建议 168h 周报）：聚合学习环状态经 IM 推送——噪声处置建议（人工门控）+ guidelines 增量建议（只生成建议文本，绝不自动改仓库文件）|
 | `ARGUS_COMPLETENESS_POLICY` | demote | 完备性裁判策略（v3.11.0；缺省 demote 自 v6.3.0 合并门禁 fail-closed）：demote=任一检查不过时 APPROVE→COMMENT（R5.C）；annotate=失败项只注记（显式回退，不推荐作合并门禁）|
-| `ARGUS_COMPLETENESS_RETRY` | false | 受限补审（v3.11.0）：执行失败的插件在剩余预算内重试一次，成功替换原结果（不叠加 findings）|
+| `ARGUS_COMPLETENESS_RETRY` | false | 受限补审（v3.11.0）：执行失败的插件在剩余预算内重试一次，成功替换原结果（不叠加 findings）；超时/配置鉴权类失败自动跳过 |
 | `ARGUS_COMMENT_TIMEOUT` / `ARGUS_COMMENT_CONCURRENCY` | 10m / 2 | 评论回帖整体超时 / 并发数 |
 | `ARGUS_TASK_MAX_RETRIES` | 2 | failed 任务自动重试上限（指数退避）|
 | `ARGUS_WORKER_GRACE` | 60s | worker 优雅停机等待在途任务时长 |

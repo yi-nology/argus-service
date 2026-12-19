@@ -218,8 +218,23 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		return
 	}
 	if ctx.Err() != nil {
+		// 停机/接管硬取消（非 OOM）：主动回队 pending 且不消耗 attempt——旧实现
+		// 留 running 等心跳过期复位，每次发布打断都递增 attempt，发布频繁时
+		// 三次打断即落死信；回队后下次领取走 R1/R2/R4 检查点续审，成本可控。
+		cause := classifyRunEnd(ctx, runErr)
+		if task != nil && r.Store != nil && r.Store.RunnerID != "" {
+			requeued, qerr := storage.RequeueInterruptedTask(
+				context.WithoutCancel(ctx), r.Store, task.ID, r.Store.RunnerID, task.ExecEpoch)
+			if qerr != nil {
+				r.Log.Warn("argus.runner.requeue_failed", "task", task.ID, "error", qerr.Error())
+			} else if requeued {
+				r.Log.Warn("argus.runner.task_requeued_on_shutdown", "task", task.ID,
+					"cause", cause, "action", "已回队 pending（不计 attempt，断点续审）")
+				return
+			}
+		}
 		r.Log.Warn("argus.runner.task_cancelled", "task", task.ID,
-			"cause", classifyRunEnd(ctx, runErr),
+			"cause", cause,
 			"action", "保持 running，待心跳过期重置回 pending")
 		return
 	}

@@ -69,6 +69,10 @@ kubectl -n <ns> logs job/<rel>-migrate --tail=50
 失败回退：`helm rollback <rel> <prev-revision> -n <ns>`（迁移已执行时不回滚
 schema——数据迁移是单向前推的，回退只回应用层；见 §2 fail-closed 语义）。
 
+> k3s43 一键包装：`make deploy-latest` / `./deploy/k8s43/deploy-latest.sh [TAG]` 把上述
+> 备份 → lint → upgrade（同时切 argus + argus-archify 镜像）→ rollout → readyz/version
+> 冒烟串成单命令，支持 `--dry-run`；详见 `deploy/k8s43/README.md`。
+
 ### 4.2 k3s43 手工形态（在役等价步骤）
 
 ```bash

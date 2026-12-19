@@ -1,6 +1,7 @@
 package requirement
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -121,13 +122,26 @@ func TestJudgeCompleteness_PluginsMissing(t *testing.T) {
 		t.Fatal("插件缺失应判不过")
 	}
 	text := strings.Join(rep.Failures, "\n")
-	for _, want := range []string{"security（执行失败）", "ocr（熔断中", "heavy-expert（token 预算裁剪）"} {
+	for _, want := range []string{"security（执行失败：boom）", "ocr（熔断中", "heavy-expert（token 预算裁剪）"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("失败项缺 %q: %s", want, text)
 		}
 	}
 	if !strings.Contains(text, "lockRepoConfig 锁定插件未产出：security") {
 		t.Fatalf("锁定插件缺失应单列: %s", text)
+	}
+}
+
+// 插件失败必须给出根因摘要（超时/错误文本），不能只写“执行失败”让用户无从判断。
+func TestJudgeCompleteness_PluginsMissingCause(t *testing.T) {
+	outcomes := []dispatch.Outcome{{
+		Name: "ocr",
+		Err:  plugin.NewExecutionError(plugin.StatusTimeout, errors.New("context deadline exceeded")),
+	}}
+	rep := JudgeCompleteness([]dispatch.Selection{sel("ocr", false)}, outcomes, nil, plugin.Task{}, nil, nil)
+	text := strings.Join(rep.Failures, "\n")
+	if !strings.Contains(text, "ocr（超时：context deadline exceeded）") {
+		t.Fatalf("失败项应含超时根因: %s", text)
 	}
 }
 

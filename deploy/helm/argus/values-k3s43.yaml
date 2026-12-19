@@ -27,6 +27,9 @@ config:
   # 网关共享 RPM 限制下降低单 Pod 并发（3→2，对齐新版默认）：
   # 每任务获得 1.2 次/分钟 LLM 配额，避免 schema-consistency ReAct 撞 900s 超时。
   ARGUS_MAX_CONCURRENT_TASKS: "2"
+  # 受限补审：可恢复失败的插件在剩余预算内重试一次（超时/配置鉴权类自动跳过，
+  # 见 internal/workflow/requirement/retry_policy.go），避免瞬时故障拖垮完备性。
+  ARGUS_COMPLETENESS_RETRY: "1"
   # 多模型档案（空字段继承 OPENAI_* 全局配置；仅模型名，不含密钥）：
   # strong=qwen3.8-flash-2（默认强模型）、glm=cec-glm5.3、fast=cec-ds-flash。
   ARGUS_MODEL_PROFILES: '{"strong":{"model":"qwen3.8-flash-2"},"glm":{"model":"cec-glm5.3"},"fast":{"model":"cec-ds-flash"}}'

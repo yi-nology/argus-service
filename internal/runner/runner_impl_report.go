@@ -172,6 +172,7 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 			if c, ok := checkMap[ac.ID]; ok {
 				view.Status = c.Status
 				view.Evid = textutil.FirstNonEmpty(c.Evidence, c.Detail)
+				view.Note = c.Detail
 			}
 			rep.ACs = append(rep.ACs, view)
 		}

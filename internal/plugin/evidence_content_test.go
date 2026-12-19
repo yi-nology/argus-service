@@ -122,6 +122,23 @@ func TestAssessEvidenceStatusFourStates(t *testing.T) {
 	}
 }
 
+// 真实数据回归：同一 evidence 内先给完整路径、后用裸文件名（server.go:246）时，
+// 裸名应按同 finding 内完整路径补全，而不是判 invalid 拖垮整条证据。
+func TestAssessEvidenceStatusBareSiblingResolves(t *testing.T) {
+	changed := []string{"svc/internal/api/server.go", "other/server.go", "svc/internal/api/catalog.go"}
+	r := &fakeReader{
+		files: map[string][]string{
+			"svc/internal/api/server.go": {"package api", "func A() {}", "func B() {}"},
+		},
+		sha: "head",
+	}
+	ev := "svc/internal/api/server.go:2 artifact := 1；server.go:3 仅对 site 替换"
+	st, refs, note := assessEvidenceStatus(ev, changed, nil, r, evidenceContent{Snippet: "func A() {}"}, nil)
+	if st != domain.EvidenceVerified || note != "" {
+		t.Fatalf("裸文件名同 finding 补全后应 verified: status=%s note=%q refs=%+v", st, note, refs)
+	}
+}
+
 // TestEvidenceContentReconciliation v7.5 #68 语义升级正负例：
 // verified 必须证明「该行内容就是证据」——片段/摘要对账通过；同文件无关行、
 // 空行、注释行、无内容期望都不再拿 verified；高危条目因内容不符降级。

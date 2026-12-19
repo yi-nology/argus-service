@@ -14,6 +14,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/config"
@@ -33,19 +34,49 @@ func (s *Service) ConsoleOptions(ctx context.Context) (map[string]any, int) {
 	// v9.7.0：租户平台准入集合一次算出——repos 行过滤与 deployed_platforms
 	// 同一判据（profile 强制 > 显式开关 > 基线快照）。
 	access := platformAccessSet(s, ctx)
-	repos := make([]argus.RepoOption, 0, len(rows))
+	// 选择器 = tenant_repos 登记面 ∪ 任务表实际出现过的仓库（控制台实测登记面
+	// 仅 6 条、统计面 30+ 仓；只读登记面会让大量活跃仓库无法在筛选器选到）。
+	// 两源统一过租户/token 约束/平台准入三道闸并去重，保持确定性排序。
+	taskRepos, err := storage.ListTaskRepos(ctx, s.Store)
+	if err != nil {
+		s.log().Error("argus.console_options.task_repos_failed", "error", err.Error())
+		return nil, http.StatusInternalServerError
+	}
+	type repoKey struct{ platform, owner, repo string }
+	seen := make(map[repoKey]bool, len(rows)+len(taskRepos))
+	repos := make([]argus.RepoOption, 0, len(rows)+len(taskRepos))
+	addRepo := func(platform, owner, repo string) {
+		if filter != nil && !filter(platform, owner, repo) {
+			return // 静态 token 仓库约束，同 statsOverview 行过滤
+		}
+		if !access[platform] {
+			return // 平台未对该租户启用（下拉开不出，直连 API 也会被建任务准入拒绝）
+		}
+		k := repoKey{platform, owner, repo}
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		repos = append(repos, argus.RepoOption{Platform: platform, Owner: owner, Repo: repo})
+	}
 	for _, r := range rows {
 		if tenant.Normalize(r.TenantID) != caller {
 			continue // 跨租户仓库名不透出（tenant_repos 是全租户表，store 刻意 WithoutScope）
 		}
-		if filter != nil && !filter(r.Platform, r.Owner, r.Repo) {
-			continue // 静态 token 仓库约束，同 statsOverview 行过滤
-		}
-		if !access[r.Platform] {
-			continue // 平台未对该租户启用（下拉开不出，直连 API 也会被建任务准入拒绝）
-		}
-		repos = append(repos, argus.RepoOption{Platform: r.Platform, Owner: r.Owner, Repo: r.Repo})
+		addRepo(r.Platform, r.Owner, r.Repo)
 	}
+	for _, r := range taskRepos {
+		addRepo(r.Platform, r.Owner, r.Repo) // 任务查询已由租户/软删作用域收口
+	}
+	slices.SortFunc(repos, func(a, b argus.RepoOption) int {
+		if a.Platform != b.Platform {
+			return strings.Compare(a.Platform, b.Platform)
+		}
+		if a.Owner != b.Owner {
+			return strings.Compare(a.Owner, b.Owner)
+		}
+		return strings.Compare(a.Repo, b.Repo)
+	})
 	return map[string]any{
 		"platforms": config.SupportedPlatforms,
 		// deployed_platforms：本部署真实装配面 ∩ 当前租户准入（Cfg.Platforms

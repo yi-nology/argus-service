@@ -16,6 +16,13 @@ import (
 	"strings"
 )
 
+// 指令分组（help 按场景分组展示，降低平铺列表的检索成本）。
+const (
+	groupReview = "审查与测试"
+	groupAssist = "问答与说明"
+	groupRepair = "修复与误报治理"
+)
+
 // cmdSpec 指令目录项。
 type cmdSpec struct {
 	word    string   // word 主命令词（CutCommand 目标）
@@ -23,43 +30,44 @@ type cmdSpec struct {
 	usage   string   // usage 用法（不含 @bot 前缀）
 	example string   // example 示例
 	desc    string   // desc 一句话说明
+	group   string   // group help 分组
 	drive   bool     // drive 烧预算/改状态：触发者需写权限（ARGUS_COMMENT_GATE）
 	info    bool     // info 查询类：免节流永远可达
 }
 
-// cmdCatalog 指令目录（help 单源）。order 即 help 展示序。
+// cmdCatalog 指令目录（help 单源）。order 即 help 组内展示序。
 var cmdCatalog = []cmdSpec{
-	{word: "review", aliases: []string{"评审", "重审", "重新审查", "重新评审", "再审", "重跑评审", "rerun", "re-review"},
+	{word: "review", group: groupReview, aliases: []string{"评审", "重审", "重新审查", "重新评审", "再审", "重跑评审", "rerun", "re-review"},
 		usage: "review [--template standard|analyst|minimal] [补充说明]", example: "请 @argus review --template analyst 重点看登录模块",
 		desc: "触发一轮全量重审（支持指定报告模板）并回执任务面", drive: true},
-	{word: "recheck", aliases: []string{"复核"},
+	{word: "recheck", group: groupReview, aliases: []string{"复核"},
 		usage: "recheck fp:短码 [补充]", example: "@argus recheck fp:ab12cd34 是不是误报",
 		desc: "复核单条意见：对照 diff 裁决 成立/误报/存疑，附证据与处置建议", drive: true},
-	{word: "ask", aliases: []string{},
-		usage: "ask <问题>", example: "请 @argus ask 这个改动会影响性能吗",
-		desc: "基于 PR 上下文问答（ask 可省略，自由文本也会走问答/意图路由）"},
-	{word: "status", aliases: []string{"状态", "进度"},
-		usage: "status", example: "@argus status",
-		desc: "查看最近一轮审查的状态、结论与意见数", info: true},
-	{word: "help", aliases: []string{"帮助", "命令", "指令"},
-		usage: "help", example: "@argus help",
-		desc: "显示本指令手册", info: true},
-	{word: "describe", aliases: []string{},
-		usage: "describe [补充要求]", example: "@argus describe",
-		desc: "生成 PR 变更说明 + 建议标签"},
-	{word: "changelog", aliases: []string{},
-		usage: "changelog [补充要求]", example: "@argus changelog",
-		desc: "生成 CHANGELOG 条目草稿"},
-	{word: "testgen", aliases: []string{},
+	{word: "testgen", group: groupReview, aliases: []string{},
 		usage: "testgen [目标路径]", example: "@argus testgen internal/login.go",
 		desc: "按 diff 生成单元测试骨架（未经编译验证）", drive: true},
-	{word: "fix", aliases: []string{},
+	{word: "ask", group: groupAssist, aliases: []string{},
+		usage: "ask <问题>", example: "请 @argus ask 这个改动会影响性能吗",
+		desc: "基于 PR 上下文问答（ask 可省略，自由文本也会走问答/意图路由）"},
+	{word: "status", group: groupAssist, aliases: []string{"状态", "进度"},
+		usage: "status", example: "@argus status",
+		desc: "查看最近一轮审查的状态、结论与意见数", info: true},
+	{word: "help", group: groupAssist, aliases: []string{"帮助", "命令", "指令"},
+		usage: "help", example: "@argus help",
+		desc: "显示本指令手册", info: true},
+	{word: "describe", group: groupAssist, aliases: []string{},
+		usage: "describe [补充要求]", example: "@argus describe",
+		desc: "生成 PR 变更说明 + 建议标签"},
+	{word: "changelog", group: groupAssist, aliases: []string{},
+		usage: "changelog [补充要求]", example: "@argus changelog",
+		desc: "生成 CHANGELOG 条目草稿"},
+	{word: "fix", group: groupRepair, aliases: []string{},
 		usage: "fix fp:短码", example: "@argus fix fp:ab12cd34",
 		desc: "沙箱自动修复该意见并回帖 diff（需 ARGUS_FIX_AGENT 启用）", drive: true},
-	{word: "suppress", aliases: []string{},
+	{word: "suppress", group: groupRepair, aliases: []string{},
 		usage: "suppress fp:短码", example: "@argus suppress fp:ab12cd34",
 		desc: "误报反馈：后续轮次自动抑制 + 知识回流（需写权限）", drive: true},
-	{word: "restore", aliases: []string{},
+	{word: "restore", group: groupRepair, aliases: []string{},
 		usage: "restore fp:短码", example: "@argus restore fp:ab12cd34",
 		desc: "误抑制恢复：意见重新可见（需写权限）", drive: true},
 }
@@ -135,23 +143,34 @@ func ExtractStatus(question string) bool {
 }
 
 // HelpText 指令手册（目录单源渲染；fixEnabled=false 时标注 fix 未启用）。
+// 按场景分组 + 全部指令示例 + 模板与 fp 治理链路说明，降低首次使用门槛。
 func HelpText(fixEnabled bool) string {
 	var b strings.Builder
 	b.WriteString("## 📖 Argus 指令速查\n")
-	for _, c := range cmdCatalog {
-		alias := ""
-		if len(c.aliases) > 0 {
-			alias = "（同义：" + strings.Join(c.aliases, "/") + "）"
+	for _, group := range []string{groupReview, groupAssist, groupRepair} {
+		b.WriteString("\n### " + group + "\n")
+		for _, c := range cmdCatalog {
+			if c.group != group {
+				continue
+			}
+			alias := ""
+			if len(c.aliases) > 0 {
+				alias = "（同义：" + strings.Join(c.aliases, "/") + "）"
+			}
+			gate := ""
+			if c.drive {
+				gate = " 🔒"
+			}
+			fmt.Fprintf(&b, "- `%s`%s —— %s%s\n", c.usage, alias, c.desc, gate)
 		}
-		gate := ""
-		if c.drive {
-			gate = " 🔒"
-		}
-		fmt.Fprintf(&b, "- `%s`%s —— %s%s\n", c.usage, alias, c.desc, gate)
 	}
+	b.WriteString("\n**报告模板**：`standard` 常规摘要；`analyst` 深度分析（多一次综合调用）；`minimal` 结论优先、只列高危意见。\n")
+	b.WriteString("\n**复核与误报治理**：报告每条意见带 `fp:短码` → 先 `@argus recheck fp:短码` 复核，确认误报用 `suppress`，恢复用 `restore`；需要自动修复用 `fix`。\n")
 	b.WriteString("\n**示例**\n")
-	for _, c := range cmdCatalog[:3] {
-		fmt.Fprintf(&b, "- %s\n", c.example)
+	for _, c := range cmdCatalog {
+		if c.example != "" {
+			fmt.Fprintf(&b, "- %s\n", c.example)
+		}
 	}
 	b.WriteString("\n提示：mention 不必在句首（`请 @argus review` 也行）；引用行（`> …`）里的 @ 不触发；" +
 		"🔒 指令需仓库写权限。每 PR 30 秒指令冷却。")

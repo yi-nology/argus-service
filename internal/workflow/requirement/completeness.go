@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oagentkit/guardx/logredact"
+
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -180,11 +182,7 @@ func checkPluginsMissing(sel []dispatch.Selection, outcomes []dispatch.Outcome, 
 			// 上游真实失败已单独计入，这里不重复制造噪声。
 			continue
 		}
-		reason := o.SkippedReason
-		if reason == "" && o.Err != nil {
-			reason = "执行失败"
-		}
-		missing = append(missing, fmt.Sprintf("%s（%s）", o.Name, reason))
+		missing = append(missing, fmt.Sprintf("%s（%s）", o.Name, outcomeFailureReason(o)))
 		if lockNames[o.Name] {
 			missingLock = append(missingLock, o.Name)
 		}
@@ -276,6 +274,34 @@ func checkReviewerDegraded(outcomes []dispatch.Outcome, fail, pass func(check, d
 	} else {
 		pass(plugin.CheckReviewerDegraded, "")
 	}
+}
+
+// outcomeFailureReason 未产出原因摘要：跳过原因原样；错误按状态归类并带脱敏
+// 截断后的根因文本（避免报告只写“执行失败”无法定位 timeout/429/上游错误）。
+func outcomeFailureReason(o dispatch.Outcome) string {
+	if o.SkippedReason != "" {
+		return o.SkippedReason
+	}
+	if o.Err == nil {
+		return "执行失败"
+	}
+	label := "执行失败"
+	switch plugin.StatusFromError(o.Err) {
+	case plugin.StatusTimeout:
+		label = "超时"
+	case plugin.StatusCancelled:
+		label = "已取消"
+	case plugin.StatusUnsupported:
+		label = "不支持"
+	}
+	msg := strings.Join(strings.Fields(logredact.Redact(o.Err.Error())), " ")
+	if rs := []rune(msg); len(rs) > 120 {
+		msg = string(rs[:120]) + "…"
+	}
+	if msg == "" || msg == label || msg == "执行失败" {
+		return label
+	}
+	return label + "：" + msg
 }
 
 // prunedNotes 预算裁剪名单转未产出描述（与 outcome 缺失同一口径）。
