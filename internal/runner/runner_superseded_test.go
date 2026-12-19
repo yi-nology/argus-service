@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,5 +67,43 @@ func TestHandleRunFailureSupersededMarksStale(t *testing.T) {
 	}
 	if !strings.Contains(got.FailReason, "更晚") || got.FinishedAt == nil || got.NextRetryAt != nil {
 		t.Fatalf("接管终态字段不符: reason=%q finished=%v next=%v", got.FailReason, got.FinishedAt, got.NextRetryAt)
+	}
+}
+
+// TestSupersedeWatchCancelsMidStage 阶段中途（如 R4 插件长跑）也需周期检查接管，
+// 发现同 PR 更晚任务后取消阶段 ctx，避免剩余 token 白烧。
+func TestSupersedeWatchCancelsMidStage(t *testing.T) {
+	oldInterval := supersedeWatchInterval
+	supersedeWatchInterval = 5 * time.Millisecond
+	t.Cleanup(func() { supersedeWatchInterval = oldInterval })
+
+	r, st := newCancelTestRunner(t)
+	ctx := context.Background()
+	old := storage.NewTask("requirement_compliance", "gitea", "acme", "app", "9")
+	old.HeadSHA = "sha-old"
+	if err := st.CreateTask(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(15 * time.Millisecond)
+	newer := storage.NewTask("requirement_compliance", "gitea", "acme", "app", "9")
+	newer.HeadSHA = "sha-new"
+	if err := st.CreateTask(ctx, newer); err != nil {
+		t.Fatal(err)
+	}
+	oldRow, err := st.GetTask(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stageCtx, cancel := context.WithCancel(ctx)
+	var superseded atomic.Bool
+	stop := startSupersedeWatch(stageCtx, cancel, r, oldRow, &superseded)
+	defer stop()
+	select {
+	case <-stageCtx.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("watcher 未在接管后取消阶段 ctx")
+	}
+	if !superseded.Load() {
+		t.Fatal("superseded 未置位")
 	}
 }

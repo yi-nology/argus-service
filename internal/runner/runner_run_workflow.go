@@ -91,7 +91,11 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	// 不打断进行中的单次 LLM 调用；兜底仍由发布前 staleness 门控负责。
 	var superseded atomic.Bool
 	stageCtx, cancelStage := context.WithCancel(ctx)
-	defer cancelStage()
+	stopWatch := startSupersedeWatch(stageCtx, cancelStage, r, task, &superseded)
+	defer func() {
+		stopWatch()
+		cancelStage()
+	}()
 	origStage := wf.OnStage
 	wf.OnStage = func(stage string) {
 		if origStage != nil {
@@ -101,8 +105,9 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 			return
 		}
 		if err := r.checkCancelled(ctx, task); errors.Is(err, ErrTaskSuperseded) {
-			superseded.Store(true)
-			cancelStage()
+			if superseded.CompareAndSwap(false, true) {
+				cancelStage()
+			}
 		}
 	}
 	defer func() { wf.OnStage = origStage }()
