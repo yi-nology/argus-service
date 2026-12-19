@@ -54,6 +54,14 @@ jobs:
       - name: Version consistency
         run: ./scripts/check-version-consistency.sh
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test argus-archify server
+        run: node --test deploy/archify/server.test.mjs
+
   # Helm Chart 最低验收（P3-04 #29 欠账：deploy-production.md 自述「CI 未接
   # helm job，PR 内本地跑」——本 job 兑现）：lint + template 冒烟（含
   # pgRestore.enabled=true 恢复演练 Job 一并渲染）。ubuntu-latest 预装 helm。
@@ -84,6 +92,10 @@ jobs:
           if grep -q 'value: "verify"' /tmp/argus-nojob.yaml; then
             echo "migrationJob 关闭时不应注入 verify" >&2; exit 1
           fi
+          # 开启 archify.enabled 时渲染独立 Deployment/Service 并自动注入 ARGUS_ARCHIFY_URL
+          helm template argus deploy/helm/argus --set archify.enabled=true > /tmp/argus-archify.yaml
+          grep -q 'component: archify' /tmp/argus-archify.yaml
+          grep -A1 'name: ARGUS_ARCHIFY_URL' /tmp/argus-archify.yaml | grep -q 'http://argus-archify:3100'
 
   # 镜像发布（push main + tag v*）。
   # Dockerfile 形态判定：仓内 Dockerfile 是完整 multi-stage（golang:1.27-alpine builder
@@ -166,6 +178,73 @@ jobs:
               echo "$got" | grep -q "$want" && echo "✓ $arch $bin ELF 正确: $got" \
                 || { echo "✗ $arch $bin ELF 错误: want='$want' got='$got'"; exit 1; }
             done
+          done
+
+  # 独立无状态 Archify 渲染与结构诊断容器镜像（push main + tag v*，多架构）。
+  # 仅在部署侧按需开启（docker compose --profile archify / helm archify.enabled=true）。
+  image-archify:
+    name: image-archify (GHCR multi-arch)
+    needs: ci
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version metadata
+        id: ver
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=sha-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/yi-nology/argus-archify
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+            type=ref,event=tag
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./deploy/archify/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=argus-archify
+          cache-to: type=gha,mode=max,scope=argus-archify
+
+      - name: Verify node runtime arch per platform
+        run: |
+          IMG="ghcr.io/yi-nology/argus-archify:${{ steps.ver.outputs.version }}"
+          for arch in amd64 arm64; do
+            docker pull --platform linux/$arch "$IMG" >/dev/null 2>&1
+            want="3e 00"; [ "$arch" = arm64 ] && want="b7 00"
+            got=$(docker run --rm --platform linux/$arch --entrypoint sh "$IMG" -c 'BIN=$(readlink -f $(which node)); echo "$BIN"; od -An -tx1 -j16 -N4 "$BIN"' 2>/dev/null)
+            echo "[$arch] $got"
+            echo "$got" | grep -q "$want" || { echo "✗ $arch node ELF 错误: want='$want' got='$got'"; exit 1; }
           done
 
   # GitHub Release（tag v*）：交叉编译 linux amd64 + arm64 两个 argus 二进制 + sha256 清单；
