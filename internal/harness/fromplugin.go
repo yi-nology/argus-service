@@ -188,10 +188,6 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 	now := h.now()
 
 	h.mu.Lock()
-	if err := h.reserveLocked(now); err != nil {
-		h.mu.Unlock()
-		return Handle{}, err
-	}
 	if ex, ok := h.execs[id]; ok {
 		if ex.digest != digest {
 			h.mu.Unlock()
@@ -200,6 +196,10 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 		}
 		h.mu.Unlock()
 		return ex.handle, nil
+	}
+	if err := h.reserveLocked(now); err != nil {
+		h.mu.Unlock()
+		return Handle{}, err
 	}
 
 	// 执行生命周期与调用方连接解耦：调用方断连由 RunViaHarness 显式 Cancel，

@@ -9,6 +9,7 @@ import (
 	"github.com/oagentkit/llm"
 	"github.com/oekit/logx"
 	"github.com/yi-nology/argus/internal/config"
+	"github.com/yi-nology/argus/internal/egress"
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -19,6 +20,11 @@ import (
 func (m *Models) buildGenerateChain(ctx context.Context, cfg *config.Config, log logx.Logger,
 	chatModel model.BaseChatModel) (llm.Provider, error) {
 	fallbackReady := cfg.LLM.FallbackBaseURL != "" && cfg.LLM.FallbackAPIKey != "" && cfg.LLM.FallbackModel != ""
+	if fallbackReady {
+		if ok, reason := egress.CheckLLMConsent(log, cfg.LLM.FallbackBaseURL); !ok {
+			return nil, fmt.Errorf("降级 LLM 出站未授权: %s", reason)
+		}
+	}
 	if !fallbackReady {
 		c := llm.NewClient(chatModel, cfg.LLM.Model, nil)
 		c.ContextTokens = cfg.LLM.ContextToken

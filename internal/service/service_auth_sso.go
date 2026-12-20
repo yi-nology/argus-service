@@ -19,6 +19,7 @@ import (
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/oidc"
+	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
@@ -83,6 +84,7 @@ func (m *ssoManager) standardOIDC(cfg config.SSOConfig) (*oidc.Client, error) {
 		ClientSecret: cfg.ClientSecret,
 		RedirectURL:  cfg.RedirectURL,
 		Scopes:       cfg.EffectiveScopes(),
+		HTTPClient:   outbound.TrustedClient(&http.Client{Timeout: ssoHTTPTimeout}),
 		AuthURL:      cfg.AuthURL,
 		TokenURL:     cfg.TokenURL,
 		UserInfoURL:  cfg.UserInfoURL,

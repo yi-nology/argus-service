@@ -80,8 +80,14 @@ func (d *Dream) RunOnce(ctx context.Context) (merged int, exportedRepos int, err
 	// 逐仓租户 ctx（#84）：行租户构造 ctx——去重/导出/记忆写全按租户收口，
 	// 同坐标仓跨租户不再共铸组织模式或互见知识。
 	var allLow []repoPatterns
+	seenTenants := map[string]bool{}
 	for _, r := range repos {
-		ctxT := tenant.NewContext(ctx, r.Tenant)
+		tid := r.Tenant
+		if tid == "" {
+			tid = "default"
+		}
+		seenTenants[tid] = true
+		ctxT := tenant.NewContext(ctx, tid)
 		n, err := d.dedupRepo(ctxT, r, at)
 		if err != nil {
 			d.warn("argus.dream.dedup_failed", "repo", r.Owner+"/"+r.Repo, "error", err.Error())
@@ -100,8 +106,8 @@ func (d *Dream) RunOnce(ctx context.Context) (merged int, exportedRepos int, err
 	}
 	// 组织桶聚合（v3.74.1）：pattern 跨仓共现 ≥2 → 组织级模式，写内核 _org 桶
 	//（R3 注入所有仓）。失败只告警，不阻断仓桶导出语义。
-	if d.Kernel != nil && len(allLow) > 0 {
-		if n := d.exportOrgMemory(ctx, allLow, at); n > 0 {
+	if d.Kernel != nil && len(seenTenants) > 0 {
+		if n := d.exportOrgMemory(ctx, allLow, seenTenants, at); n > 0 {
 			d.info("argus.dream.org_memory", "patterns", n)
 		}
 	}
@@ -119,14 +125,14 @@ type repoPatterns struct {
 
 // exportOrgMemory 跨仓共现聚合：归一 pattern 文本（trim）在 ≥2 个仓出现即组织级
 // 模式，写内核 _org 桶。幂等=先清桶后写；无共现时清空（陈旧组织模式不留场）。
-// 组织桶按租户分桶（#84）：先按 ref.Tenant 分组再聚合——同型模式只在同租户
-// 内共现才入组织桶（此前 _org 全局共铸，租户 B 的 R3 prompt 会注入租户 A 的
-// 跨仓模式与样本文本）。
-func (d *Dream) exportOrgMemory(ctx context.Context, all []repoPatterns, at time.Time) int {
+func (d *Dream) exportOrgMemory(ctx context.Context, all []repoPatterns, seenTenants map[string]bool, at time.Time) int {
 	if d.Kernel == nil {
 		return 0
 	}
-	byTenant := map[string][]repoPatterns{}
+	byTenant := make(map[string][]repoPatterns, len(seenTenants))
+	for tid := range seenTenants {
+		byTenant[tid] = nil
+	}
 	for _, rp := range all {
 		tid := rp.ref.Tenant
 		if tid == "" {

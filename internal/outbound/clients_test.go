@@ -231,3 +231,68 @@ func TestSemiTrustedEnforceRedirectChain(t *testing.T) {
 		t.Fatalf("拒绝原因应指向重定向目标: %v", err)
 	}
 }
+
+func TestSemiTrustedClientEnforceWithAllowListAndTenantModes(t *testing.T) {
+	t.Run("enforce_allowlist_blocks_loopback_and_metadata", func(t *testing.T) {
+		resetSettings(t)
+		Configure(ModeEnforce, []string{"93.184.216.34", "127.0.0.1"}, logx.Nop())
+		base := &http.Client{
+			Timeout: 2 * time.Second,
+			Transport: &http.Transport{
+				DialContext: func(context.Context, string, string) (net.Conn, error) {
+					return nil, errors.New("stub dial stop")
+				},
+			},
+		}
+		c := SemiTrustedClient(base)
+		tr, ok := c.Transport.(*http.Transport)
+		if !ok || tr.DialContext == nil {
+			t.Fatal("配置白名单时 SemiTrustedClient 应安装半可信拨号守卫")
+		}
+		if _, err := tr.DialContext(context.Background(), "tcp", "169.254.169.254:80"); err == nil {
+			t.Fatal("半可信拨号守卫必须拒绝云元数据地址")
+		}
+		if _, err := tr.DialContext(context.Background(), "tcp", "127.0.0.1:80"); err == nil {
+			t.Fatal("白名单不得放行回环地址")
+		}
+		// 白名单公网 IP 拨号路径（注入 stub next 拨号器，零外网依赖）
+		if _, err := tr.DialContext(context.Background(), "tcp", "93.184.216.34:80"); err == nil || !strings.Contains(err.Error(), "stub dial stop") {
+			t.Fatalf("白名单公网 IP 应通过校验并转交底层拨号器: %v", err)
+		}
+		if _, err := tr.DialContext(context.Background(), "tcp", "bad-addr"); err == nil {
+			t.Fatal("非法拨号地址应拒绝")
+		}
+		// base 为 nil / Transport 为 nil 时同样可安装拨号守卫
+		cNilBase := SemiTrustedClient(nil)
+		if trNil, ok := cNilBase.Transport.(*http.Transport); !ok || trNil.DialContext == nil {
+			t.Fatal("base 为 nil 时应安装默认拨号守卫")
+		}
+		// 自定义 RoundTripper 失败软着陆路径
+		cCustom := SemiTrustedClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("custom")
+		})})
+		if cCustom.CheckRedirect == nil {
+			t.Fatal("软着陆客户端仍应保留 CheckRedirect 守卫")
+		}
+	})
+
+	t.Run("tenant_allowlist_honors_off_and_warn_modes", func(t *testing.T) {
+		resetSettings(t)
+		RegisterTenantAllow("t-off", []string{"169.254.169.254"})
+		Configure(ModeOff, nil, logx.Nop())
+		if err := CheckSemiTrustedFor("t-off", "http://169.254.169.254/latest"); err != nil {
+			t.Fatalf("ModeOff 下租户白名单应旁路: %v", err)
+		}
+		Configure(ModeWarn, nil, newRecordLogger())
+		if err := CheckSemiTrustedFor("t-off", "http://169.254.169.254/latest"); err != nil {
+			t.Fatalf("ModeWarn 下租户白名单不应强制拒绝: %v", err)
+		}
+		if err := CheckSemiTrustedFor("t-off", "ftp://bad.example/x"); err != nil {
+			t.Fatalf("ModeWarn 下非法 scheme 也不应强制拒绝: %v", err)
+		}
+		Configure(ModeEnforce, nil, logx.Nop())
+		if err := CheckSemiTrustedFor("t-off", "ftp://bad.example/x"); err == nil {
+			t.Fatal("ModeEnforce 下非法 scheme 必须拒绝")
+		}
+	})
+}

@@ -64,7 +64,7 @@ func (r *Reporter) httpClient() *http.Client {
 
 // NewReporter 构造上报器（bootstrap 装配用）。
 func NewReporter(url, token string, log logx.Logger) *Reporter {
-	return &Reporter{URL: url, Token: token, Log: log}
+	return &Reporter{URL: url, Token: token, Log: log, Routes: map[string]Route{}}
 }
 
 // Payload 上报契约（与 review-service ingestReq 同构）。

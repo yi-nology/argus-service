@@ -147,6 +147,10 @@ func RegisterTenantAllow(tid string, hosts []string) {
 // 名字层（地址族仍按 checkAllowlistedHost 逐 IP 复核——与全局白名单同一
 // 安全语义，只是放行集按租户分）；未命中回落全局 CheckSemiTrusted。
 func CheckSemiTrustedFor(tid, rawURL string) error {
+	s := loadSettings()
+	if s.mode == ModeOff {
+		return nil
+	}
 	if tid != "" {
 		tenantAllowMu.RLock()
 		allow, ok := tenantAllow[tid]
@@ -154,15 +158,25 @@ func CheckSemiTrustedFor(tid, rawURL string) error {
 		if ok && len(allow) > 0 {
 			u, err := parseHTTPURL(rawURL)
 			if err != nil {
-				return err
+				if s.mode == ModeWarn && s.log != nil {
+					s.log.Warn("argus.outbound.denied",
+						"profile", "semi-trusted", "mode", string(s.mode), "host", hostForLog(rawURL), "reason", err.Error())
+				}
+				if s.mode == ModeEnforce {
+					return err
+				}
+				return nil
 			}
 			host := normalizeHost(u.Hostname())
 			if _, hit := allow[host]; hit {
+				if s.mode == ModeWarn {
+					return nil
+				}
 				return checkAllowlistedHost(host)
 			}
 		}
 	}
-	return CheckSemiTrusted(rawURL)
+	return checkSemiTrusted(s, rawURL)
 }
 
 func checkSemiTrusted(s *settings, rawURL string) error {

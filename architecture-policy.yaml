@@ -91,7 +91,7 @@ modules:
     notes: 单二进制子命令入口（服务启动仍在仓根 main.go）
   - id: mcpserver
     roots: [internal/channel/mcpserver]
-    requires: [ext:github.com/cloudwego/hertz, ext:github.com/mark3labs/mcp-go, ext:github.com/oekit/middleware]
+    requires: [ext:github.com/cloudwego/hertz, ext:github.com/mark3labs/mcp-go, ext:github.com/oagentkit/textx, ext:github.com/oekit/middleware]
     owner: argus
     managed: true
   - id: chaos

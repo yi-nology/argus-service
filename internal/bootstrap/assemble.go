@@ -137,17 +137,10 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 	if runnerRef == nil {
 		return nil, fmt.Errorf("bootstrap: runner 未装配（延迟绑定闭包将拿到 nil factory）")
 	}
-	// 结果上报 sink（ARGUS_SINK_URL 非空启用）：审查完成后 push 给 review-service
-	// 承接端点（旁路，失败只告警不阻断审查主流程）。
-	if cfg.SinkURL != "" {
-		log.Info("argus.sink.enabled", "endpoint", cfg.SinkURL)
-		runnerRef.Sink = sink.NewReporter(cfg.SinkURL, cfg.SinkToken, log)
-		// 租户路由（#97）：TenantProfiles 里配了 sink 覆盖的租户逐条登记。
-		for tid, prof := range cfg.TenantProfiles {
-			if prof.Sink.URL != "" {
-				runnerRef.Sink.Routes[tid] = sink.Route{URL: prof.Sink.URL, Token: prof.Sink.Token}
-			}
-		}
+	// 结果上报 sink（ARGUS_SINK_URL 非空或任一租户配置了 sink.url 时启用）：
+	// 审查完成后 push 给 review-service 承接端点（旁路，失败只告警不阻断审查主流程）。
+	if rep := buildSinkReporter(cfg, log); rep != nil {
+		runnerRef.Sink = rep
 	}
 	sys.Runner = runnerRef
 
@@ -180,6 +173,28 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 		}
 	}
 	return sys, nil
+}
+
+// buildSinkReporter 装配全局与租户级结果上报器；全局与租户路由均空时返回 nil。
+func buildSinkReporter(cfg *config.Config, log logx.Logger) *sink.Reporter {
+	hasTenantRoute := false
+	for _, prof := range cfg.TenantProfiles {
+		if prof.Sink.URL != "" {
+			hasTenantRoute = true
+			break
+		}
+	}
+	if cfg.SinkURL == "" && !hasTenantRoute {
+		return nil
+	}
+	log.Info("argus.sink.enabled", "endpoint", cfg.SinkURL, "tenant_routes", len(cfg.TenantProfiles))
+	rep := sink.NewReporter(cfg.SinkURL, cfg.SinkToken, log)
+	for tid, prof := range cfg.TenantProfiles {
+		if prof.Sink.URL != "" {
+			rep.Routes[tid] = sink.Route{URL: prof.Sink.URL, Token: prof.Sink.Token}
+		}
+	}
+	return rep
 }
 
 // initSDKAndWorkcopy L5 上下文：SDK 封装 + workcopy 实例隔离池。

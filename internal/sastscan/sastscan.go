@@ -48,6 +48,11 @@ func Run(ctx context.Context, cfg sast.Config, dir, baseRef string, paths []stri
 	cfg.EnvAllow = sastEnvAllow
 	if len(paths) > 0 {
 		paths = filterRegularFiles(dir, paths)
+		if len(paths) == 0 {
+			// 非空聚焦清单全为软链/非常规文件：必须早退，不能把空切片传给
+			// sast.Scan（上游把空 paths 解释为「全仓扫描」）。
+			return nil
+		}
 	}
 	results := sast.Scan(ctx, cfg, dir, baseRef, paths, log)
 	if len(results) == 0 {

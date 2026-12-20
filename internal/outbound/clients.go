@@ -66,13 +66,57 @@ func SemiTrustedClient(base *http.Client) *http.Client {
 		c.CheckRedirect = semiTrustedRedirect(s, next)
 		return c
 	}
-	c, err := netguard.NewClient(base, netguard.Allow{})
+	// 配置了 ARGUS_OUTBOUND_ALLOW 全局白名单时，不能退回 netguard.Allow{} 拨号层
+	// （否则白名单公网 host 在拨号层仍会因私网/回环段之外策略被二次误拦或策略漂移）：
+	// 复用逐 IP 校验的半可信拨号守卫（仅对白名单 host 豁免名字层，地址族仍按零值 Allow 严检）。
+	if len(s.allow) == 0 {
+		c, err := netguard.NewClient(base, netguard.Allow{})
+		if err != nil {
+			logGuardUnavailable(s, "semi-trusted", err)
+			c = cloneClient(base)
+		}
+		c.CheckRedirect = semiTrustedRedirect(s, next)
+		return c
+	}
+	c := cloneClient(base)
+	tr, err := trustedTransport(base)
 	if err != nil {
 		logGuardUnavailable(s, "semi-trusted", err)
-		c = cloneClient(base)
+	} else {
+		c.Transport = installSemiTrustedDial(tr, s)
 	}
 	c.CheckRedirect = semiTrustedRedirect(s, next)
 	return c
+}
+
+func installSemiTrustedDial(tr *http.Transport, s *settings) *http.Transport {
+	next := tr.DialContext
+	tr.DialTLSContext = nil
+	//lint:ignore SA1019 清掉废弃的 TLS 拨号，确保 https 走本守卫
+	tr.DialTLS = nil
+	if next == nil {
+		d := &net.Dialer{Timeout: trustedDialTimeout}
+		next = d.DialContext
+	}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return semiTrustedDial(ctx, network, addr, s, next)
+	}
+	return tr
+}
+
+func semiTrustedDial(ctx context.Context, network, addr string, s *settings,
+	next func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("拨号地址非法（<invalid-addr>）")
+	}
+	host = normalizeHost(host)
+	if _, ok := s.allow[host]; ok {
+		if err := checkAllowlistedHost(host); err != nil {
+			return nil, err
+		}
+	}
+	return trustedDial(ctx, network, addr, next)
 }
 
 // semiTrustedRedirect 每跳调用同一判据；warn 在 checkSemiTrusted 内记录后放行。

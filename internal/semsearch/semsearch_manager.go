@@ -3,17 +3,45 @@ package semsearch
 import "context"
 
 // indexFor 目录索引（缺则冷建并透传 aug；调用方先解锁再 Refresh——Refresh
-// 自持 ix.mu）。Search/Trace/SymbolContext 三入口共用。
+// 自持 ix.mu）。Search/Trace/SymbolContext 三入口共用；容量超限时按 LRU 淘汰最久未用目录。
 func (m *Manager) indexFor(dir string) *Index {
 	m.mu.Lock()
-	ix, ok := m.idx[dir]
-	if !ok {
-		ix = NewIndex(m.embedder)
-		ix.aug = m.aug
-		m.idx[dir] = ix
+	defer m.mu.Unlock()
+	m.tick++
+	if entry, ok := m.idx[dir]; ok {
+		entry.lastUsed = m.tick
+		return entry.ix
 	}
-	m.mu.Unlock()
+	if m.maxIndexes > 0 && len(m.idx) >= m.maxIndexes {
+		m.evictOldestLocked()
+	}
+	ix := NewIndex(m.embedder)
+	ix.aug = m.aug
+	m.idx[dir] = &cachedIndex{ix: ix, lastUsed: m.tick}
 	return ix
+}
+
+func (m *Manager) evictOldestLocked() {
+	var oldestKey string
+	var oldestTick uint64
+	first := true
+	for k, e := range m.idx {
+		if first || e.lastUsed < oldestTick {
+			oldestKey = k
+			oldestTick = e.lastUsed
+			first = false
+		}
+	}
+	if !first {
+		delete(m.idx, oldestKey)
+	}
+}
+
+// Evict 显式驱逐指定目录的缓存索引（工作副本清理时调用）。
+func (m *Manager) Evict(dir string) {
+	m.mu.Lock()
+	delete(m.idx, dir)
+	m.mu.Unlock()
 }
 
 // Precise 目录索引是否处于精确边模式（v5.10.0：该目录索引最近一次 Refresh
@@ -21,11 +49,12 @@ func (m *Manager) indexFor(dir string) *Index {
 // 目录未建索引返回 false。
 func (m *Manager) Precise(dir string) bool {
 	m.mu.Lock()
-	ix, ok := m.idx[dir]
+	entry, ok := m.idx[dir]
 	m.mu.Unlock()
 	if !ok {
 		return false
 	}
+	ix := entry.ix
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	return ix.precise

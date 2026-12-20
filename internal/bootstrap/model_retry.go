@@ -110,7 +110,12 @@ func (m *retryChatModel) wait(ctx context.Context, attempt int, err error) error
 			delay = fl
 		}
 	}
-	delay += time.Duration(mrand.Int63n(int64(delay/2 + 1)))
+	if delay < 0 {
+		delay = 0
+	}
+	if half := delay / 2; half > 0 {
+		delay += time.Duration(mrand.Int63n(int64(half + 1)))
+	}
 	if delay > m.ceil {
 		delay = m.ceil
 	}
