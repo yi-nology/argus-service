@@ -54,9 +54,13 @@ func resetRunningToPendingWithLimit(s *Store, ctx context.Context, staleAfter ti
 				}
 			} else {
 				updates = map[string]any{
-					"status":    StatusPending,
-					"attempt":   nextAttempt,
-					"runner_id": "",
+					"status":        StatusPending,
+					"attempt":       nextAttempt,
+					"runner_id":     "",
+					"heartbeat_at":  nil,
+					"finished_at":   nil,
+					"fail_reason":   "",
+					"next_retry_at": nil,
 				}
 			}
 			// 逐 id 原子复核状态与心跳过期：复位/死信与预留释放一一对应。
@@ -175,7 +179,10 @@ func claimNextPending(s *Store, ctx context.Context) (*Task, bool, error) {
 				now := time.Now()
 				res := tx.Model(&Task{}).Where("id = ? AND status = ?", t.ID, StatusPending).
 					Updates(map[string]any{"status": StatusRunning, "started_at": &now,
-						"runner_id": s.RunnerID, "heartbeat_at": now})
+						"runner_id": s.RunnerID, "heartbeat_at": now,
+						// 失败的旧终态字段不能带进新一轮执行（pending/running 行
+						// 出现 finished_at/fail_reason 会让控制台误显示已结束失败）。
+						"finished_at": nil, "fail_reason": "", "next_retry_at": nil})
 				if res.Error != nil {
 					return res.Error
 				}
@@ -225,7 +232,14 @@ func resetFailedForRetry(s *Store, ctx context.Context, maxRetries int, now time
 		res := s.db.WithContext(ctx).Model(&Task{}).
 			Where("status = ? AND attempt < ? AND next_retry_at IS NOT NULL AND next_retry_at <= ?",
 				StatusFailed, maxRetries, now).
-			Update("status", StatusPending)
+			Updates(map[string]any{
+				"status":        StatusPending,
+				"finished_at":   nil,
+				"next_retry_at": nil,
+				// runner_id/heartbeat 属上一次失败执行，pending 不归任何实例
+				"runner_id":    "",
+				"heartbeat_at": nil,
+			})
 		n = res.RowsAffected
 		return res.Error
 	})
