@@ -243,6 +243,20 @@ func archifyComponent(n Node, id string, opts ViewOpts, added, removed map[strin
 	if label == "" {
 		label = archifyOneLine(n.ID)
 	}
+	parts := archifyComponentExplanationParts(n, kind, opts, findingByFile, fdByFile, pkgByPath)
+	return ArchifyComponent{
+		ID:          id,
+		Type:        archifyComponentType(kind),
+		Label:       archifyTruncateRunes(label, archifyMaxLabelRunes),
+		Sublabel:    archifyTruncateRunes(archifyComponentSublabel(kind, n, removed), archifyMaxLabelRunes),
+		Tag:         kind,
+		Explanation: archifyTruncateRunes(strings.Join(parts, "；"), archifyMaxExplanation),
+		Emphasis:    (n.Changed && !removed[n.ID]) || added[n.ID],
+		Change:      archifyChangeState(n.ID, n.Changed, added, removed),
+	}
+}
+
+func archifyComponentSublabel(kind string, n Node, removed map[string]bool) string {
 	sublabel := kind
 	if n.Changed && !removed[n.ID] {
 		sublabel += " · 改动源"
@@ -250,66 +264,91 @@ func archifyComponent(n Node, id string, opts ViewOpts, added, removed map[strin
 	if n.Depth > 0 {
 		sublabel += fmt.Sprintf(" · 深度 %d", n.Depth)
 	}
+	return sublabel
+}
+
+func archifyComponentExplanationParts(n Node, kind string, opts ViewOpts,
+	findingByFile map[string][]domain.Finding, fdByFile map[string][]FuncDiff, pkgByPath map[string]PkgImpact) []string {
 	parts := make([]string, 0, 4)
 	if d := archifyOneLine(n.Detail); d != "" {
 		parts = append(parts, d)
 	}
 	if kind == KindPackage {
-		if p, ok := pkgByPath[strings.TrimPrefix(n.ID, "pkg:")]; ok {
-			seg := fmt.Sprintf("包：%d 文件 / %d 测试 / 暴露=%t / 深度=%d", p.Files, p.Tests, p.Exposed, p.Depth)
-			if p.Direct {
-				seg += " / 含直接改动"
-			}
+		if seg := archifyPackageExplanation(n, pkgByPath); seg != "" {
 			parts = append(parts, seg)
 		}
 	}
-	file := ""
 	if kind == KindFile {
-		file = strings.TrimPrefix(n.ID, "file:")
-	}
-	if file != "" {
-		if fds := fdByFile[file]; len(fds) > 0 {
-			names := make([]string, 0, len(fds))
-			for _, fd := range fds {
-				names = append(names, fd.Status+" "+fd.Name)
-			}
-			parts = append(parts, fmt.Sprintf("函数级变更 %d 条：%s", len(fds), strings.Join(names, "、")))
-		}
-		if h, ok := opts.History[file]; ok && h.Total > 0 {
-			seg := fmt.Sprintf("历史意见 %d 次", h.Total)
-			if h.Suppressed > 0 {
-				seg += fmt.Sprintf("（人工抑制 %d）", h.Suppressed)
-			}
-			parts = append(parts, seg)
-		}
-		if list := findingByFile[file]; len(list) > 0 {
-			parts = append(parts, fmt.Sprintf("审查意见 %d 条", len(list)))
-			for i, f := range list {
-				if i >= archifyFindingTake {
-					break
-				}
-				parts = append(parts, archifyFindingLine(f))
-			}
+		if file := strings.TrimPrefix(n.ID, "file:"); file != "" {
+			parts = append(parts, archifyFileExplanationParts(file, opts, findingByFile, fdByFile)...)
 		}
 	}
-	comp := ArchifyComponent{
-		ID:          id,
-		Type:        archifyComponentType(kind),
-		Label:       archifyTruncateRunes(label, archifyMaxLabelRunes),
-		Sublabel:    archifyTruncateRunes(sublabel, archifyMaxLabelRunes),
-		Tag:         kind,
-		Explanation: archifyTruncateRunes(strings.Join(parts, "；"), archifyMaxExplanation),
-		Emphasis:    (n.Changed && !removed[n.ID]) || added[n.ID],
+	return parts
+}
+
+func archifyPackageExplanation(n Node, pkgByPath map[string]PkgImpact) string {
+	p, ok := pkgByPath[strings.TrimPrefix(n.ID, "pkg:")]
+	if !ok {
+		return ""
 	}
+	seg := fmt.Sprintf("包：%d 文件 / %d 测试 / 暴露=%t / 深度=%d", p.Files, p.Tests, p.Exposed, p.Depth)
+	if p.Direct {
+		seg += " / 含直接改动"
+	}
+	return seg
+}
+
+func archifyFileExplanationParts(file string, opts ViewOpts,
+	findingByFile map[string][]domain.Finding, fdByFile map[string][]FuncDiff) []string {
+	var parts []string
+	if seg := archifyFuncDiffSummary(fdByFile[file]); seg != "" {
+		parts = append(parts, seg)
+	}
+	if h, ok := opts.History[file]; ok && h.Total > 0 {
+		parts = append(parts, archifyHistorySummary(h.Total, h.Suppressed))
+	}
+	if list := findingByFile[file]; len(list) > 0 {
+		parts = append(parts, fmt.Sprintf("审查意见 %d 条", len(list)))
+		for i, f := range list {
+			if i >= archifyFindingTake {
+				break
+			}
+			parts = append(parts, archifyFindingLine(f))
+		}
+	}
+	return parts
+}
+
+func archifyFuncDiffSummary(fds []FuncDiff) string {
+	if len(fds) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(fds))
+	for _, fd := range fds {
+		names = append(names, fd.Status+" "+fd.Name)
+	}
+	return fmt.Sprintf("函数级变更 %d 条：%s", len(fds), strings.Join(names, "、"))
+}
+
+func archifyHistorySummary(total, suppressed int) string {
+	seg := fmt.Sprintf("历史意见 %d 次", total)
+	if suppressed > 0 {
+		seg += fmt.Sprintf("（人工抑制 %d）", suppressed)
+	}
+	return seg
+}
+
+func archifyChangeState(nodeID string, changed bool, added, removed map[string]bool) string {
 	switch {
-	case removed[n.ID]:
-		comp.Change = "removed"
-	case added[n.ID]:
-		comp.Change = "added"
-	case n.Changed:
-		comp.Change = "modified"
+	case removed[nodeID]:
+		return "removed"
+	case added[nodeID]:
+		return "added"
+	case changed:
+		return "modified"
+	default:
+		return ""
 	}
-	return comp
 }
 
 func archifyComponentType(kind string) string {

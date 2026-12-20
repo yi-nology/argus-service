@@ -43,7 +43,7 @@ func TestRenderFallbackHTMLFull(t *testing.T) {
 	}
 	page := RenderFallbackHTML(s, "Argus 影响面视图", "任务 t-1", opts)
 	for _, want := range []string{
-		"<!doctype html>", "Argus 影响面视图", "任务 t-1", "风险 🔴 high", "88 分",
+		"<!doctype html>", "prefers-color-scheme:dark", "Argus 影响面视图", "任务 t-1", "风险 🔴 high", "88 分",
 		"/repos/map?owner=o&amp;repo=r", "波及 20 个包", "改动含导出符号",
 		"对比上一轮", "t-prev", "70→88", "新增波及 1",
 		"改动文件（101）", "其余 1 个略", "受影响面（101）",
@@ -54,6 +54,16 @@ func TestRenderFallbackHTMLFull(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Fatalf("fallback 页缺 %q", want)
 		}
+	}
+	// XSS 转义验证
+	xss := &Snapshot{
+		Risk:    Risk{Level: RiskHigh, Score: 60, Reasons: []string{"<script>alert(1)</script>"}},
+		Changed: []string{"a.go"},
+		Nodes:   []Node{{ID: "file:a.go", Kind: KindFile, Label: "a.go", Changed: true}},
+	}
+	xssPage := RenderFallbackHTML(xss, "<img src=x>", "", ViewOpts{NavLink: "/map?a=1&b=2"})
+	if strings.Contains(xssPage, "<img src=x>") || strings.Contains(xssPage, "<script>alert(1)</script>") {
+		t.Fatalf("fallback 页未正确转义用户输入: %s", xssPage)
 	}
 	if RenderFallbackHTML(nil, "t", "", ViewOpts{}) != "" {
 		t.Fatal("nil 快照应返回空串")
@@ -68,5 +78,11 @@ func TestRenderFallbackHTMLFull(t *testing.T) {
 	p2 := RenderFallbackHTML(minimal, "T", "", ViewOpts{})
 	if !strings.Contains(p2, "风险 🟢 low") || strings.Contains(p2, "对比上一轮") {
 		t.Fatalf("minimal fallback 异常: %s", p2)
+	}
+	emptyPage := RenderEmptyRepoHTML("org/repo", []string{"纯文档仓", "<b>注入</b>"})
+	if !strings.Contains(emptyPage, "prefers-color-scheme:dark") ||
+		!strings.Contains(emptyPage, "org/repo") ||
+		strings.Contains(emptyPage, "<b>注入</b>") {
+		t.Fatalf("empty repo 页异常: %s", emptyPage)
 	}
 }

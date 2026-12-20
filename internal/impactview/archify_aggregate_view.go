@@ -22,57 +22,74 @@ func archifyParentGroup(g string) string {
 	return parent
 }
 
-func archifyAggregatedComponent(id, key string, members []Node, opts ViewOpts,
-	addedNodes, removedNodes map[string]bool, findingByFile map[string][]domain.Finding,
-	fdByFile map[string][]FuncDiff, labelUsed map[string]int) ArchifyComponent {
-	changed := 0
-	allRemoved, allAdded := len(members) > 0, len(members) > 0
-	allResource, allTest := true, true
-	changedLabels := make([]string, 0, 4)
-	affectedLabels := make([]string, 0, 4)
-	fileSet := map[string]bool{}
+type archifyMemberStats struct {
+	changed        int
+	allRemoved     bool
+	allAdded       bool
+	allResource    bool
+	allTest        bool
+	changedLabels  []string
+	affectedLabels []string
+	fileSet        map[string]bool
+}
+
+func collectArchifyMemberStats(members []Node, addedNodes, removedNodes map[string]bool) archifyMemberStats {
+	st := archifyMemberStats{
+		allRemoved:  len(members) > 0,
+		allAdded:    len(members) > 0,
+		allResource: true,
+		allTest:     true,
+		fileSet:     map[string]bool{},
+	}
 	for _, n := range members {
 		if n.Changed || addedNodes[n.ID] || removedNodes[n.ID] {
-			changed++
-			if len(changedLabels) < 4 {
-				changedLabels = append(changedLabels, archifyNodeShortFile(n))
+			st.changed++
+			if len(st.changedLabels) < 4 {
+				st.changedLabels = append(st.changedLabels, archifyNodeShortFile(n))
 			}
-		} else if len(affectedLabels) < 4 {
-			affectedLabels = append(affectedLabels, archifyNodeShortFile(n))
+		} else if len(st.affectedLabels) < 4 {
+			st.affectedLabels = append(st.affectedLabels, archifyNodeShortFile(n))
 		}
 		if !removedNodes[n.ID] {
-			allRemoved = false
+			st.allRemoved = false
 		}
 		if !addedNodes[n.ID] {
-			allAdded = false
+			st.allAdded = false
 		}
-		allResource = allResource && n.Kind == KindResource
-		allTest = allTest && n.Kind == KindTest
+		st.allResource = st.allResource && n.Kind == KindResource
+		st.allTest = st.allTest && n.Kind == KindTest
 		if f := archifyNodeFile(n); f != "" {
-			fileSet[f] = true
+			st.fileSet[f] = true
 		}
 	}
-	label := archifyGroupLabel(key, labelUsed)
+	return st
+}
+
+func archifyAggregateExplanation(members []Node, st archifyMemberStats, opts ViewOpts,
+	findingByFile map[string][]domain.Finding, fdByFile map[string][]FuncDiff) []string {
 	parts := make([]string, 0, 8)
-	parts = append(parts, fmt.Sprintf("模块聚合 %d 节点（%d 改动）", len(members), changed))
-	if len(changedLabels) > 0 {
-		parts = append(parts, "改动："+strings.Join(changedLabels, "、"))
+	parts = append(parts, fmt.Sprintf("模块聚合 %d 节点（%d 改动）", len(members), st.changed))
+	if len(st.changedLabels) > 0 {
+		parts = append(parts, "改动："+strings.Join(st.changedLabels, "、"))
 	}
-	if len(affectedLabels) > 0 {
-		extra := len(members) - changed
-		seg := "受影响：" + strings.Join(affectedLabels, "、")
-		if extra > len(affectedLabels) {
+	if len(st.affectedLabels) > 0 {
+		extra := len(members) - st.changed
+		seg := "受影响：" + strings.Join(st.affectedLabels, "、")
+		if extra > len(st.affectedLabels) {
 			seg += fmt.Sprintf("（等 %d 个）", extra)
 		}
 		parts = append(parts, seg)
 	}
-	// 函数级 diff / 历史意见 / 审查意见按文件归属聚合
+	return append(parts, archifyAggregateFileEvidence(sortedKeysOf(st.fileSet), opts, findingByFile, fdByFile)...)
+}
+
+func archifyAggregateFileEvidence(fileList []string, opts ViewOpts,
+	findingByFile map[string][]domain.Finding, fdByFile map[string][]FuncDiff) []string {
 	fdCount := 0
 	fdNames := make([]string, 0, 4)
 	histTotal, histSupp := 0, 0
 	findingCount := 0
 	findingLines := make([]string, 0, 3)
-	fileList := sortedKeysOf(fileSet)
 	for _, f := range fileList {
 		for _, fd := range fdByFile[f] {
 			fdCount++
@@ -91,38 +108,48 @@ func archifyAggregatedComponent(id, key string, members []Node, opts ViewOpts,
 			}
 		}
 	}
+	var parts []string
 	if fdCount > 0 {
 		parts = append(parts, fmt.Sprintf("函数级变更 %d 条：%s", fdCount, strings.Join(fdNames, "、")))
 	}
 	if histTotal > 0 {
-		seg := fmt.Sprintf("历史意见 %d 次", histTotal)
-		if histSupp > 0 {
-			seg += fmt.Sprintf("（人工抑制 %d）", histSupp)
-		}
-		parts = append(parts, seg)
+		parts = append(parts, archifyHistorySummary(histTotal, histSupp))
 	}
 	if findingCount > 0 {
 		parts = append(parts, fmt.Sprintf("审查意见 %d 条", findingCount))
 		parts = append(parts, findingLines...)
 	}
-	comp := ArchifyComponent{
-		ID:          id,
-		Type:        archifyAggregatedType(allResource, allTest),
-		Label:       archifyTruncateRunes(label, 20),
-		Sublabel:    archifyTruncateRunes(fmt.Sprintf("%d 改动 · %d 节点", changed, len(members)), archifyMaxLabelRunes),
-		Tag:         "module",
-		Explanation: archifyTruncateRunes(strings.Join(parts, "；"), archifyMaxExplanation),
-		Emphasis:    changed > 0,
-	}
+	return parts
+}
+
+func archifyAggregateChange(allRemoved, allAdded bool, changed int) string {
 	switch {
 	case allRemoved:
-		comp.Change = "removed"
+		return "removed"
 	case allAdded && changed > 0:
-		comp.Change = "added"
+		return "added"
 	case changed > 0:
-		comp.Change = "modified"
+		return "modified"
+	default:
+		return ""
 	}
-	return comp
+}
+
+func archifyAggregatedComponent(id, key string, members []Node, opts ViewOpts,
+	addedNodes, removedNodes map[string]bool, findingByFile map[string][]domain.Finding,
+	fdByFile map[string][]FuncDiff, labelUsed map[string]int) ArchifyComponent {
+	st := collectArchifyMemberStats(members, addedNodes, removedNodes)
+	parts := archifyAggregateExplanation(members, st, opts, findingByFile, fdByFile)
+	return ArchifyComponent{
+		ID:          id,
+		Type:        archifyAggregatedType(st.allResource, st.allTest),
+		Label:       archifyTruncateRunes(archifyGroupLabel(key, labelUsed), 20),
+		Sublabel:    archifyTruncateRunes(fmt.Sprintf("%d 改动 · %d 节点", st.changed, len(members)), archifyMaxLabelRunes),
+		Tag:         "module",
+		Explanation: archifyTruncateRunes(strings.Join(parts, "；"), archifyMaxExplanation),
+		Emphasis:    st.changed > 0,
+		Change:      archifyAggregateChange(st.allRemoved, st.allAdded, st.changed),
+	}
 }
 
 func archifyAggregatedType(allResource, allTest bool) string {
