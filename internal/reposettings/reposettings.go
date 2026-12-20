@@ -6,11 +6,7 @@
 package reposettings
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
-	"io"
-	"strings"
 
 	"github.com/yi-nology/argus/internal/severity"
 )
@@ -180,94 +176,6 @@ func EffortReviewN(effort string) int {
 		return 2
 	}
 	return 1
-}
-
-// Parse 解析并校验按仓配置 JSON。DisallowUnknownFields：拼写错误（如
-// maxDiffChars）直接报错而不是静默无效——配置写错了比不生效更危险；
-// 尾随内容一并拒绝（防手滑拼接两段 JSON 只生效第一段的误读）。
-func Parse(data []byte) (*Settings, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var s Settings
-	if err := dec.Decode(&s); err != nil {
-		return nil, fmt.Errorf("解析 repo_settings: %w", err)
-	}
-	var extra json.RawMessage
-	if err := dec.Decode(&extra); err != io.EOF {
-		return nil, fmt.Errorf("repo_settings 含尾随内容（只允许单个 JSON 对象）")
-	}
-	for name, v := range map[string]*int{
-		"monthly_token_budget":     s.MonthlyTokenBudget,
-		"task_token_budget":        s.TaskTokenBudget,
-		"max_diff_chars":           s.MaxDiffChars,
-		"comment_throttle_minutes": s.CommentThrottleMinutes,
-		"findings_cap":             s.FindingsCap,
-	} {
-		if v == nil {
-			continue
-		}
-		limit := maxKnobValue
-		lo := 1
-		switch name {
-		case "comment_throttle_minutes":
-			limit = maxCommentThrottleMin
-		case "findings_cap":
-			// findings_cap 的 0 是文档化语义值（0=不封顶，FindingsCapOr 契约；
-			// 与 rpolicy schema 的 0=不设限对齐）——拒 0 会让 repo 层无法把
-			// 上层封顶热修回不设限（P2-3②）。负数仍拒。
-			limit = maxFindingsCap
-			lo = 0
-		}
-		if *v < lo || *v > limit {
-			if lo == 0 {
-				return nil, fmt.Errorf("%s 须为 0~%d 的非负整数，得到 %d", name, limit, *v)
-			}
-			return nil, fmt.Errorf("%s 须为 1~%d 的正整数，得到 %d", name, limit, *v)
-		}
-	}
-	// severity_floor 词表校验（severity.Parse 单源：写错档位比不生效更危险）。
-	if s.SeverityFloor != nil {
-		if _, err := severity.Parse(*s.SeverityFloor); err != nil {
-			return nil, fmt.Errorf("severity_floor 非法: %w", err)
-		}
-	}
-	// effort 分档词表校验（G7）：档位写错等于配置静默无效，形状层先挡。
-	if s.Effort != nil && !IsValidEffort(*s.Effort) {
-		return nil, fmt.Errorf("effort 非法（词表 %v）: %q", EffortVocab, *s.Effort)
-	}
-	// review_execution 词表校验（V11 B3）：写错档位等于静默无效。
-	if s.ReviewExecution != nil && !IsValidReviewExecution(*s.ReviewExecution) {
-		return nil, fmt.Errorf("review_execution 非法（词表 %v）: %q", ReviewExecutionVocab, *s.ReviewExecution)
-	}
-	// decision_ci_policy 词表校验（#215）：写错档位等于静默无效。
-	if s.DecisionCIPolicy != nil && !IsValidDecisionCIPolicy(*s.DecisionCIPolicy) {
-		return nil, fmt.Errorf("decision_ci_policy 非法（词表 %v）: %q", DecisionCIPolicyVocab, *s.DecisionCIPolicy)
-	}
-	// review_harness 形状校验：非空、≤64、无空白/控制字符；是否存在/启用由
-	// runner 装配面判定（delegated 时 fail-closed，不回退 native）。
-	if s.ReviewHarness != nil {
-		v := *s.ReviewHarness
-		if v != strings.TrimSpace(v) || v == "" || len(v) > 64 || strings.ContainsAny(v, "\t\n\r \x00") {
-			return nil, fmt.Errorf("review_harness 形状非法（须为非空白 ≤64 字符单 token）: %q", v)
-		}
-	}
-	// report_template 形状校验（词表归消费端 reporttmpl.IsValid）：非空、
-	// ≤32 字符、不含空白/控制字符——配置写错比不生效更危险，形状层先挡。
-	if s.ReportTemplate != nil {
-		v := *s.ReportTemplate
-		if v != strings.TrimSpace(v) || v == "" || len(v) > 32 || strings.ContainsAny(v, "\t\n\r \x00") {
-			return nil, fmt.Errorf("report_template 形状非法（须为非空白 ≤32 字符单 token）: %q", v)
-		}
-	}
-	// report_mode 形状校验（词表归消费端 reportmode.IsValid）：同 report_template
-	// 纪律（#137）——非空、≤16 字符、不含空白/控制字符。
-	if s.ReportMode != nil {
-		v := *s.ReportMode
-		if v != strings.TrimSpace(v) || v == "" || len(v) > 16 || strings.ContainsAny(v, "\t\n\r \x00") {
-			return nil, fmt.Errorf("report_mode 形状非法（须为非空白 ≤16 字符单 token）: %q", v)
-		}
-	}
-	return &s, nil
 }
 
 // Normalize 规范形态落库（omitempty 收敛后 marshal；读取侧 Parse 单源）。

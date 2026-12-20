@@ -13,9 +13,7 @@ var (
 	modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 )
 
-// Validate 纯规则校验（不查 harness 是否存在/启用——那属于 service 的信任
-// 锚点校验）。空的可选档位合法（取默认值）；非法值一律拒绝。
-func (c Config) Validate() error {
+func (c Config) validateIdentity() error {
 	if strings.TrimSpace(c.SchemaVersion) != SchemaV1 {
 		return fmt.Errorf("bot: schema_version 必须为 %q（得到 %q）", SchemaV1, c.SchemaVersion)
 	}
@@ -35,6 +33,10 @@ func (c Config) Validate() error {
 	if !IsValidRole(strings.TrimSpace(c.Role)) {
 		return fmt.Errorf("bot: role 非法（词表 %v）", RoleKeys())
 	}
+	return nil
+}
+
+func (c Config) validateRuntime() error {
 	harness := strings.TrimSpace(c.Harness)
 	if harness == "" {
 		return fmt.Errorf("bot: harness 不能为空")
@@ -54,18 +56,6 @@ func (c Config) Validate() error {
 	if c.EffectiveGateMode() == GateBlocking && strings.TrimSpace(c.Instructions) == "" {
 		return fmt.Errorf("bot: gate_mode=blocking 时 instructions 不能为空")
 	}
-	if err := validateSkillRefs(c.SkillRefs); err != nil {
-		return err
-	}
-	if err := c.Triggers.Validate(); err != nil {
-		return err
-	}
-	if err := c.Execution.Validate(); err != nil {
-		return err
-	}
-	if err := c.EngineParams.Validate(); err != nil {
-		return err
-	}
 	if model := strings.TrimSpace(c.Model); model != "" {
 		if !modelRe.MatchString(model) || strings.Contains(model, "..") {
 			return fmt.Errorf("bot: model 非法（需匹配 %s 且不含 ..）", modelRe.String())
@@ -73,6 +63,28 @@ func (c Config) Validate() error {
 	}
 	if p := strings.TrimSpace(c.HarnessProfile); p != "" && !slugRe.MatchString(p) {
 		return fmt.Errorf("bot: harness_profile 非法（需为 profile slug：%s）", slugRe.String())
+	}
+	return nil
+}
+
+// Validate 纯规则校验（不查 harness 是否存在/启用——那属于 service 的信任
+// 锚点校验）。空的可选档位合法（取默认值）；非法值一律拒绝。
+func (c Config) Validate() error {
+	if err := c.validateIdentity(); err != nil {
+		return err
+	}
+	if err := c.validateRuntime(); err != nil {
+		return err
+	}
+	for _, check := range []func() error{
+		func() error { return validateSkillRefs(c.SkillRefs) },
+		c.Triggers.Validate,
+		c.Execution.Validate,
+		c.EngineParams.Validate,
+	} {
+		if err := check(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

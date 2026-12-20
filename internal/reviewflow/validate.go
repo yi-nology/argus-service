@@ -36,17 +36,18 @@ func ParseConfig(data []byte) (Config, error) {
 	return cfg, nil
 }
 
-// Validate 纯配置校验（不查 Bot 是否存在/发布——那属于 service 信任锚）。
-func (c Config) Validate() error {
+func (c Config) validateHeader() error {
 	if strings.TrimSpace(c.SchemaVersion) != SchemaV1 {
 		return fmt.Errorf("workflow: schema_version 必须为 %q", SchemaV1)
 	}
 	if !slugRe.MatchString(strings.TrimSpace(c.Slug)) {
 		return fmt.Errorf("workflow: slug 非法（需匹配 %s）", slugRe.String())
 	}
-	if name := strings.TrimSpace(c.Name); name == "" {
+	name := strings.TrimSpace(c.Name)
+	if name == "" {
 		return fmt.Errorf("workflow: name 不能为空")
-	} else if utf8.RuneCountInString(name) > MaxNameBytes {
+	}
+	if utf8.RuneCountInString(name) > MaxNameBytes {
 		return fmt.Errorf("workflow: name 超过 %d 字符", MaxNameBytes)
 	}
 	if utf8.RuneCountInString(c.Description) > MaxDescriptionBytes {
@@ -64,6 +65,41 @@ func (c Config) Validate() error {
 	if t := c.Limits.MaxTokensPerStep; t != 0 && (t < MinTokensPerStep || t > MaxTokensPerStep) {
 		return fmt.Errorf("workflow: limits.max_tokens_per_step 必须在 [%d,%d]（0=不限制）", MinTokensPerStep, MaxTokensPerStep)
 	}
+	return nil
+}
+
+func validateStepDependencies(s Step, ids map[string]Step) error {
+	seen := make(map[string]bool, len(s.Needs))
+	for _, dep := range s.Needs {
+		if dep == s.ID {
+			return fmt.Errorf("workflow: step %q 不能依赖自身", s.ID)
+		}
+		if _, ok := ids[dep]; !ok {
+			return fmt.Errorf("workflow: step %q 依赖不存在的 step %q", s.ID, dep)
+		}
+		if seen[dep] {
+			return fmt.Errorf("workflow: step %q needs 重复 %q", s.ID, dep)
+		}
+		seen[dep] = true
+	}
+	if s.EffectiveMode() == ModeCrossReview {
+		for _, src := range s.InputFrom {
+			if _, ok := ids[src]; !ok {
+				return fmt.Errorf("workflow: step %q input_from 引用不存在的 step %q", s.ID, src)
+			}
+			if !slices.Contains(s.Needs, src) {
+				return fmt.Errorf("workflow: step %q input_from %q 必须是 needs 的子集", s.ID, src)
+			}
+		}
+	}
+	return nil
+}
+
+// Validate 纯配置校验（不查 Bot 是否存在/发布——那属于 service 信任锚）。
+func (c Config) Validate() error {
+	if err := c.validateHeader(); err != nil {
+		return err
+	}
 	ids := make(map[string]Step, len(c.Steps))
 	for i := range c.Steps {
 		s := c.Steps[i]
@@ -76,35 +112,12 @@ func (c Config) Validate() error {
 		ids[s.ID] = s
 	}
 	for i := range c.Steps {
-		s := c.Steps[i]
-		seen := map[string]bool{}
-		for _, dep := range s.Needs {
-			if dep == s.ID {
-				return fmt.Errorf("workflow: step %q 不能依赖自身", s.ID)
-			}
-			if _, ok := ids[dep]; !ok {
-				return fmt.Errorf("workflow: step %q 依赖不存在的 step %q", s.ID, dep)
-			}
-			if seen[dep] {
-				return fmt.Errorf("workflow: step %q needs 重复 %q", s.ID, dep)
-			}
-			seen[dep] = true
-		}
-		if s.EffectiveMode() == ModeCrossReview {
-			for _, src := range s.InputFrom {
-				if _, ok := ids[src]; !ok {
-					return fmt.Errorf("workflow: step %q input_from 引用不存在的 step %q", s.ID, src)
-				}
-				if !slices.Contains(s.Needs, src) {
-					return fmt.Errorf("workflow: step %q input_from %q 必须是 needs 的子集", s.ID, src)
-				}
-			}
+		if err := validateStepDependencies(c.Steps[i], ids); err != nil {
+			return err
 		}
 	}
-	if _, err := c.Layers(); err != nil {
-		return err
-	}
-	return nil
+	_, err := c.Layers()
+	return err
 }
 
 func (s Step) validate() error {

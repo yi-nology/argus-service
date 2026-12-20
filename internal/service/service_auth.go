@@ -31,83 +31,100 @@ type authToken struct {
 // authTokens 生效 token 表：ARGUS_APITOKEN（admin）+ ARGUS_API_TOKENS 条目。
 func (s *Service) authTokens() []authToken { return authTokens(s) }
 
+func readOrAdminByMethod(method string) string {
+	if method == http.MethodGet {
+		return "read"
+	}
+	return "admin"
+}
+
+func hasAnyPrefix(s string, prefixes ...string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// requiredStaticScope 命中固定路径或高危写面时返回对应档位（ok=true）。
+func requiredStaticScope(method, path string) (string, bool) {
+	switch {
+	case strings.HasPrefix(path, "/controlplane/"):
+		// 控制面没有「只读」档：列 unknown/租约本身就是处置现场信息，GET 也要 admin。
+		return "admin", true
+	case strings.HasPrefix(path, "/merges"):
+		// 受控合并写面（preview/confirm/reconcile）：最高危远端写面，一律 admin。
+		// 资格门读面与决策依据别名放 read（v10.0.0 契约：mergeEligibility 改 read 档可看，
+		// 决策依据与 /console/merge-decision-basis 同档）——只读展示不放行任何远端写。
+		if method == http.MethodGet && (path == "/merges/eligibility" || path == "/merges/decision-basis") {
+			return "read", true
+		}
+		return "admin", true
+	case hasAnyPrefix(path, "/fix-approvals", "/fix-push"):
+		// 高危修复审批票与推送 preview/confirm：放行即改远端分支，读写一律 admin。
+		return "admin", true
+	case path == "/auth/login" || path == "/auth/accept-invite":
+		// 公开端点不挂 authMw；此分支仅防误挂时的兜底。
+		return "read", true
+	case path == "/auth/invites":
+		return "admin", true // 邀请是成员管理面
+	case path == "/auth/logout" || path == "/auth/me" || path == "/auth/password":
+		return "read", true // 已登录即可（会话身份与旧密码在方法内校验）
+	case path == "/audit" || strings.HasPrefix(path, "/console/audits"):
+		return "read", true // 审计读面：由 canReadAudit(ctx) 精确放行 admin / auditor / 超管
+	case path == "/console/findings/batch-suppress" || path == "/console/fix-approvals/batch-decide":
+		return "admin", true // 批量抑制 / 批量裁决高危写面
+	case method != http.MethodGet && hasAnyPrefix(path, "/auth/members", "/auth/invites"):
+		return "admin", true // 成员与邀请写面（GET 由服务层 canManage 返回可读业务 403）
+	case path == "/ask" || strings.HasPrefix(path, "/ask/"):
+		return "read", true // 审查问答只读（含 v9.5.0 流式/历史/清空个人会话；不涉及仓库写面）
+	case method == http.MethodPost && strings.HasPrefix(path, "/findings/"):
+		return "admin", true
+	case strings.HasPrefix(path, "/repo-settings") &&
+		(method == http.MethodPut || method == http.MethodDelete):
+		return "admin", true
+	case path == "/agents/set-enabled":
+		// v9.4.0 插件能力开关：Hub 管控面写入（POST 语义不落 ci 兜底——
+		// fail-closed 纪律：新增写路由显式收口 admin）。
+		return "admin", true
+	case method == http.MethodGet && strings.HasPrefix(path, "/bots/") && strings.HasSuffix(path, "/export"):
+		// V12-a Bot 导出：含 instructions 正文，按写面处理（admin 档）。
+		return "admin", true
+	default:
+		return "", false
+	}
+}
+
+// requiredRegistrationScope 命中配置/策略注册面时返回读=read、写=admin。
+func requiredRegistrationScope(method, path string) (string, bool) {
+	if hasAnyPrefix(path,
+		"/bots", "/bot-templates",
+		"/workflows", "/workflow-templates",
+		"/harness-profiles",
+		"/review-policies", "/repo-policy",
+	) {
+		return readOrAdminByMethod(method), true
+	}
+	return "", false
+}
+
 // requiredScope 方法+路径 → 所需权限档：/controlplane/*（控制面人工介入，读写
 // 一律全局 admin）、POST /findings/*（误报抑制写库）与 PUT|DELETE
 // /repo-settings*（按仓配置是信任面写入）= admin；其余 POST/DELETE（建任务、
 // MCP 会话）= ci；PUT 兜底 admin——写语义缺省最严档，新增写路由漏配 scope 时
 // fail-closed 而非裸放 read；读面 = read。
 func requiredScope(method, path string) string {
-	switch {
-	case strings.HasPrefix(path, "/controlplane/"):
-		// 控制面没有「只读」档：列 unknown/租约本身就是处置现场信息，GET 也要 admin。
-		return "admin"
-	case strings.HasPrefix(path, "/merges"):
-		// 受控合并写面（preview/confirm/reconcile）：最高危远端写面，一律 admin。
-		// 资格门读面与决策依据别名放 read（v10.0.0 契约：mergeEligibility 改 read 档可看，
-		// 决策依据与 /console/merge-decision-basis 同档）——只读展示不放行任何远端写。
-		if method == "GET" && (path == "/merges/eligibility" || path == "/merges/decision-basis") {
-			return "read"
-		}
-		return "admin"
-	case strings.HasPrefix(path, "/fix-approvals"):
-		// 高危修复审批票：读写一律 admin（放行即允许改码，与 merges 同档）。
-		return "admin"
-	case strings.HasPrefix(path, "/fix-push"):
-		// 修复推送 preview/confirm：写远端分支，读写一律 admin。
-		return "admin"
-	case path == "/auth/login" || path == "/auth/accept-invite":
-		return "read" // 公开端点不挂 authMw；此分支仅防误挂时的兜底
-	case path == "/auth/invites":
-		return "admin" // 邀请是成员管理面
-	case path == "/auth/logout" || path == "/auth/me" || path == "/auth/password":
-		return "read" // 已登录即可（会话身份与旧密码在方法内校验）
-	case path == "/audit" || strings.HasPrefix(path, "/console/audits"):
-		return "read" // 审计读面：由 canReadAudit(ctx) 精确放行 admin / auditor / 超管
-	case path == "/console/findings/batch-suppress" || path == "/console/fix-approvals/batch-decide":
-		return "admin" // 批量抑制 / 批量裁决高危写面
-	case method != http.MethodGet && (strings.HasPrefix(path, "/auth/members") || strings.HasPrefix(path, "/auth/invites")):
-		return "admin" // 成员与邀请写面（GET 由服务层 canManage 返回可读业务 403）
-	case path == "/ask" || strings.HasPrefix(path, "/ask/"):
-		return "read" // 审查问答只读（含 v9.5.0 流式/历史/清空个人会话；不涉及仓库写面）
-	case method == http.MethodPost && strings.HasPrefix(path, "/findings/"):
-		return "admin"
-	case strings.HasPrefix(path, "/repo-settings") &&
-		(method == http.MethodPut || method == http.MethodDelete):
-		return "admin"
-	case path == "/agents/set-enabled":
-		// v9.4.0 插件能力开关：Hub 管控面写入（POST 语义不落 ci 兜底——
-		// fail-closed 纪律：新增写路由显式收口 admin）。
-		return "admin"
-	case method == http.MethodGet && strings.HasPrefix(path, "/bots/") && strings.HasSuffix(path, "/export"):
-		// V12-a Bot 导出：含 instructions 正文，按写面处理（admin 档）。
-		return "admin"
-	case strings.HasPrefix(path, "/bots") || strings.HasPrefix(path, "/bot-templates"):
-		// V12-a ReviewBot 注册面：读 read，写 admin（不落 ci 兜底）。
-		if method == http.MethodGet {
-			return "read"
-		}
-		return "admin"
-	case strings.HasPrefix(path, "/workflows") || strings.HasPrefix(path, "/workflow-templates"):
-		// V13-a Review Workflow 注册面：读 read，写 admin。
-		if method == http.MethodGet {
-			return "read"
-		}
-		return "admin"
-	case strings.HasPrefix(path, "/harness-profiles"):
-		// V13.3 HarnessProfile 注册面：读 read，写 admin。
-		if method == http.MethodGet {
-			return "read"
-		}
-		return "admin"
-	case strings.HasPrefix(path, "/review-policies") || strings.HasPrefix(path, "/repo-policy"):
-		// #16 后半 ReviewPolicy 注册面（含仓库绑定路由）：读 read，写 admin。
-		if method == http.MethodGet {
-			return "read"
-		}
-		return "admin"
-	case method == http.MethodPost || method == http.MethodDelete:
+	if scope, ok := requiredStaticScope(method, path); ok {
+		return scope
+	}
+	if scope, ok := requiredRegistrationScope(method, path); ok {
+		return scope
+	}
+	switch method {
+	case http.MethodPost, http.MethodDelete:
 		return "ci"
-	case method == http.MethodPut:
+	case http.MethodPut:
 		return "admin"
 	default:
 		return "read"

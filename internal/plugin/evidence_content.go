@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -47,6 +46,65 @@ func (c evidenceContent) empty() bool { return c.Snippet == "" && c.SHA256 == ""
 // Ruling（spec §3 行号越界双写消歧）：行号越界归 unverified 非 invalid——
 // 文件真实存在、引用指向不存在的行=待人工核实；invalid 留给根本不可评估
 // （文件不存在/解析失败）。
+func reconcileRefAssessment(ref EvidenceRef, a refAssessment, exp evidenceContent, budget *evidenceBudget) (refAssessment, bool, string) {
+	if !a.Read && a.Lines == nil {
+		return a, false, ""
+	}
+	if !budget.addFile(ref.File, a.Lines) {
+		// 总字节预算在这一文件越界：本次引用按预算截断（不静默放行）。
+		a.Status = domain.EvidenceUnverified
+		a.Reason = "任务证据读取预算耗尽（总字节上限），已截断核验"
+		a.Read = false
+		return a, false, ""
+	}
+	if !a.Read || exp.empty() {
+		return a, false, ""
+	}
+	ok, why := evidenceContentMatches(a.Line, exp)
+	if !ok && relocateEvidenceLine(ref.File, a.Lines, ref.Line, exp, evidenceRelocateWindow) > 0 {
+		// P2-1（43 MR!23 实测）：模型偶发引用行号偏移数行但片段真实准确——
+		// 仅在 ±30 行窗口内存在唯一非空非注释精确匹配时判内容对账通过，多行歧义不放行。
+		ok = true
+	}
+	if ok {
+		return a, true, ""
+	}
+	return a, false, why
+}
+
+func applyFinalContentVerdict(worst domain.EvidenceStatus, refs []EvidenceRef, exp evidenceContent,
+	readable, matched bool, mismatchReason string, seen map[string]bool, badRefs []EvidenceRef, reasons []string,
+) (domain.EvidenceStatus, []EvidenceRef, []string) {
+	switch {
+	case exp.empty() && worst == domain.EvidenceVerified:
+		// 没有内容期望就没有对账依据：结构/版本都对也只能到 structural。
+		worst = domain.EvidenceStructuralValid
+	case !exp.empty() && readable && !matched:
+		worst = worseStatus(worst, domain.EvidenceUnverified)
+		for _, ref := range refs {
+			badRefs = appendRefOnce(badRefs, seen, ref)
+		}
+		reasons = append(reasons, mismatchReason)
+	}
+	return worst, badRefs, reasons
+}
+
+func formatEvidenceWarnNote(badRefs []EvidenceRef, reasons []string) string {
+	var b strings.Builder
+	b.WriteString(" " + evidenceWarnMark + "（")
+	for i, r := range badRefs {
+		if i > 0 {
+			b.WriteString("、")
+		}
+		b.WriteString(r.File + ":" + strconv.Itoa(r.Line))
+	}
+	if len(reasons) > 0 {
+		b.WriteString(" " + strings.Join(dedupeStrings(reasons), "；"))
+	}
+	b.WriteString("）")
+	return b.String()
+}
+
 func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, exp evidenceContent, budget *evidenceBudget) (domain.EvidenceStatus, []EvidenceRef, string) {
 	refs := ParseEvidenceRefs(s)
 	if len(refs) == 0 {
@@ -78,33 +136,16 @@ func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, e
 			reasons = append(reasons, "任务证据读取预算耗尽（引用数上限），已截断核验")
 			continue
 		}
-		a := assessRef(ref, inSet, r)
-		if a.Read || a.Lines != nil {
-			if !budget.addFile(ref.File, a.Lines) {
-				// 总字节预算在这一文件越界：本次引用按预算截断（不静默放行）。
-				a.Status = domain.EvidenceUnverified
-				a.Reason = "任务证据读取预算耗尽（总字节上限），已截断核验"
-				a.Read = false
-			} else if a.Read && !exp.empty() {
-				ok, why := evidenceContentMatches(a.Line, exp)
-				if !ok && relocateEvidenceLine(ref.File, a.Lines, ref.Line, exp, evidenceRelocateWindow) > 0 {
-					// P2-1（43 MR!23 实测）：模型偶发引用行号偏移数行但片段真实准确——
-					// 仅在 ±30 行窗口内存在唯一非空非注释精确匹配时判内容对账通过，多行歧义不放行。
-					ok = true
-				}
-				if ok {
-					matched = true
-				} else if mismatchReason == "" {
-					mismatchReason = why
-				}
-			}
+		a, refMatched, why := reconcileRefAssessment(ref, assessRef(ref, inSet, r), exp, budget)
+		if refMatched {
+			matched = true
+		} else if why != "" && mismatchReason == "" {
+			mismatchReason = why
 		}
 		if a.Read {
 			readable = true
 		}
-		if domain.EvidenceStatusRank(a.Status) < domain.EvidenceStatusRank(worst) {
-			worst = a.Status
-		}
+		worst = worseStatus(worst, a.Status)
 		if a.Status == domain.EvidenceInvalid || a.Status == domain.EvidenceUnverified {
 			badRefs = appendRefOnce(badRefs, seen, ref)
 			if a.Reason != "" {
@@ -112,32 +153,13 @@ func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, e
 			}
 		}
 	}
-	switch {
-	case exp.empty() && worst == domain.EvidenceVerified:
-		// 没有内容期望就没有对账依据：结构/版本都对也只能到 structural。
-		worst = domain.EvidenceStructuralValid
-	case !exp.empty() && readable && !matched:
-		worst = worseStatus(worst, domain.EvidenceUnverified)
-		for _, ref := range refs {
-			badRefs = appendRefOnce(badRefs, seen, ref)
-		}
-		reasons = append(reasons, mismatchReason)
-	}
+	worst, badRefs, reasons = applyFinalContentVerdict(
+		worst, refs, exp, readable, matched, mismatchReason, seen, badRefs, reasons,
+	)
 	if worst == domain.EvidenceStructuralValid || worst == domain.EvidenceVerified {
 		return worst, refs, ""
 	}
-	note := " " + evidenceWarnMark + "（"
-	for i, r := range badRefs {
-		if i > 0 {
-			note += "、"
-		}
-		note += r.File + ":" + strconv.Itoa(r.Line)
-	}
-	if len(reasons) > 0 {
-		note += " " + strings.Join(dedupeStrings(reasons), "；")
-	}
-	note += "）"
-	return worst, refs, note
+	return worst, refs, formatEvidenceWarnNote(badRefs, reasons)
 }
 
 // indexEvidenceBases 建 basename → 完整相对路径索引（改动集+触达集；同名
@@ -308,54 +330,6 @@ func parseSHA256Hex(s string) (string, bool) {
 		}
 	}
 	return s, true
-}
-
-// isCodeEvidenceLine 轻量语义校验（#68，不引入 LLM）：引用行必须非空且不是
-// 纯注释行——指向空行/注释行的证据不再能拿 verified（引用可定位 ≠ 内容属实）。
-// 判定刻意保守：只认行首注释前缀，注释符出现在行中就当代码（宁可漏判）。
-func isCodeEvidenceLine(path, line string) bool {
-	t := strings.TrimSpace(line)
-	if t == "" {
-		return false
-	}
-	switch {
-	case strings.HasPrefix(t, "//"), strings.HasPrefix(t, "/*"),
-		strings.HasPrefix(t, "*/"), strings.HasPrefix(t, "<!--"):
-		return false
-	case strings.HasPrefix(t, "*"):
-		// 块注释续行（`* 说明` / `*/`）；`*p`、`*foo` 是解引用代码。
-		return len(t) > 1 && t[1] != ' ' && t[1] != '\t' && t[1] != '/'
-	case strings.HasPrefix(t, "#"):
-		// C 预处理器是代码不是注释；其余语言行首 # 视为注释（shell/python/yaml）。
-		return isCPreprocessorLine(path, t)
-	case strings.HasPrefix(t, "--"):
-		// SQL/Lua 注释（`-- 说明` / `--`）；`--x` 是自减表达式。
-		return len(t) > 2 && t[2] != ' ' && t[2] != '-'
-	case strings.HasPrefix(t, ";"):
-		// asm/lisp/ini 行首分号注释（主流语言里行首分号不是有效语句）。
-		return false
-	}
-	return true
-}
-
-// isCPreprocessorLine 行首 # 是否为 C/C++ 预处理指令（是 → 代码行）。
-func isCPreprocessorLine(path, t string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm", ".cu", ".cuh":
-	default:
-		return false
-	}
-	directives := []string{
-		"#include", "#define", "#if", "#ifdef", "#ifndef", "#else", "#elif",
-		"#endif", "#pragma", "#error", "#warning", "#undef", "#line", "#import",
-	}
-	for _, d := range directives {
-		if t == d || strings.HasPrefix(t, d+" ") || strings.HasPrefix(t, d+"\t") ||
-			strings.HasPrefix(t, d+"<") || strings.HasPrefix(t, d+"\"") {
-			return true
-		}
-	}
-	return false
 }
 
 // appendRefOnce 去重追加（同一 file:line 只点名一次）。

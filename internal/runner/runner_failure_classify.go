@@ -15,6 +15,56 @@ import (
 // 原因但零外部写（不回帖、不建 marker），与「草稿不审」产品语义一致。
 var ErrDraftSkipped = errors.New("draft PR 不受理（ARGUS_SKIP_DRAFT=true）——请将 PR 标记为 Ready for review 后重新触发审查")
 
+const (
+	failMsgGeneric   = "审查执行失败"
+	failMsgAuth      = "平台访问令牌无效或已过期，请管理员在「平台账户」更新凭据后重新触发审查"
+	failMsgForbidden = "平台访问权限不足（仓库未授权或令牌权限不够），请管理员检查仓库授权后重试"
+	failMsgNotFound  = "目标仓库或 PR/MR 不存在（可能已删除、改名或无权访问），任务已终止"
+	failMsgRateLimit = "上游模型或代码平台触发限流，系统将自动退避重试"
+	failMsgTimeout   = "审查执行超时，系统将自动退避重试"
+)
+
+func classifyTypedProviderError(err error) (noRetry bool, msg string, matched bool) {
+	switch {
+	case provider.IsRateLimited(err):
+		return false, failMsgRateLimit, true
+	case provider.IsAuthentication(err):
+		return true, failMsgAuth, true
+	case provider.IsForbidden(err):
+		return true, failMsgForbidden, true
+	case provider.IsNotFound(err):
+		return true, failMsgNotFound, true
+	default:
+		return false, "", false
+	}
+}
+
+func containsAny(s string, needles ...string) bool {
+	for _, n := range needles {
+		if strings.Contains(s, n) {
+			return true
+		}
+	}
+	return false
+}
+
+func classifyFailureText(low string) (noRetry bool, msg string, matched bool) {
+	switch {
+	case containsAny(low, "401 unauthorized", "status 401", "http 401", "unauthorized", "bad credentials", "invalid token"):
+		return true, failMsgAuth, true
+	case containsAny(low, "403 forbidden", "status 403", "http 403", "forbidden", "permission denied"):
+		return true, failMsgForbidden, true
+	case containsAny(low, "404 not found", "status 404", "http 404", "404:", "repo gone"):
+		return true, failMsgNotFound, true
+	case containsAny(low, "429 too many requests", "status 429", "http 429", "too many requests", "rate limit"):
+		return false, failMsgRateLimit, true
+	case containsAny(low, "deadline exceeded", "timeout"):
+		return false, failMsgTimeout, true
+	default:
+		return false, "", false
+	}
+}
+
 // classifyUserFailure 将执行错误分类为（是否永久不可重试, 面向研发的脱敏排障摘要）。
 // 认证失败、权限不足、仓库/PR 不存在均属永久性故障（NoRetry=true），不再盲目排期刷屏；
 // 限流/超时/临时网络抖动保留自动指数退避重试。
@@ -26,44 +76,17 @@ var ErrDraftSkipped = errors.New("draft PR 不受理（ARGUS_SKIP_DRAFT=true）�
 // "http 404"），不再做裸 "not found" 子串匹配。
 func classifyUserFailure(err error) (noRetry bool, userSummary string) {
 	if err == nil {
-		return false, "审查执行失败"
+		return false, failMsgGeneric
 	}
 	if errors.Is(err, ErrDraftSkipped) {
 		return true, ErrDraftSkipped.Error()
 	}
-	// 类型化判据（平台 SDK 的哨兵；不依赖错误文案）。
-	switch {
-	case provider.IsRateLimited(err):
-		return false, "上游模型或代码平台触发限流，系统将自动退避重试"
-	case provider.IsAuthentication(err):
-		return true, "平台访问令牌无效或已过期，请管理员在「平台账户」更新凭据后重新触发审查"
-	case provider.IsForbidden(err):
-		return true, "平台访问权限不足（仓库未授权或令牌权限不够），请管理员检查仓库授权后重试"
-	case provider.IsNotFound(err):
-		return true, "目标仓库或 PR/MR 不存在（可能已删除、改名或无权访问），任务已终止"
+	if noRetry, msg, ok := classifyTypedProviderError(err); ok {
+		return noRetry, msg
 	}
 	redacted := logredact.Redact(err.Error())
-	low := strings.ToLower(redacted)
-	switch {
-	case strings.Contains(low, "401 unauthorized") || strings.Contains(low, "status 401") ||
-		strings.Contains(low, "http 401") || strings.Contains(low, "unauthorized") ||
-		strings.Contains(low, "bad credentials") || strings.Contains(low, "invalid token"):
-		return true, "平台访问令牌无效或已过期，请管理员在「平台账户」更新凭据后重新触发审查"
-	case strings.Contains(low, "403 forbidden") || strings.Contains(low, "status 403") ||
-		strings.Contains(low, "http 403") || strings.Contains(low, "forbidden") ||
-		strings.Contains(low, "permission denied"):
-		return true, "平台访问权限不足（仓库未授权或令牌权限不够），请管理员检查仓库授权后重试"
-	case strings.Contains(low, "404 not found") || strings.Contains(low, "status 404") ||
-		strings.Contains(low, "http 404") || strings.Contains(low, "404:") ||
-		strings.Contains(low, "repo gone"):
-		return true, "目标仓库或 PR/MR 不存在（可能已删除、改名或无权访问），任务已终止"
-	case strings.Contains(low, "429 too many requests") || strings.Contains(low, "status 429") ||
-		strings.Contains(low, "http 429") || strings.Contains(low, "too many requests") ||
-		strings.Contains(low, "rate limit"):
-		return false, "上游模型或代码平台触发限流，系统将自动退避重试"
-	case strings.Contains(low, "deadline exceeded") || strings.Contains(low, "timeout"):
-		return false, "审查执行超时，系统将自动退避重试"
-	default:
-		return false, textutil.TruncEllipsis(redacted, 240)
+	if noRetry, msg, ok := classifyFailureText(strings.ToLower(redacted)); ok {
+		return noRetry, msg
 	}
+	return false, textutil.TruncEllipsis(redacted, 240)
 }
