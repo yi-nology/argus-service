@@ -167,7 +167,15 @@ func alignChecksToSpec(spec *plugin.RequirementSpec, report *plugin.ComplianceRe
 
 // ---------- 防线 #2（代码级校验）：无证据不判 implemented ----------
 
-var evidenceRe = regexp.MustCompile(`^\S+\.(go|js|ts|tsx|jsx|py|java|kt|rs|c|h|cpp|cc|php|rb|vue|sql|sh|yaml|yml|json|md|toml|xml|proto|mod|txt|cs|swift|m|scala|dart|ex|exs|groovy|bat|ps1)[:：][0-9]+(-[0-9]+)?$`)
+// evidenceRe 允许任意常见扩展名（含 dockerfile.aarch64 这类复合扩展）与
+// 常见无扩展名工程文件（Makefile/Dockerfile 等）——旧白名单只认 40 余种后缀，
+// 线上把 dockerfile.aarch64:60 判成「证据不合法」误降级 implemented。路径是否
+// 真实仍由 evidenceInScope 用变更集核对，格式层不做语言白名单。
+var evidenceRe = regexp.MustCompile(`^(?:\S+\.[A-Za-z0-9][A-Za-z0-9._+-]*|(?:[^\s/]+/)*(?:Makefile|Dockerfile|Jenkinsfile|Vagrantfile|Gemfile|Rakefile|Procfile|Brewfile|Justfile|Taskfile|BUILD|WORKSPACE|LICENSE|README|CHANGELOG|AUTHORS|OWNERS))[:：][0-9]+(-[0-9]+)?$`)
+
+// evidenceLinePrefixRe 从冒号后的行号片段提取行号/范围前缀：
+// `12/34`（多行号斜杠列表）、`12-15 (说明)`、`12.` 等统一取 `12` / `12-15`。
+var evidenceLinePrefixRe = regexp.MustCompile(`^[0-9]+(?:-[0-9]+)?`)
 
 // evidenceAnchorRe / evidenceAnchorRangeRe 归一 GitHub 风格行号锚点
 // （file.go#L12、file.go:L12、file.go#L12-L15）为 file.go:12 / file.go:12-15。
@@ -223,6 +231,9 @@ func validEvidencePaths(e string) []string {
 		}
 		linePart := strings.Split(part[i+1:], " ")[0]
 		linePart = strings.TrimRight(linePart, "。.，,；;）)]】\"'\x60")
+		if m := evidenceLinePrefixRe.FindString(linePart); m != "" {
+			linePart = m
+		}
 		candidate := part[:i+1] + linePart
 		if !evidenceRe.MatchString(candidate) {
 			continue
