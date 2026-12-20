@@ -95,12 +95,7 @@ func impactSnapshot(s *Service, ctx context.Context, taskID string) (*impactview
 	return &snap, task, true
 }
 
-// impactView 的包级实现（转发壳见原文件）。
-func impactView(s *Service, ctx context.Context, taskID string) (map[string]any, bool) {
-	snap, task, ok := s.impactSnapshot(ctx, taskID)
-	if !ok {
-		return nil, false
-	}
+func snapshotToJSONMap(snap *impactview.Snapshot, task *storage.Task, cmp *impactview.ImpactCompare) (map[string]any, bool) {
 	b, err := json.Marshal(snap)
 	if err != nil {
 		return nil, false
@@ -111,11 +106,19 @@ func impactView(s *Service, ctx context.Context, taskID string) (map[string]any,
 	}
 	m["task_id"] = task.ID
 	m["task_status"] = task.Status
-	// v5.8.1 演化对比数据面（MCP get_impact 消费）
-	if cmp := s.prevImpactCompare(ctx, task); cmp != nil {
+	if cmp != nil {
 		m["compare"] = cmp
 	}
 	return m, true
+}
+
+// impactView 的包级实现（转发壳见原文件）。
+func impactView(s *Service, ctx context.Context, taskID string) (map[string]any, bool) {
+	snap, task, ok := s.impactSnapshot(ctx, taskID)
+	if !ok {
+		return nil, false
+	}
+	return snapshotToJSONMap(snap, task, s.prevImpactCompare(ctx, task))
 }
 
 // impactViewOpts 拼装渲染选项（findings 从任务 ResultJSON 解码；compare 同 MR
@@ -166,29 +169,20 @@ func impactViewJSON(s *Service, ctx context.Context, taskID string) (map[string]
 	if !ok {
 		return nil, false
 	}
-	b, err := json.Marshal(snap)
-	if err != nil {
-		return nil, false
-	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
+	m, ok := snapshotToJSONMap(snap, task, prevImpactCompare(s, ctx, task))
+	if !ok {
 		return nil, false
 	}
 	fs, _ := taskFindings(task.ResultJSON)
 	if fs == nil {
 		fs = []domain.Finding{}
 	}
-	m["task_id"] = task.ID
-	m["task_status"] = task.Status
 	m["platform"] = task.Platform
 	m["owner"] = task.Owner
 	m["repo"] = task.Repo
 	m["number"] = task.Number
 	m["kind"] = task.Kind
 	m["findings"] = fs
-	if cmp := prevImpactCompare(s, ctx, task); cmp != nil {
-		m["compare"] = cmp
-	}
 	return m, true
 }
 

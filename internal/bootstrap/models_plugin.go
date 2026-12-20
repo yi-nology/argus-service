@@ -15,7 +15,6 @@ import (
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/egress"
-	"github.com/yi-nology/argus/internal/obs"
 )
 
 // pluginModelStack 单插件独立模型栈：Generator（单轮生成/JSON）+ React（ReAct 工具循环）。
@@ -63,56 +62,18 @@ func (d *Deps) buildPluginModel(ctx context.Context, pluginName, ref string) (*p
 		return nil, fmt.Errorf("构造插件 %s 的 LLM 客户端失败: %w", pluginName, err)
 	}
 
-	fallbackReady := d.Cfg.LLM.FallbackBaseURL != "" && d.Cfg.LLM.FallbackAPIKey != "" && d.Cfg.LLM.FallbackModel != ""
-	if fallbackReady {
-		if ok, reason := egress.CheckLLMConsent(log, d.Cfg.LLM.FallbackBaseURL); !ok {
-			return nil, fmt.Errorf("插件 %s 降级 LLM 出站未授权: %s", pluginName, reason)
-		}
-	}
 	var gen llm.Generator
 	var react model.BaseChatModel = chatModel
-	if fallbackReady {
-		primary, e := llm.NewOpenAIProvider(ctx, llm.OpenAIProviderConfig{
+	if fallbackLLMConfigured(d.Cfg) {
+		_, res, fbBM, e := buildFallbackStack(ctx, d.Cfg, log, pluginName, llm.OpenAIProviderConfig{
 			BaseURL: r.BaseURL, APIKey: r.APIKey, Model: r.Model,
 			ContextTokens: r.ContextTokens, MaxOutputTokens: config.ResolvedMaxTokensParam(d.Cfg, r),
-			Timeout: r.Timeout, CaptureRetryAfter: true,
-			HTTPClient: tracedLLMClient(r.Timeout),
-		})
-		if e != nil {
-			return nil, fmt.Errorf("构造插件 %s 主 Provider 失败: %w", pluginName, e)
-		}
-		fb, e := llm.NewOpenAIProvider(ctx, llm.OpenAIProviderConfig{
-			BaseURL: d.Cfg.LLM.FallbackBaseURL, APIKey: d.Cfg.LLM.FallbackAPIKey, Model: d.Cfg.LLM.FallbackModel,
-			ContextTokens:     d.Cfg.LLM.FallbackContextToken,
-			CaptureRetryAfter: true,
-			HTTPClient:        tracedLLMClient(d.Cfg.LLM.Timeout),
-		})
-		if e != nil {
-			return nil, fmt.Errorf("构造插件 %s 降级 Provider 失败: %w", pluginName, e)
-		}
-		res, e := llm.NewResilient(llm.NewFallbackChain(primary, fb), llm.ResilientConfig{
-			RetriesPerModel: d.Cfg.LLM.LLMResilienceRetries,
-			BaseDelay:       d.Cfg.LLM.LLMResilienceBaseDelay,
-		})
+			Timeout: r.Timeout,
+		}, limiter)
 		if e != nil {
 			return nil, fmt.Errorf("构造插件 %s 降级链失败: %w", pluginName, e)
 		}
-		res.Limiter = limiter
-		res.OnFallback = func(from, to, stage, reason string) {
-			log.Warn("argus.llm.failover", "from", from, "to", to,
-				"stage", pluginName, "reason", reason)
-			obs.IncrLLMFailover(context.Background(), pluginName)
-		}
 		gen = res
-
-		fbBM, e := openai.NewChatModel(ctx, &openai.ChatModelConfig{
-			BaseURL: d.Cfg.LLM.FallbackBaseURL, APIKey: d.Cfg.LLM.FallbackAPIKey,
-			Model: d.Cfg.LLM.FallbackModel, Timeout: d.Cfg.LLM.Timeout,
-			HTTPClient: tracedLLMClient(d.Cfg.LLM.Timeout),
-		})
-		if e != nil {
-			return nil, fmt.Errorf("构造插件 %s 降级模型失败: %w", pluginName, e)
-		}
 		fm := llm.NewFailoverModel(
 			llm.ChainLink{Model: chatModel, Name: r.Model},
 			llm.ChainLink{Model: fbBM, Name: d.Cfg.LLM.FallbackModel},
@@ -120,7 +81,6 @@ func (d *Deps) buildPluginModel(ctx context.Context, pluginName, ref string) (*p
 		fm.OnFailover = func(from, to, reason string) {
 			log.Warn("argus.llm.failover", "from", from, "to", to,
 				"stage", pluginName, "reason", reason)
-			obs.IncrLLMFailover(context.Background(), pluginName)
 		}
 		react = fm
 	} else {
