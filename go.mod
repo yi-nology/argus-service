@@ -31,13 +31,13 @@ require (
 	github.com/oekit/bootstrap v0.9.2
 	github.com/oekit/concurrency v0.52.0
 	github.com/oekit/core v0.23.1
-	github.com/oekit/data v0.28.1
+	github.com/oekit/data v0.29.0
 	github.com/oekit/gormx v0.19.0
 	github.com/oekit/hertz v0.19.3
 	github.com/oekit/hertz/validatorh v0.1.2
 	github.com/oekit/logx v0.16.0
 	github.com/oekit/metrics v0.5.0
-	github.com/oekit/middleware v0.31.0
+	github.com/oekit/middleware v0.32.0
 	github.com/oekit/pkg v0.85.0
 	github.com/oekit/timertask v0.6.4
 	github.com/oekit/tracing v0.8.0
@@ -49,7 +49,7 @@ require (
 	github.com/yi-nology/go-git-platform v1.13.2
 	github.com/yi-nology/go-gitcode v0.18.0
 	github.com/yi-nology/goagent-kernel v0.101.0
-	github.com/yi-nology/goagent-runtime v0.21.2
+	github.com/yi-nology/goagent-runtime v0.21.3
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
@@ -190,7 +190,7 @@ require (
 	github.com/oagentkit/promptx v0.12.1 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
 	github.com/oekit/registry v0.11.5 // indirect
-	github.com/oekit/workflow v0.11.7 // indirect
+	github.com/oekit/workflow v0.12.0 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
