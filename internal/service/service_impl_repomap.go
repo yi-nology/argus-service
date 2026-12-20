@@ -20,9 +20,9 @@ import (
 
 // repoMapShareVerifier 的包级实现（转发壳见原文件）。#91：坐标反查租户 +
 // 访问审计（share 面此前绕过一切门且零审计）。
-func repoMapShareVerifier(s *Service) func(*app.RequestContext) bool {
+func repoMapShareVerifier(s *Service) func(*app.RequestContext) (string, bool) {
 	secret := s.Cfg.APIToken
-	return func(c *app.RequestContext) bool {
+	return func(c *app.RequestContext) (string, bool) {
 		platform, owner, repo := c.Query("platform"), c.Query("owner"), c.Query("repo")
 		tid := tenant.Default
 		if s.Store != nil {
@@ -31,11 +31,11 @@ func repoMapShareVerifier(s *Service) func(*app.RequestContext) bool {
 			}
 		}
 		if !impactview.ImpactShareValid(secret, tid, repoMapShareID(platform, owner, repo), c.Query("share")) {
-			return false
+			return "", false
 		}
 		s.audit(context.Background(), "repomap.share_access", "repo", platform+":"+owner+"/"+repo, "tenant", tid)
 
-		return true
+		return tid, true
 	}
 }
 

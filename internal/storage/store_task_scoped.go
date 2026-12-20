@@ -34,7 +34,8 @@ func (s *Store) ListTasksScoped(ctx context.Context, status string, limit int, p
 
 // listTasksScoped 的包级实现（转发壳见原文件）。
 func listTasksScoped(s *Store, ctx context.Context, status string, limit int, pats []RepoPattern) ([]Task, error) {
-	q := s.db.WithContext(ctx).Model(&Task{})
+	// 与 ListTasks/ListTasksFiltered 同口径走摘要列，不拉 report/result_json 等 LONGTEXT。
+	q := s.db.WithContext(ctx).Model(&Task{}).Select(taskSummaryColumns)
 	if status != "" {
 		q = q.Where("status = ?", status)
 	}

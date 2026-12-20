@@ -24,7 +24,9 @@ func (s *Service) prevImpactCompare(ctx context.Context, cur *storage.Task) *imp
 // routerapi.SetImpactShare）：?share= 命中任务绑定 HMAC 令牌即放行该任务的
 // /impact 页，否则回落 Bearer（middleware 层组合）。secret 取 API master
 // token，为空（鉴权关闭）恒 false——此场景下 Bearer 本就不拦。
-func (s *Service) ImpactShareVerifier() func(*app.RequestContext) bool { return impactShareVerifier(s) }
+func (s *Service) ImpactShareVerifier() func(*app.RequestContext) (string, bool) {
+	return impactShareVerifier(s)
+}
 
 // impactSnapshot 任务影响面快照。无任务/域外任务/无快照/坏 JSON 一律 false
 // （域外按不存在处理，不泄露存在性——TaskStages 同纪律）。
@@ -54,7 +56,8 @@ func (s *Service) ImpactArchifyIR(ctx context.Context, taskID string) ([]byte, b
 }
 
 // repoMapLink 整仓地图互跳链接（share 令牌可选注入）。#91：租户域绑定——
-// 生成侧按 ctx 租户出令牌，校验侧按坐标反查同一租户。
+// 生成侧按坐标反查租户（与 repoMapShareVerifier 同源），避免 share 访客
+// ctx 租户为空/与仓库映射不一致时生成必然校验失败的链接。
 func repoMapLink(secret, tenantID, platform, owner, repo string) string {
 	link := "/repos/map?platform=" + url.QueryEscape(platform) +
 		"&owner=" + url.QueryEscape(owner) + "&repo=" + url.QueryEscape(repo)

@@ -118,7 +118,7 @@ func repoMapShareID(platform, owner, repo string) string {
 
 // RepoMapShareVerifier main 装配进 routerapi.SetRepoMapShare：?share= 命中
 // repo-map 域令牌免 Bearer 放行该仓地图页，否则回落 Bearer。
-func (s *Service) RepoMapShareVerifier() func(*app.RequestContext) bool {
+func (s *Service) RepoMapShareVerifier() func(*app.RequestContext) (string, bool) {
 	return repoMapShareVerifier(s)
 }
 

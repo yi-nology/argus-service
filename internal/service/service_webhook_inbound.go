@@ -14,10 +14,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -29,7 +32,12 @@ import (
 
 // webhookPayloadCap 入站载荷留痕上限（字节）。超限截断——留痕要能看，但
 // 不该把一个 50MB 的推送事件整个塞进库。ARGUS_WEBHOOK_PAYLOAD_CAP 可调。
-const webhookPayloadCap = 256 * 1024
+const (
+	webhookPayloadCap = 256 * 1024
+	// 入站请求头留痕总量与单值上限：防异常大/多请求头把 headers_json 撑爆。
+	inboundHeadersCap     = 64 * 1024
+	inboundHeaderValueCap = 8 * 1024
+)
 
 // webhookInbound 入站 webhook 的框架无关输入（D4 完整重放的可复现形态）：
 // live 路径从 *app.RequestContext 构造；重放路径从留痕行（载荷 + 头）重建。
@@ -82,6 +90,28 @@ func encodeInboundHeaders(h http.Header) string {
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
+		return ""
+	}
+	if len(b) <= inboundHeadersCap {
+		return string(b)
+	}
+	// 超限头集：按 key 排序确定性裁剪（每值截到 inboundHeaderValueCap，
+	// 总量不超 inboundHeadersCap）；签名/事件头通常在前保留，重放仍可复验。
+	trimmed := make(map[string][]string, len(out))
+	for _, k := range slices.Sorted(maps.Keys(out)) {
+		vals := make([]string, len(out[k]))
+		for i, v := range out[k] {
+			vals[i] = truncateBytesUTF8(v, inboundHeaderValueCap)
+		}
+		trimmed[k] = vals
+		probe, perr := json.Marshal(trimmed)
+		if perr != nil || len(probe) > inboundHeadersCap {
+			delete(trimmed, k)
+			break
+		}
+	}
+	b, err = json.Marshal(trimmed)
+	if err != nil || len(b) > inboundHeadersCap {
 		return ""
 	}
 	return string(b)
@@ -168,7 +198,7 @@ func (s *Service) recordInbound(ctx context.Context, platform, eventID, eventTyp
 		Platform:    platform,
 		EventID:     eventID,
 		EventType:   eventType,
-		Payload:     truncateRunes(payload, s.webhookPayloadCap()),
+		Payload:     truncateBytesUTF8(payload, s.webhookPayloadCap()),
 		HeadersJSON: headersJSON,
 		SignatureOK: sigOK,
 		TaskID:      taskID,
@@ -201,6 +231,28 @@ func newShortID() string {
 		return strings.ReplaceAll(time.Now().Format("20060102150405.000"), ".", "")
 	}
 	return hex.EncodeToString(b[:])
+}
+
+// truncateBytesUTF8 按字节上限做 UTF-8 安全截断（不劈裂多字节字符），
+// 截断时附专属后缀且结果不超过 maxBytes。
+func truncateBytesUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s
+	}
+	const suffix = "…(truncated)"
+	cut := maxBytes - len(suffix)
+	withSuffix := cut >= 0
+	if !withSuffix {
+		cut = maxBytes
+	}
+	for cut > 0 && cut < len(s) && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	out := s[:cut]
+	if withSuffix {
+		out += suffix
+	}
+	return out
 }
 
 // truncateRunes 展示截断（rune 安全 + 专属后缀；stringx 做切割）。

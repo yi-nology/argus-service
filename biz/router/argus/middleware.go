@@ -11,6 +11,8 @@ import (
 	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // SetAuth 由 main 装配注入 Bearer 中间件（§5 🔒 路由：/tasks、/tasks/:taskId、/agents）。
@@ -27,11 +29,13 @@ func failClosedAuthMw() []app.HandlerFunc {
 
 // SetImpactShare 影响面 share 校验器注入点（v5.6.1，与 SetAuth 同装配模式）：
 // 有效 ?share=（任务绑定 HMAC 令牌）放行该任务 /impact 页，否则回落 Bearer。
-var SetImpactShare func(c *app.RequestContext) bool
+// 返回租户 ID 供中间件写入 ctx —— 下游存储查询按租户谓词隔离，share 访客
+// 不带 Bearer 但必须落在目标任务所属租户域内（否则非 default 租户 404）。
+var SetImpactShare func(c *app.RequestContext) (tenantID string, ok bool)
 
 // SetRepoMapShare 仓库地图 share 校验器注入点（v5.6.4）：repo-map 域令牌，
-// 与任务域互不通用。
-var SetRepoMapShare func(c *app.RequestContext) bool
+// 与任务域互不通用。同样返回租户 ID 供下游租户域绑定。
+var SetRepoMapShare func(c *app.RequestContext) (tenantID string, ok bool)
 
 func _eventsMw() []app.HandlerFunc {
 	return authMw() // 🔒 v6.3.0 /events 收编进 IDL（SSE 流复用 Bearer）
@@ -100,8 +104,11 @@ func _taskimpactMw() []app.HandlerFunc {
 	// 🔒 v3.183.0 影响面视图；v5.6.1 起有效 ?share= 任务绑定令牌免 Bearer 放行
 	//（SetImpactShare 由 main 注入；nil = 无 share 面，恒走 Bearer）。
 	return []app.HandlerFunc{func(ctx context.Context, c *app.RequestContext) {
-		if SetImpactShare != nil && SetImpactShare(c) {
-			return
+		if SetImpactShare != nil {
+			if tid, ok := SetImpactShare(c); ok {
+				c.Next(tenant.NewContext(ctx, tid))
+				return
+			}
 		}
 		for _, h := range authMw() {
 			h(ctx, c)
@@ -186,8 +193,11 @@ func _repomapMw() []app.HandlerFunc {
 	// 手改恢复成 stub，当时漏补致匿名可访问（v5.6.4 热修，实弹复验四态）。
 	// v5.6.4 起有效 ?share=（repo-map 域令牌）免 Bearer 放行。
 	return []app.HandlerFunc{func(ctx context.Context, c *app.RequestContext) {
-		if SetRepoMapShare != nil && SetRepoMapShare(c) {
-			return
+		if SetRepoMapShare != nil {
+			if tid, ok := SetRepoMapShare(c); ok {
+				c.Next(tenant.NewContext(ctx, tid))
+				return
+			}
 		}
 		for _, h := range authMw() {
 			h(ctx, c)
