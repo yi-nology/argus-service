@@ -38,7 +38,7 @@ require (
 	github.com/oekit/logx v0.15.1
 	github.com/oekit/metrics v0.4.4
 	github.com/oekit/middleware v0.31.0
-	github.com/oekit/pkg v0.84.0
+	github.com/oekit/pkg v0.85.0
 	github.com/oekit/timertask v0.6.4
 	github.com/oekit/tracing v0.7.0
 	github.com/oekit/tracing/gormotel v0.1.1
