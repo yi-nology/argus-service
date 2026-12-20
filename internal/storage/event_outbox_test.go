@@ -113,6 +113,30 @@ func TestOutOfSyncDeliveries(t *testing.T) {
 	mkTask("t-ok", StatusDone, 100)         // done + 回帖：一致
 	mkTask("t-mismatch", StatusFailed, 101) // failed + 回帖：不一致①
 	mkTask("t-noreply", StatusDone, 0)      // done 无回帖：不一致②
+	// 设计上不回帖的 done 任务：不得计入 done_without_reply 误报。
+	for _, tc := range []struct {
+		id     string
+		dryRun bool
+		state  string
+	}{
+		{"t-dryrun", true, ReplyStateDryRun},
+		{"t-throttled", false, ReplyStateThrottled},
+		{"t-stale", false, ReplyStateStale},
+	} {
+		task := NewTask("code_review", "gitea", "o", "recon", "1")
+		task.ID = tc.id
+		task.HeadSHA = tc.id
+		task.DryRun = tc.dryRun
+		if err := s.CreateTask(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.FinishTaskFenced(ctx, tc.id, StatusDone, "", "", "", "", 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetTaskReplyOutcome(ctx, tc.id, tc.state, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	pbf, dwr, err := s.OutOfSyncDeliveries(ctx, time.Now().Add(-time.Hour))
 	if err != nil {

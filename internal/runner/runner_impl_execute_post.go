@@ -23,7 +23,7 @@ func runPostAndFinalize(r *Runner, ctx context.Context, task *storage.Task, pr *
 		r.Log.Info("argus.runner.dry_run_skip_post", "task", task.ID,
 			"reason", "评测模式：只分析不回帖，无外部副作用")
 		r.Audit.Log("task.dry_run", "task", task.ID, "repo", task.Owner+"/"+task.Repo)
-		r.recordReplyOutcome(ctx, task, "dry_run", filterStats)
+		r.recordReplyOutcome(ctx, task, storage.ReplyStateDryRun, filterStats)
 		return r.finalizeAndAnnounce(ctx, task, pr, out, &poster.Result{}, rep, diff, start)
 	}
 	// 仓级回复频次门控（v8.4.0）：窗口内跳过整轮回帖——任务照常 done。
