@@ -1,11 +1,14 @@
 package ocrshim
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mark3labs/mcp-go/mcp"
 
 	"github.com/yi-nology/argus/internal/domain"
 )
@@ -64,5 +67,62 @@ func TestWriteHistoryNonJSONRaw(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(hdir, es[0].Name()))
 	if !strings.Contains(string(b), "不是 JSON 的输出") {
 		t.Fatalf("原文应降级为字符串保留:\n%s", b)
+	}
+}
+
+func TestWriteHistoryBadDirNoPanic(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeHistory(file, shimPayload{Owner: "o", Repo: "r", Number: "1"}, "{}", nil)
+}
+
+func TestTailTruncation(t *testing.T) {
+	if got := tail("short", 10); got != "short" {
+		t.Fatalf("short=%q", got)
+	}
+	if got := tail("0123456789", 4); got != "…6789" {
+		t.Fatalf("tail=%q", got)
+	}
+}
+
+func TestHandleReviewValidationBranches(t *testing.T) {
+	fn := handleReview(Config{OcrBin: "/bin/true"})
+	ctx := context.Background()
+
+	call := func(args map[string]any) *mcp.CallToolResult {
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = args
+		res, err := fn(ctx, req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		return res
+	}
+	if res := call(map[string]any{"payload": "{bad"}); !res.IsError {
+		t.Fatal("非法 JSON payload 应返回 IsError")
+	}
+	if res := call(map[string]any{"payload": `{"base_branch":"main"}`}); !res.IsError {
+		t.Fatal("缺 workcopy_dir 应返回 IsError")
+	}
+	if res := call(map[string]any{"payload": `{"workcopy_dir":"/tmp"}`}); !res.IsError {
+		t.Fatal("缺 base_branch 应返回 IsError")
+	}
+	if res := call(map[string]any{"payload": `{"workcopy_dir":"/nonexistent-dir-xyz","base_branch":"main"}`}); !res.IsError {
+		t.Fatal("不存在目录应返回 IsError")
+	}
+}
+
+func TestRunOCRTruncatedOutputRejected(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fake-ocr")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%01000d' 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runOCR(context.Background(), Config{OcrBin: bin, MaxStdout: 16}, dir,
+		shimPayload{BaseBranch: "main", Title: "ctx"})
+	if err == nil || !strings.Contains(err.Error(), "截断") {
+		t.Fatalf("stdout 截断必须报错: %v", err)
 	}
 }

@@ -135,7 +135,8 @@ func r3RetryOnce(w *Workflow, ctx context.Context, instruction, query, final str
 	// ——此时拒掉"多一次生成"的自救重试，省下的是零头、丢掉的是全部判定，
 	// 拣了芝麻丢了西瓜。
 	retryQ := query + "\n\n" + plugin.ReminderNote("retry-feedback",
-		"你上一轮输出无法解析为合法 JSON，请重新输出且只输出合法 JSON。上一轮输出：\n"+truncSummary(final, 800))
+		"你上一轮输出无法解析为合法 JSON，请重新输出且只输出合法 JSON。上一轮输出：\n"+
+			plugin.DataFence(ctx, "unparsed_output", truncSummary(final, 800)))
 	b := task.Budget
 	gateShut := b != nil && b.Remaining() <= 0 && b.Used() <= 2*b.Limit()
 	if gateShut {

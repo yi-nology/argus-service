@@ -203,9 +203,12 @@ func buildHarnessRegistry(reg *dispatch.Registry, log logx.Logger) *harness.Regi
 }
 
 // buildRunner 执行编排 runner 构造（L3 编排 + 结果链路的汇聚点）。
-func buildRunner(cfg *config.Config, log logx.Logger, store *storage.Store, sdk *argusctx.SDKCtx,
+func buildRunner(ctx context.Context, cfg *config.Config, log logx.Logger, store *storage.Store, sdk *argusctx.SDKCtx,
 	models *Models, auditLog *audit.Logger, complianceSkillRefs []string,
 	version string, sys *System) *runner.Runner {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	// ---- LLM 成本记账（obsx OnUsage 回流，覆盖直连与 ReAct RawModel 两条路径）----
 	costTracker := llm.NewCostTracker()
 	costRates := cfg.CostPer1K()
@@ -264,7 +267,7 @@ func buildRunner(cfg *config.Config, log logx.Logger, store *storage.Store, sdk 
 			}
 			cfgT := *cfg
 			cfgT.LLM = tenantLLMEffective(cfg.LLM, prof.LLM)
-			modelsT, err := BuildModels(context.Background(), &cfgT, log)
+			modelsT, err := BuildModels(ctx, &cfgT, log)
 			if err != nil {
 				log.Warn("argus.boot.tenant_models_failed", "tenant", tid, "error", err.Error())
 				continue

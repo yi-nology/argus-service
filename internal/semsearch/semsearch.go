@@ -54,7 +54,8 @@ type fileFP struct {
 type Index struct {
 	embedder Embedder
 
-	mu             sync.Mutex            // 护 files/paths/sym/aug*/precise/truncated（Refresh 与 Search 并发）
+	refreshMu      sync.Mutex            // 串行化 Refresh，不阻塞并发 Search/Trace/SymbolContext
+	mu             sync.Mutex            // 护 files/paths/sym/aug*/precise/truncated（仅在短临界区持有）
 	files          map[string]*fileIndex // key: 仓库相对路径
 	paths          []string              // 排序路径快照（Search 确定序遍历）
 	sym            *symGraph             // 符号邻接图（Refresh 收尾重建，nil=未构建；v5.9.0 图面）

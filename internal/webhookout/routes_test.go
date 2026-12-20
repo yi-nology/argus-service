@@ -181,6 +181,27 @@ func TestSubViewNeverLeaksSecret(t *testing.T) {
 	}
 }
 
+// TestValidateSubURLRedactsSecrets URL 校验失败时不得回显原始 URL（防内嵌 userinfo/query 凭证进响应或日志）。
+func TestValidateSubURLRedactsSecrets(t *testing.T) {
+	secretInputs := []string{
+		"https://admin:super-secret-pass@example.invalid/%zz?token=tok-999",
+		"ftp://admin:super-secret-pass@example.invalid/hook?token=tok-999",
+		"https://admin:super-secret-pass",
+	}
+	for _, raw := range secretInputs {
+		err := validateSubURL(raw)
+		if err == nil {
+			t.Fatalf("非法 URL %q 应报错", raw)
+		}
+		msg := err.Error()
+		for _, leaked := range []string{"super-secret-pass", "tok-999", "admin:"} {
+			if strings.Contains(msg, leaked) {
+				t.Fatalf("校验错误泄露敏感片段 %q: %q", leaked, msg)
+			}
+		}
+	}
+}
+
 // TestRoutesAnonymousProbe 出站订阅面匿名 401（与 service.HandRouteList 对应的
 // 探针另一半——这 7 条由 webhookout.RegisterRoutes 挂载，service 包内探不到）。
 func TestRoutesAnonymousProbe(t *testing.T) {

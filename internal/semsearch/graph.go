@@ -238,31 +238,6 @@ type EdgeAugmenter interface {
 	Edges(ctx context.Context, dir string) ([][2]string, error)
 }
 
-// applyAugLocked 精确边钩子（Refresh 收尾、调用方持 ix.mu）：augmenter 已配置
-// 且未失败闩时，对文件指纹集算签名（FNV64a）——签名变了才调 Edges（ctx 超时
-// 自然生效）。成功→精确边落地并置 precise（后续 rebuild 以精确边替换词法
-// 邻接）；失败→失败闩置位、清精确边回退词法，本 Index 生命周期内不再重试。
-// 签名未变沿用既有精确边，零调用成本。
-func (ix *Index) applyAugLocked(ctx context.Context, dir string, found []scannedFile) {
-	if ix.aug == nil || ix.augFailed {
-		return
-	}
-	sig := augSignature(found)
-	if sig == ix.augSig {
-		return
-	}
-	edges, err := ix.aug.Edges(ctx, dir)
-	if err != nil {
-		ix.augFailed = true
-		ix.precise = false
-		ix.augEdges = nil
-		return
-	}
-	ix.augSig = sig
-	ix.augEdges = edges
-	ix.precise = true
-}
-
 // augSignature 文件集指纹（FNV64a over 排序 "rel|size|mtime" 行）：扫描序已按
 // 相对路径排序（scanDir），行序确定即签名确定。
 func augSignature(files []scannedFile) uint64 {

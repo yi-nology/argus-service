@@ -252,17 +252,17 @@ func replayDelivery(svc *service.Service) app.HandlerFunc {
 }
 
 // validateSubURL 订阅 URL 形状校验（配置错误，与 SSRF 治理模式无关）：
-// 可解析 + http/https + host 非空。
+// 可解析 + http/https + host 非空。错误不回显原始 URL，避免内嵌 userinfo/query 凭证泄露。
 func validateSubURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return err
+		return errInvalidURL
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return &url.Error{Op: "parse", URL: raw, Err: errScheme}
+		return errScheme
 	}
 	if u.Host == "" {
-		return &url.Error{Op: "parse", URL: raw, Err: errHost}
+		return errHost
 	}
 	return nil
 }
@@ -272,8 +272,9 @@ type urlErrKind string
 func (e urlErrKind) Error() string { return string(e) }
 
 const (
-	errScheme urlErrKind = "只支持 http/https"
-	errHost   urlErrKind = "缺少 host"
+	errInvalidURL urlErrKind = "URL 格式无效"
+	errScheme     urlErrKind = "只支持 http/https"
+	errHost       urlErrKind = "缺少 host"
 )
 
 // generateSecret 订阅签名密钥（32 字节 hex）：无密钥签名等于裸奔，缺省强签，

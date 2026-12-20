@@ -33,8 +33,10 @@ func run(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.Budget)
 		if err != nil {
 			return nil, err
 		}
-		if b, e := json.Marshal(spec); e == nil {
-			w.checkpointSave(map[string]string{plugin.ArtifactCkptR1Spec: string(b)})
+		if spec.Source != "解析降级" {
+			if b, e := json.Marshal(spec); e == nil {
+				w.checkpointSave(map[string]string{plugin.ArtifactCkptR1Spec: string(b)})
+			}
 		}
 	}
 	if b, e := json.Marshal(spec); e == nil {

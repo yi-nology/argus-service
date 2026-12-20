@@ -17,6 +17,23 @@ import (
 // 上界即可（dream/gc/health 均分钟级），跑完即 Release。
 const dreamLeaseTTL = 10 * time.Minute
 
+// webhookEnsureLeaseKey webhook 巡检单飞租约键（与 poller/dream/kernel-gc 命名空间对齐）。
+const webhookEnsureLeaseKey = "github.com/yi-nology/argus/webhook-ensure"
+
+// releaseLease 在请求/生命周期 ctx 取消后仍尽力归还租约，避免长任务被取消时残留租约阻塞他副本。
+func releaseLease(st *storage.Store, ctx context.Context, key, holder string) {
+	if st == nil {
+		return
+	}
+	base := context.Background()
+	if ctx != nil {
+		base = context.WithoutCancel(ctx)
+	}
+	relCtx, cancel := context.WithTimeout(base, 5*time.Second)
+	defer cancel()
+	_ = st.Release(relCtx, key, holder)
+}
+
 // runOnceUnderLease 周期任务的多副本单飞门（v5.5.0）：每个 tick 尝试抢
 // leader_leases 短租约，抢到才执行、跑完即释放（抢不到 = 他副本正在跑或
 // 刚跑过，让位）。dream 的知识库导出是写面（非幂等，双跑会双导出）；
@@ -32,7 +49,7 @@ func runOnceUnderLease(ctx context.Context, st *storage.Store, key, holder strin
 	if !ok {
 		return
 	}
-	defer func() { _ = st.Release(ctx, key, holder) }()
+	defer releaseLease(st, ctx, key, holder)
 	fn(ctx)
 }
 
@@ -71,7 +88,7 @@ func StartSubsystems(app *oekitbootstrap.App, cfg *config.Config, log logx.Logge
 	startMemKernelGCTicker(wm, store, sys, log, instanceID)
 	startHealthReportTicker(wm, store, sys, cfg, log, instanceID)
 	targets := resolvePollTargets(cfg, log)
-	ensureWebhooksAtStartup(store, sys, cfg, log, targets)
+	ensureWebhooksAtStartup(ctx, wm, store, sys, cfg, log, instanceID, targets)
 	startPollTask(ctx, sys, store, cfg, targets, log, pollElector)
 }
 

@@ -215,6 +215,9 @@ func reviewScope(task plugin.Task) map[string]bool {
 		}
 		scope[f.Path] = true
 	}
+	if len(scope) == 0 {
+		return nil
+	}
 	return scope
 }
 
