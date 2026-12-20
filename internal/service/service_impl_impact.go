@@ -56,9 +56,9 @@ func prevImpactCompare(s *Service, ctx context.Context, cur *storage.Task) *impa
 // #91：share 免登面补租户绑定 + 访问审计——校验前按任务 ID 反查租户（存储
 // 谓词旁路：share 令牌本身就是跨租户路由凭证），命中即记审计行（此前 share
 // 访问零审计）。
-func impactShareVerifier(s *Service) func(*app.RequestContext) bool {
+func impactShareVerifier(s *Service) func(*app.RequestContext) (string, bool) {
 	secret := s.Cfg.APIToken
-	return func(c *app.RequestContext) bool {
+	return func(c *app.RequestContext) (string, bool) {
 		taskID := c.Param("taskId")
 		tid := tenant.Default
 		if s.Store != nil {
@@ -67,11 +67,11 @@ func impactShareVerifier(s *Service) func(*app.RequestContext) bool {
 			}
 		}
 		if !impactview.ImpactShareValid(secret, tid, taskID, c.Query("share")) {
-			return false
+			return "", false
 		}
 		s.audit(context.Background(), "impact.share_access", "task_id", taskID, "tenant", tid)
 
-		return true
+		return tid, true
 	}
 }
 
@@ -142,8 +142,15 @@ func impactViewHTML(s *Service, ctx context.Context, taskID string) (string, boo
 	opts := impactViewOpts(s, ctx, task, snap)
 	if s.Cfg != nil {
 		// 图谱互跳：整仓地图链接（同源相对路径；带 repo-map share 令牌——share
-		// 访客免登点过去不落 401；secret 空=鉴权关闭时裸链即可）。
-		opts.NavLink = repoMapLink(s.Cfg.APIToken, tenant.FromContext(ctx), task.Platform, task.Owner, task.Repo)
+		// 访客免登点过去不落 401；secret 空=鉴权关闭时裸链即可）。令牌租户取
+		// repoMapShareVerifier 同源映射（缺失回落当前 ctx 租户），确保链接可验。
+		linkTenant := tenant.FromContext(ctx)
+		if s.Store != nil {
+			if mapped, ok := s.Store.ResolveTenantRepo(ctx, task.Platform, task.Owner, task.Repo); ok {
+				linkTenant = mapped
+			}
+		}
+		opts.NavLink = repoMapLink(s.Cfg.APIToken, linkTenant, task.Platform, task.Owner, task.Repo)
 	}
 	if s.Archify.Enabled() {
 		if raw, err := impactview.MarshalArchifyIR(snap, opts); err == nil {
