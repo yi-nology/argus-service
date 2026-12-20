@@ -12,7 +12,7 @@ import (
 
 	"github.com/oekit/pkg/errors"
 
-	"github.com/yi-nology/goagent-kernel/backend"
+	"github.com/oagentkit/guardx/backend"
 )
 
 // ErrMountDenied 挂载被 MountPolicy 拒绝（来源不在白名单 / 读写档未放开 /

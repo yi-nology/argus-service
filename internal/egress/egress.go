@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oekit/logx"
 )
 
@@ -84,10 +85,7 @@ func ExternalAllowed(mode, baseURL string) (bool, string) {
 	case ConsentDeny:
 		return false, "ARGUS_LLM_EGRESS_CONSENT=deny：仅允许 loopback LLM 端点"
 	case ConsentRequire:
-		if ModeFromEnv() == ConsentYes { // allow require 模式下再看显式 yes —— mode 传入即 require 时看 env
-			return true, ""
-		}
-		// require 且未显式 yes
+		// require 模式下须显式设 =yes 才放行外部端点。
 		if strings.ToLower(strings.TrimSpace(os.Getenv(ConsentEnv))) != ConsentYes {
 			return false, "ARGUS_LLM_EGRESS_CONSENT=require 且未设 =yes：外部 LLM 未获出站同意"
 		}
@@ -102,16 +100,21 @@ func ExternalAllowed(mode, baseURL string) (bool, string) {
 // ---------- 凭据双通道掩码 ----------
 
 var (
-	reAWSKey = regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`)
-	reGitHub = regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}\b`)
-	reSlack  = regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`)
-	reSkKey  = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}\b`)
-	reBearer = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._\-]{20,}\b`)
-	rePEM    = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`)
-	reJWT    = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`)
+	// logredactPatterns 复用 guardx/logredact 内置规则表作为第一通道（单源维护）。
+	logredactPatterns = collectLogredactPatterns()
 	// 高熵候选：≥32 位的 [A-Za-z0-9+/=_-] 串（不整词边界，避免拆散句子）。
 	reHighEntropy = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}`)
 )
+
+func collectLogredactPatterns() []*regexp.Regexp {
+	var out []*regexp.Regexp
+	for _, rule := range logredact.Rules() {
+		if rule.Re != nil {
+			out = append(out, rule.Re)
+		}
+	}
+	return out
+}
 
 // entropyThreshold Shannon 熵阈值（bit/char）；>3.5 视为随机凭据形态。
 const entropyThreshold = 3.5
@@ -187,38 +190,30 @@ func isKnownDigest(tok string) bool {
 	return true
 }
 
-// MaskCredentials 双通道凭据掩码：正则族 + 高熵。命中替换为 [REDACTED:<len>]。
-// 幂等（已掩码无再命中）。零命中时原样返回（不拷贝大字符串以外的分配）。
+// MaskCredentials 双通道凭据掩码：guardx/logredact 内置规则族 + 高熵通道。
+// 命中替换为 [REDACTED:<len>]。幂等（已掩码无再命中）。零命中时原样返回。
 func MaskCredentials(s string) string {
 	if s == "" {
 		return s
 	}
 	out := s
-	replaced := false
-	for _, re := range []*regexp.Regexp{rePEM, reAWSKey, reGitHub, reSlack, reSkKey, reBearer, reJWT} {
+	for _, re := range logredactPatterns {
 		if re.MatchString(out) {
 			out = re.ReplaceAllStringFunc(out, func(m string) string {
-				return "[REDACTED:" + itoa(len(m)) + "]"
+				return "[REDACTED:" + strconv.Itoa(len(m)) + "]"
 			})
-			replaced = true
 		}
 	}
-	// 高熵通道（在正则族之后，避免重复处理已红acted 串——红acted 不含 32 位随机）。
+	// 高熵通道（在正则族之后，避免重复处理已掩码串——[REDACTED:N] 不含 32 位随机）。
 	if reHighEntropy.MatchString(out) {
 		out = reHighEntropy.ReplaceAllStringFunc(out, func(m string) string {
 			if looksLikeSecret(m) {
-				replaced = true
-				return "[REDACTED:" + itoa(len(m)) + "]"
+				return "[REDACTED:" + strconv.Itoa(len(m)) + "]"
 			}
 			return m
 		})
 	}
-	_ = replaced
 	return out
-}
-
-func itoa(n int) string {
-	return strconv.Itoa(n)
 }
 
 // ---------- 哈希清单审计 ----------

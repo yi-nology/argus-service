@@ -9,13 +9,13 @@ require_rule_examples: true
 modules:
   - id: acpxsandbox
     roots: [internal/acpxsandbox]
-    requires: [execpolicy, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/toolgate, ext:github.com/oagentkit/tools, ext:github.com/oagentkit/goagent-kernel, osbsandbox]
+    requires: [execpolicy, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/toolgate, ext:github.com/oagentkit/tools, osbsandbox]
     owner: argus
     managed: true
-    notes: acpx 执行沙箱（#37）——kernel 五项 backend/gatecheck/preset/cmdpolicy/egress 的装配面；IsolationProcess + EgressUnrestricted 自报，不冒充容器/禁网
+    notes: acpx 执行沙箱（#37）——五项 backend/gatecheck/preset/cmdpolicy/egress 的装配面（backend 归位 guardx，gatecheck/preset 归位 toolgate，cmdpolicy/acpx 归位 tools）；IsolationProcess + EgressUnrestricted 自报，不冒充容器/禁网
   - id: osbsandbox
     roots: [internal/osbsandbox]
-    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg]
+    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg]
     owner: argus
     managed: true
     notes: OpenSandbox 远端沙箱执行面（#37 C2 补格）——任务式后端照抄（宿主抄它）+ pkgprocx.Executor 沙箱实现（agent 整链进沙箱）；隔离/出站自报随部署形态走
@@ -27,10 +27,10 @@ modules:
     notes: Archify 静态架构诊断适配（#229）——可选外置 code-analysis 前置，JS/TS/Python/Java 增量结构事实经 DataFence 注入 R4；不替代 Go AST 影响面与 R5 裁决
   - id: agentstream
     roots: [internal/agentstream]
-    requires: [ext:github.com/oagentkit/goagent-kernel]
+    requires: [ext:github.com/oagentkit/runtime]
     owner: argus
     managed: true
-    notes: agentrun 原生流式事件 → kernel delta.Pacer 节流增量（纯适配层，无 internal 依赖）
+    notes: agentrun 原生流式事件 → oagentkit/runtime/delta.Pacer 节流增量（纯适配层，无 internal 依赖）
   - id: archifyclient
     roots: [internal/archifyclient]
     requires: []
@@ -154,7 +154,7 @@ modules:
     notes: 副作用至多一次宿主包装（kernel sideeffect：幂等键+租约+栅栏+未知态，fail-soft 边界）
   - id: egress
     roots: [internal/egress]
-    requires: [ext:github.com/oekit/logx]
+    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx]
     owner: argus
     managed: true
     notes: LLM 出站治理（同意门/凭据双通道掩码/哈希审计）
@@ -337,7 +337,7 @@ modules:
     managed: true
   - id: qa
     roots: [internal/qa]
-    requires: [agentstream, argusctx, codesearch, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/toolgate, ext:github.com/oagentkit/toolname, ext:github.com/oagentkit/tools, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/goagent-runtime, loopadapt, plugin, semsearch, storage, tenant]
+    requires: [agentstream, argusctx, codesearch, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/toolgate, ext:github.com/oagentkit/toolname, ext:github.com/oagentkit/tools, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-runtime, loopadapt, plugin, semsearch, storage, tenant]
     owner: argus
     managed: true
   - id: qconsole
@@ -386,10 +386,10 @@ modules:
     managed: true
   - id: service
     roots: [internal/service]
-    requires: [acpxsandbox, archifyclient, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, oidc, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, rpolicy, semsearch, storage, tenant, writing]
+    requires: [acpxsandbox, archifyclient, argusctx, bot, commentcmd, config, dispatch, domain, effect, errcode, execx, ext:github.com/cloudwego/eino, ext:github.com/cloudwego/hertz, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:golang.org/x/time/rate, health, hprofile, impactview, learning, memorykernel, obs, oidc, osbsandbox, outbound, plugin, progress, qa, qconsole, reportmode, reporttmpl, reposettings, reviewflow, rpolicy, semsearch, storage, tenant, writing]
     owner: argus
     managed: true
-    notes: 控制面裁决参数直接使用 kernel sideeffect.Resolution（存储契约入参），不引入 kernel controlplane 类型
+    notes: 控制面裁决参数直接使用 effect.Resolution（存储契约入参），不引入 kernel controlplane 类型
   - id: sink
     roots: [internal/sink]
     requires: [domain, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, outbound, plugin, tenant]
@@ -738,11 +738,3 @@ seams:
 tenant_gate:
   enabled: false
   desc: argus 单租户部署缺省关闭（kernel 缺省亦关闭）；无 auth_context_types/tenant_fields 形状，开启只会全量假红。多租户/工作区隔离立项时再声明形状并启门。
-
-exceptions:
-  - rule: harness-ptc-unmanaged-escape
-    path: internal/qa/ptc_sandbox.go
-    line: 30
-    reason: QA PTC 工具面在构造期已收口（进程内白名单 + 只读工作副本 + 检索预算），无可披露/出站面；执行已改经 sandbox 登记簿（execution_paths），此处仅保留显式未受管逃逸声明
-    until: "2027-01-31"
-    removal: "接入 ptc invoke.Stage 判定环后删除"

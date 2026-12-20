@@ -10,7 +10,7 @@ import (
 	"github.com/oagentkit/guardx/sandbox"
 	"github.com/oagentkit/tools/acpx"
 
-	"github.com/yi-nology/goagent-kernel/gatecheck"
+	"github.com/oagentkit/toolgate/gatecheck"
 
 	"github.com/yi-nology/argus/internal/execpolicy"
 )

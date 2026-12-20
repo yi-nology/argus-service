@@ -20,7 +20,7 @@ import (
 	"github.com/oagentkit/guardx/sandbox"
 	"github.com/oagentkit/tools/acpx"
 
-	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
+	kernelbackend "github.com/oagentkit/guardx/backend"
 
 	"github.com/yi-nology/argus/internal/osbsandbox"
 )

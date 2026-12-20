@@ -13,20 +13,20 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.10.0
-	github.com/oagentkit/agent v0.18.1
+	github.com/oagentkit/agent v0.18.3
 	github.com/oagentkit/guardx v0.34.0
-	github.com/oagentkit/llm v0.27.2
+	github.com/oagentkit/llm v0.27.4
 	github.com/oagentkit/mcpkit v0.16.1
-	github.com/oagentkit/obs v0.11.2
+	github.com/oagentkit/obs v0.12.0
 	github.com/oagentkit/queue v0.13.2
 	github.com/oagentkit/rag v0.13.4
-	github.com/oagentkit/runtime v0.14.1
+	github.com/oagentkit/runtime v0.15.0
 	github.com/oagentkit/skillkit v0.10.10
 	github.com/oagentkit/textx v0.16.0
 	github.com/oagentkit/textx/gotyped v0.13.0
 	github.com/oagentkit/toolgate v0.19.0
 	github.com/oagentkit/toolname v0.2.1
-	github.com/oagentkit/tools v0.18.0
+	github.com/oagentkit/tools v0.21.0
 	github.com/oekit/authx v0.20.0
 	github.com/oekit/bootstrap v0.9.2
 	github.com/oekit/concurrency v0.51.0
@@ -48,8 +48,8 @@ require (
 	github.com/yi-nology/agent-memory v0.16.0
 	github.com/yi-nology/go-git-platform v1.13.2
 	github.com/yi-nology/go-gitcode v0.18.0
-	github.com/yi-nology/goagent-kernel v0.95.0
-	github.com/yi-nology/goagent-runtime v0.19.0
+	github.com/yi-nology/goagent-kernel v0.101.0
+	github.com/yi-nology/goagent-runtime v0.21.2
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
@@ -187,6 +187,7 @@ require (
 	github.com/ncruces/go-strftime v1.2.2 // indirect
 	github.com/next-bin/go-gitee v0.0.0-20260521141902-36ce436eee18 // indirect
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
+	github.com/oagentkit/promptx v0.12.1 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
 	github.com/oekit/registry v0.11.5 // indirect
 	github.com/oekit/workflow v0.11.7 // indirect

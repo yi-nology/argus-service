@@ -12,7 +12,7 @@ import (
 
 	pkgprocx "github.com/oekit/pkg/procx"
 
-	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
+	kernelbackend "github.com/oagentkit/guardx/backend"
 )
 
 // newFakeExecutor 起假服务并从 Settings 构造执行器（与生产同一条构造线）。

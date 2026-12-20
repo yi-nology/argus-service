@@ -20,7 +20,7 @@ import (
 
 	"github.com/oekit/pkg/errors"
 
-	"github.com/yi-nology/goagent-kernel/backend"
+	"github.com/oagentkit/guardx/backend"
 )
 
 // openSandboxAPIVersion lifecycle API 版本前缀（线上契约取值，SDK constants 同值）。

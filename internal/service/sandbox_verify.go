@@ -27,7 +27,7 @@ import (
 	"github.com/oagentkit/textx/textutil"
 	"github.com/oekit/pkg/pathx"
 
-	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
+	kernelbackend "github.com/oagentkit/guardx/backend"
 
 	"github.com/yi-nology/argus/internal/execx"
 	"github.com/yi-nology/argus/internal/osbsandbox"

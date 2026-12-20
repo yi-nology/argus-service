@@ -29,7 +29,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/yi-nology/goagent-kernel/backend"
+	"github.com/oagentkit/guardx/backend"
 )
 
 // Logger 本包需要的最小日志面（与 acpxsandbox.Logger 同构：不依赖完整 logx）。
