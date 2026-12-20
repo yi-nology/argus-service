@@ -195,14 +195,7 @@ func appendScriptGraphEdges(b *repoMapBuilder, dir string, deadline time.Time) {
 	}
 }
 
-// expandSmallRepoFiles v6.1.4 小仓文件级展开：目录节点 ≤3 且 Go 文件 ≤24 的
-// 仓，文件节点入图（Detail=导出符号清单 cap5）；大仓不展开（目录级才是它的
-// 地形图）。排除集与 scanWorkspace 同款（.git/vendor/node_modules/.zcode）。
-func expandSmallRepoFiles(b *repoMapBuilder, dir string) {
-	s := b.s
-	if len(s.Nodes) == 0 || len(s.Nodes) > 3 {
-		return
-	}
+func collectSmallRepoGoFiles(dir string, limit int) []string {
 	var goFiles []string
 	// 外层错误恒弃：walkFn 逐项容错（err→nil），失败即降级面（文件节点
 	// 少收集，目录级地图仍完整）——不阻断渲染（P2-10 口径）。
@@ -211,11 +204,8 @@ func expandSmallRepoFiles(b *repoMapBuilder, dir string) {
 			return nil
 		}
 		if d.IsDir() {
-			if path != dir {
-				switch d.Name() {
-				case ".git", "vendor", "node_modules", ".zcode":
-					return filepath.SkipDir
-				}
+			if path != dir && isRepoSkipDir(d.Name()) {
+				return filepath.SkipDir
 			}
 			return nil
 		}
@@ -227,11 +217,72 @@ func expandSmallRepoFiles(b *repoMapBuilder, dir string) {
 			return nil
 		}
 		goFiles = append(goFiles, rel)
-		if len(goFiles) > mapFileNodeCap {
+		if len(goFiles) > limit {
 			return filepath.SkipAll // cap-abort（合法用法：超限即止）
 		}
 		return nil
 	})
+	return goFiles
+}
+
+func isRepoSkipDir(name string) bool {
+	switch name {
+	case ".git", "vendor", "node_modules", ".zcode":
+		return true
+	default:
+		return false
+	}
+}
+
+func goFileExportsDetail(fset *token.FileSet, absPath string) string {
+	f, err := parser.ParseFile(fset, absPath, nil, 0)
+	if err != nil {
+		return ""
+	}
+	var exports []string
+	for _, decl := range f.Decls {
+		switch dd := decl.(type) {
+		case *ast.FuncDecl:
+			if dd.Recv == nil && dd.Name.IsExported() {
+				exports = append(exports, dd.Name.Name+"()")
+			}
+		case *ast.GenDecl:
+			exports = appendGenDeclExports(exports, dd)
+		}
+	}
+	if len(exports) > mapExportCap {
+		exports = exports[:mapExportCap]
+	}
+	return strings.Join(exports, " ")
+}
+
+func appendGenDeclExports(exports []string, decl *ast.GenDecl) []string {
+	for _, spec := range decl.Specs {
+		switch ss := spec.(type) {
+		case *ast.TypeSpec:
+			if ss.Name.IsExported() {
+				exports = append(exports, ss.Name.Name)
+			}
+		case *ast.ValueSpec:
+			for _, nm := range ss.Names {
+				if nm.IsExported() {
+					exports = append(exports, nm.Name)
+				}
+			}
+		}
+	}
+	return exports
+}
+
+// expandSmallRepoFiles v6.1.4 小仓文件级展开：目录节点 ≤3 且 Go 文件 ≤24 的
+// 仓，文件节点入图（Detail=导出符号清单 cap5）；大仓不展开（目录级才是它的
+// 地形图）。排除集与 scanWorkspace 同款（.git/vendor/node_modules/.zcode）。
+func expandSmallRepoFiles(b *repoMapBuilder, dir string) {
+	s := b.s
+	if len(s.Nodes) == 0 || len(s.Nodes) > 3 {
+		return
+	}
+	goFiles := collectSmallRepoGoFiles(dir, mapFileNodeCap)
 	slices.Sort(goFiles)
 	if len(goFiles) == 0 || len(goFiles) > mapFileNodeCap {
 		return
@@ -239,37 +290,7 @@ func expandSmallRepoFiles(b *repoMapBuilder, dir string) {
 	fset := token.NewFileSet()
 	for _, rel := range goFiles {
 		pkgDir := relDir(rel)
-		var detail string
-		if f, perr := parser.ParseFile(fset, filepath.Join(dir, filepath.FromSlash(rel)), nil, 0); perr == nil {
-			var exports []string
-			for _, decl := range f.Decls {
-				switch dd := decl.(type) {
-				case *ast.FuncDecl:
-					if dd.Recv == nil && dd.Name.IsExported() {
-						exports = append(exports, dd.Name.Name+"()")
-					}
-				case *ast.GenDecl:
-					for _, spec := range dd.Specs {
-						switch ss := spec.(type) {
-						case *ast.TypeSpec:
-							if ss.Name.IsExported() {
-								exports = append(exports, ss.Name.Name)
-							}
-						case *ast.ValueSpec:
-							for _, nm := range ss.Names {
-								if nm.IsExported() {
-									exports = append(exports, nm.Name)
-								}
-							}
-						}
-					}
-				}
-			}
-			if len(exports) > mapExportCap {
-				exports = exports[:mapExportCap]
-			}
-			detail = strings.Join(exports, " ")
-		}
+		detail := goFileExportsDetail(fset, filepath.Join(dir, filepath.FromSlash(rel)))
 		b.addDir(pkgDir)
 		s.Nodes = append(s.Nodes, Node{ID: "file:" + rel, Kind: KindFile, Label: filepath.Base(rel), Detail: detail})
 		s.Edges = append(s.Edges, Edge{From: "pkg:" + pkgDir, To: "file:" + rel, Rel: RelContains})

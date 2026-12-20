@@ -54,18 +54,104 @@ func hasScriptChanged(changed []string) bool {
 	return false
 }
 
-// diffScriptFunctions 对 changed 的词法面文件做函数级词法对比。
-// ranges 语义与 Go 版一致（hunk 行区间）。永不报错：逐文件降级记 Note。
-func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []string,
-	ranges map[string][][2]int) ([]FuncDiff, []string) {
-	var notes []string
-	files := make([]string, 0, len(changed))
+func filterScriptDiffFiles(changed []string) []string {
+	var files []string
 	for _, f := range changed {
 		if scriptExts(f) {
 			files = append(files, f)
 		}
 	}
 	slices.Sort(files)
+	return files
+}
+
+func removedScriptDiffs(file string, defs []scriptFuncDef) []FuncDiff {
+	out := make([]FuncDiff, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, FuncDiff{
+			File: file, Name: d.name, Status: FuncRemoved,
+			Before: &FuncSnap{Signature: d.sig, Lines: d.body, BodyHash: d.bodyHash},
+		})
+	}
+	return out
+}
+
+func diffOneScriptFunc(file string, prev scriptFuncDef, existed, isNewFile, touched bool, cur scriptFuncDef) (FuncDiff, bool) {
+	if !existed {
+		if !isNewFile && !touched {
+			return FuncDiff{}, false // 未触达的新函数不收编（与 Go 版同防噪）
+		}
+		return FuncDiff{
+			File: file, Name: cur.name, Status: FuncAdded,
+			After: &FuncSnap{Signature: cur.sig, Lines: cur.body, BodyHash: cur.bodyHash},
+		}, true
+	}
+	if !isNewFile && !touched {
+		return FuncDiff{}, false
+	}
+	if prev.sig == cur.sig && prev.body == cur.body && prev.bodyHash == cur.bodyHash {
+		return FuncDiff{}, false // 触达但定义面无变化（注释/空行级）
+	}
+	return FuncDiff{
+		File: file, Name: cur.name, Status: FuncModified,
+		SigSame: prev.sig == cur.sig,
+		Before:  &FuncSnap{Signature: prev.sig, Lines: prev.body, BodyHash: prev.bodyHash},
+		After:   &FuncSnap{Signature: cur.sig, Lines: cur.body, BodyHash: cur.bodyHash},
+	}, true
+}
+
+func compareScriptFuncDiffs(file string, beforeDefs, afterDefs []scriptFuncDef,
+	beforeOK, isNewFile bool, fileRanges [][2]int) []FuncDiff {
+	beforeIdx := make(map[string]scriptFuncDef, len(beforeDefs))
+	for _, d := range beforeDefs {
+		beforeIdx[d.name] = d
+	}
+	var out []FuncDiff
+	for _, d := range afterDefs {
+		prev, existed := beforeIdx[d.name]
+		if fd, ok := diffOneScriptFunc(file, prev, existed, isNewFile, lineTouched(d.line, fileRanges), d); ok {
+			out = append(out, fd)
+		}
+	}
+	if beforeOK {
+		afterIdx := make(map[string]bool, len(afterDefs))
+		for _, d := range afterDefs {
+			afterIdx[d.name] = true
+		}
+		for _, d := range beforeDefs {
+			if !afterIdx[d.name] {
+				out = append(out, removedScriptDiffs(file, []scriptFuncDef{d})...)
+			}
+		}
+	}
+	return out
+}
+
+func diffSingleScriptFile(ctx context.Context, dir, baseRef, rel string, baseRefOK bool,
+	ranges map[string][][2]int) ([]FuncDiff, string) {
+	afterDefs, afterOK := diskScriptFuncs(dir, rel)
+	beforeDefs, beforeOK := gitScriptFuncs(ctx, dir, baseRef, rel)
+	if !afterOK {
+		return removedScriptDiffs(rel, beforeDefs), ""
+	}
+	var note string
+	isNewFile := false
+	if !beforeOK && baseRefOK {
+		if gitPathInRef(ctx, dir, baseRef, rel) {
+			note = rel + ":base 版本不可达（按新文件处理，函数全量新增口径）"
+		} else {
+			isNewFile = true
+		}
+	}
+	return compareScriptFuncDiffs(rel, beforeDefs, afterDefs, beforeOK, isNewFile, ranges[rel]), note
+}
+
+// diffScriptFunctions 对 changed 的词法面文件做函数级词法对比。
+// ranges 语义与 Go 版一致（hunk 行区间）。永不报错：逐文件降级记 Note。
+func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []string,
+	ranges map[string][][2]int) ([]FuncDiff, []string) {
+	var notes []string
+	files := filterScriptDiffFiles(changed)
 	if len(files) == 0 {
 		return nil, notes
 	}
@@ -81,61 +167,11 @@ func diffScriptFunctions(ctx context.Context, dir, baseRef string, changed []str
 	}
 	var out []FuncDiff
 	for _, f := range files {
-		afterDefs, afterOK := diskScriptFuncs(dir, f)
-		beforeDefs, beforeOK := gitScriptFuncs(ctx, dir, baseRef, f)
-		if !afterOK {
-			// 磁盘无此文件 = 已删除：before 全量 removed（与 Go 版同口径）
-			for _, d := range beforeDefs {
-				out = append(out, FuncDiff{File: f, Name: d.name, Status: FuncRemoved,
-					Before: &FuncSnap{Signature: d.sig, Lines: d.body, BodyHash: d.bodyHash}})
-			}
-			continue
+		fileDiffs, note := diffSingleScriptFile(ctx, dir, baseRef, f, baseRefOK, ranges)
+		if note != "" {
+			notes = append(notes, note)
 		}
-		isNewFile := false
-		if !beforeOK && baseRefOK {
-			if gitPathInRef(ctx, dir, baseRef, f) {
-				notes = append(notes, f+":base 版本不可达（按新文件处理，函数全量新增口径）")
-			} else {
-				isNewFile = true
-			}
-		}
-		beforeIdx := map[string]scriptFuncDef{}
-		for _, d := range beforeDefs {
-			beforeIdx[d.name] = d
-		}
-		for _, d := range afterDefs {
-			prev, existed := beforeIdx[d.name]
-			if !existed {
-				if !isNewFile && !lineTouched(d.line, ranges[f]) {
-					continue // 未触达的新函数不收编（与 Go 版同防噪）
-				}
-				out = append(out, FuncDiff{File: f, Name: d.name, Status: FuncAdded,
-					After: &FuncSnap{Signature: d.sig, Lines: d.body, BodyHash: d.bodyHash}})
-				continue
-			}
-			if !isNewFile && !lineTouched(d.line, ranges[f]) {
-				continue
-			}
-			if prev.sig == d.sig && prev.body == d.body && prev.bodyHash == d.bodyHash {
-				continue // 触达但定义面无变化（注释/空行级）
-			}
-			out = append(out, FuncDiff{File: f, Name: d.name, Status: FuncModified,
-				SigSame: prev.sig == d.sig,
-				Before:  &FuncSnap{Signature: prev.sig, Lines: prev.body, BodyHash: prev.bodyHash},
-				After:   &FuncSnap{Signature: d.sig, Lines: d.body, BodyHash: d.bodyHash}})
-		}
-		if beforeOK {
-			afterIdx := map[string]bool{}
-			for _, d := range afterDefs {
-				afterIdx[d.name] = true
-			}
-			for _, d := range beforeDefs {
-				if !afterIdx[d.name] {
-					out = append(out, FuncDiff{File: f, Name: d.name, Status: FuncRemoved,
-						Before: &FuncSnap{Signature: d.sig, Lines: d.body, BodyHash: d.bodyHash}})
-				}
-			}
-		}
+		out = append(out, fileDiffs...)
 	}
 	if len(out) > MaxFuncDiffs {
 		out = out[:MaxFuncDiffs]
@@ -204,67 +240,74 @@ var jsDefKeyword = map[string]bool{
 	"of": true, "instanceof": true, "finally": true, "with": true,
 }
 
+type scriptFuncHit struct {
+	name, sig string
+	line, off int
+}
+
+func firstMatchedGroup(text string, loc []int, groups []int) string {
+	for _, g := range groups {
+		if loc[g] >= 0 {
+			return text[loc[g]:loc[g+1]]
+		}
+	}
+	return ""
+}
+
+func collectSingleGroupHits(text string, re *regexp.Regexp, reject map[string]bool) []scriptFuncHit {
+	var hits []scriptFuncHit
+	for _, loc := range re.FindAllStringSubmatchIndex(text, MaxDefsPerFile) {
+		if loc[2] < 0 {
+			continue
+		}
+		name := text[loc[2]:loc[3]]
+		if reject[name] {
+			continue
+		}
+		hits = append(hits, scriptFuncHit{
+			name: name, sig: truncateRunes(defLineAt(text, loc[0]), 200),
+			line: strings.Count(text[:loc[0]], "\n") + 1, off: loc[0],
+		})
+	}
+	return hits
+}
+
+func collectMultiGroupHits(text string, re *regexp.Regexp, groups []int, reject map[string]bool) []scriptFuncHit {
+	var hits []scriptFuncHit
+	for _, loc := range re.FindAllStringSubmatchIndex(text, MaxDefsPerFile) {
+		name := firstMatchedGroup(text, loc, groups)
+		if name == "" || reject[name] {
+			continue
+		}
+		hits = append(hits, scriptFuncHit{
+			name: name, sig: truncateRunes(defLineAt(text, loc[0]), 200),
+			line: strings.Count(text[:loc[0]], "\n") + 1, off: loc[0],
+		})
+	}
+	return hits
+}
+
+func extractScriptHits(text, ext string) []scriptFuncHit {
+	switch ext {
+	case ".py", ".pyw":
+		return collectSingleGroupHits(text, rePyFunc, nil)
+	case ".js", ".ts":
+		return collectMultiGroupHits(text, reJSFunc, []int{2, 4, 6}, jsDefKeyword)
+	case ".rs":
+		// rust fn（含 pub/async 形态）；trait impl 与普通 fn 同词法口径
+		return collectSingleGroupHits(text, reRustFunc, nil)
+	default:
+		return collectMultiGroupHits(text, reFuncDef, []int{2, 4}, nil)
+	}
+}
+
 // scriptFuncDefs 定义提取：shell（reFuncDef）/py（rePyFunc）/rust（reRustFunc）/
 // js·ts（reJSFunc），按起始行序。
 // body=到下一顶层定义的行数近似（函数体量变化感知够用）。
 func scriptFuncDefs(text, ext string) []scriptFuncDef {
-	type hit struct {
-		name, sig string
-		line      int
-		off       int
-	}
-	var hits []hit
+	hits := extractScriptHits(text, ext)
+	slices.SortStableFunc(hits, func(a, b scriptFuncHit) int { return cmp.Compare(a.line, b.line) })
 	total := strings.Count(text, "\n") + 1
-	appendHit := func(name string, off int) {
-		line := strings.Count(text[:off], "\n") + 1
-		sig := defLineAt(text, off)
-		hits = append(hits, hit{name: name, sig: truncateRunes(sig, 200), line: line, off: off})
-	}
-	if ext == ".py" || ext == ".pyw" {
-		for _, loc := range rePyFunc.FindAllStringSubmatchIndex(text, MaxDefsPerFile) {
-			if loc[2] < 0 {
-				continue
-			}
-			appendHit(text[loc[2]:loc[3]], loc[0])
-		}
-	} else if ext == ".js" || ext == ".ts" {
-		for _, loc := range reJSFunc.FindAllStringSubmatchIndex(text, MaxDefsPerFile) {
-			name := ""
-			for _, g := range []int{2, 4, 6} {
-				if loc[g] >= 0 {
-					name = text[loc[g]:loc[g+1]]
-					break
-				}
-			}
-			if name == "" || jsDefKeyword[name] {
-				continue
-			}
-			appendHit(name, loc[0])
-		}
-	} else if ext == ".rs" {
-		// rust fn（含 pub/async 形态）；trait impl 与普通 fn 同词法口径
-		for _, loc := range reRustFunc.FindAllStringSubmatchIndex(text, MaxDefsPerFile) {
-			if loc[2] < 0 {
-				continue
-			}
-			appendHit(text[loc[2]:loc[3]], loc[0])
-		}
-	} else {
-		for _, loc := range reFuncDef.FindAllStringSubmatchIndex(text, MaxDefsPerFile) {
-			name := ""
-			for _, g := range []int{2, 4} {
-				if loc[g] >= 0 {
-					name = text[loc[g]:loc[g+1]]
-					break
-				}
-			}
-			if name == "" {
-				continue
-			}
-			appendHit(name, loc[0])
-		}
-	}
-	slices.SortStableFunc(hits, func(a, b hit) int { return cmp.Compare(a.line, b.line) })
 	defs := make([]scriptFuncDef, len(hits))
 	for i, h := range hits {
 		endOff := len(text)
