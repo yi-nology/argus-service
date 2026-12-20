@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // reserveRepoBudget 的包级实现（转发壳见原文件）。
@@ -200,10 +202,14 @@ func releaseExpiredReservations(s *Store, ctx context.Context, now time.Time) (i
 
 // releaseTaskReservations 的包级实现（转发壳见原文件）。
 func releaseTaskReservations(s *Store, ctx context.Context, taskIDs []string, to string, now time.Time) error {
+	return releaseTaskReservationsDB(s.db.WithContext(ctx), taskIDs, to, now)
+}
+
+func releaseTaskReservationsDB(db *gorm.DB, taskIDs []string, to string, now time.Time) error {
 	if len(taskIDs) == 0 {
 		return nil
 	}
-	return s.db.WithContext(ctx).Model(&BudgetReservation{}).
+	return db.Model(&BudgetReservation{}).
 		Where("task_id IN ? AND status = ?", taskIDs, ReservationReserved).
 		Updates(map[string]any{"status": to, "updated_at": now}).Error
 }

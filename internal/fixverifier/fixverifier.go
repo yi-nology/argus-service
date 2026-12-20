@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -178,29 +179,63 @@ func VerifyCombined(ctx context.Context, cfg Config, dir string) (bool, string) 
 
 // Apply 把已验证通过的修复应用进工作副本（不还原——push 环专用，Verify 的
 // 每条会还原，两者不可混用于同一批文件）。返回实际写入的文件集合。
+// 同文件多条修改按行号降序写入并单次落盘，避免多行 SuggestedFix 引起后续行号偏移错位。
 func Apply(_ context.Context, dir string, findings []domain.Finding) (map[string]bool, error) {
 	written := map[string]bool{}
+	flushFile := func(rel, path string, edits []domain.Finding) error {
+		if len(edits) == 0 {
+			return nil
+		}
+		// 行号降序应用：高行号先行替换，前面行号索引保持稳定；同锚定行冲突跳过后者。
+		sort.SliceStable(edits, func(i, j int) bool {
+			return edits[i].Line > edits[j].Line
+		})
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("读取 %s 失败: %w", rel, err)
+		}
+		lines := strings.Split(string(raw), "\n")
+		lastLine := -1
+		changed := false
+		for _, f := range edits {
+			if f.Line < 1 || f.Line > len(lines) || f.Line == lastLine {
+				continue // 锚定行漂移（作者已改）或同锚点冲突，放弃该条
+			}
+			lines[f.Line-1] = strings.TrimRight(f.SuggestedFix, "\n")
+			lastLine = f.Line
+			changed = true
+		}
+		if !changed {
+			return nil
+		}
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+			return fmt.Errorf("写入 %s 失败: %w", rel, err)
+		}
+		written[rel] = true
+		return nil
+	}
+
+	curRel, curPath := "", ""
+	var curEdits []domain.Finding
 	for _, f := range findings {
 		if !f.Verified || strings.TrimSpace(f.SuggestedFix) == "" {
 			continue
 		}
-		path, perr := resolveSafePath(dir, f.File)
-		if perr != nil {
-			return written, perr
+		if f.File != curRel {
+			if err := flushFile(curRel, curPath, curEdits); err != nil {
+				return written, err
+			}
+			curEdits = curEdits[:0]
+			path, perr := resolveSafePath(dir, f.File)
+			if perr != nil {
+				return written, perr
+			}
+			curRel, curPath = f.File, path
 		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return written, fmt.Errorf("读取 %s 失败: %w", f.File, err)
-		}
-		lines := strings.Split(string(raw), "\n")
-		if f.Line < 1 || f.Line > len(lines) {
-			continue // 锚定行漂移（作者已改），该条放弃
-		}
-		lines[f.Line-1] = strings.TrimRight(f.SuggestedFix, "\n")
-		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
-			return written, fmt.Errorf("写入 %s 失败: %w", f.File, err)
-		}
-		written[f.File] = true
+		curEdits = append(curEdits, f)
+	}
+	if err := flushFile(curRel, curPath, curEdits); err != nil {
+		return written, err
 	}
 	return written, nil
 }

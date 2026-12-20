@@ -149,6 +149,16 @@ func (s *Store) InFlightGuardActive() bool { return inFlightGuardActive(s) }
 // （他副本先建成功 = 本次放行，类型对齐全量 AutoMigrate 兜）。
 func (s *Store) ensureLeaseTable() error { return ensureLeaseTable(s) }
 
+// DBCopyModels 全部可迁移表模型（autoMigrateModels + 原生 DDL 副作用闸两表），
+// 供 dbcopy 单源复用，避免新增表后迁移工具静默漏表。
+func DBCopyModels() []any {
+	models := autoMigrateModels()
+	out := make([]any, 0, len(models)+2)
+	out = append(out, models...)
+	out = append(out, &sideEffectRow{}, &sideEffectFenceRow{})
+	return out
+}
+
 // autoMigrateModels 全表模型清单（autoMigrateAll 建表与 verifySchemaReady
 // 只读复核共用单源——新增表登记此处，两面自动同步，防「Job 建了表但 verify
 // 不认」的漂移）。

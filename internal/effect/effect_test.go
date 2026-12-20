@@ -270,3 +270,51 @@ func TestStorageFailureSemanticSentinelsDoNotDegrade(t *testing.T) {
 		t.Error("未识别的原始存储错误应降级")
 	}
 }
+
+type failingCompleteStore struct {
+	sideeffect.Store
+}
+
+func (f failingCompleteStore) Complete(context.Context, sideeffect.Action, sideeffect.Lease, sideeffect.Result) (sideeffect.Result, error) {
+	return sideeffect.Result{}, errors.New("db connection dropped on complete")
+}
+
+// 回归：apply 已成功执行但随后 Complete 落库失败时，绝不触发 fail-soft 二次施加。
+func TestDoAndDoPreparedNeverDoubleApplyOnCompleteFailure(t *testing.T) {
+	st := openStore(t)
+	r := New(failingCompleteStore{Store: st.SideEffects()}, DefaultTTL, logx.Nop(), true)
+
+	t.Run("Do", func(t *testing.T) {
+		var calls atomic.Int32
+		outcome, res, err := r.Do(context.Background(), testAction("k-complete-fail", "res-cf"),
+			func(context.Context, Lease) (Result, error) {
+				calls.Add(1)
+				return Result{Payload: []byte(`{"id":1}`)}, nil
+			})
+		if outcome != OutcomeUncertain || !errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatalf("Complete 失败应保守返回 OutcomeUncertain+ErrOutcomeUnknown: outcome=%v err=%v", outcome, err)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("不可逆副作用绝不可双跑: calls=%d", calls.Load())
+		}
+		if string(res.Payload) != `{"id":1}` {
+			t.Fatalf("应保留 apply 返回结果: %q", res.Payload)
+		}
+	})
+
+	t.Run("DoPrepared", func(t *testing.T) {
+		var calls atomic.Int32
+		outcome, _, err := r.DoPrepared(context.Background(), testAction("k-prepared-cf", "res-pcf"),
+			func(context.Context) (any, error) { return "plan", nil },
+			func(_ context.Context, p any, _ Lease) (Result, error) {
+				calls.Add(1)
+				return Result{Payload: []byte(`{"ok":true}`)}, nil
+			})
+		if outcome != OutcomeUncertain || !errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatalf("DoPrepared Complete 失败应返回 OutcomeUncertain+ErrOutcomeUnknown: outcome=%v err=%v", outcome, err)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("DoPrepared 不可逆副作用绝不可双跑: calls=%d", calls.Load())
+		}
+	})
+}

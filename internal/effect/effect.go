@@ -141,12 +141,14 @@ func (r *Runner) Do(ctx context.Context, act Action, apply func(ctx context.Cont
 	if r.inner == nil {
 		return r.direct(ctx, act, apply, "no_runner", nil)
 	}
-	// applyErr 记录执行体自己的失败：kernel 对 Safe 动作会把原始错误**不加**
-	// ErrOutcomeUnknown 地返回，单看错误类型会把它误判成存储故障并再次施加。
-	// 「执行体确实失败过」是比错误类型更可靠的判据。
+	// applyErr 记录执行体自己的失败；applied 记录执行体是否已经开始执行——
+	// 若 apply 已执行且成功，随后 Complete/Abandon 遇存储故障时绝不可再走
+	// direct 重跑 apply（否则 MergeCR/CreateCR/回帖/git push 等不可逆副作用会双跑）。
 	var applyErr error
+	var applied bool
 	outcome, res, err := r.inner.Execute(ctx, act,
 		func(ctx context.Context, lease Lease) (Result, error) {
+			applied = true
 			out, aerr := apply(ctx, lease)
 			applyErr = aerr
 			return out, aerr
@@ -154,6 +156,15 @@ func (r *Runner) Do(ctx context.Context, act Action, apply func(ctx context.Cont
 	if err != nil {
 		if applyErr != nil && errors.Is(err, applyErr) {
 			return outcome, res, err
+		}
+		if applied {
+			// apply 已跑完且自身未报错，但落账/Complete 失败：保守标 uncertain 阻止重试，绝不重跑。
+			obs.IncrSideEffectUnavailable(ctx, "store_complete_failed")
+			if r.log != nil {
+				r.log.Warn(EventStoreUnavailable, "key", string(act.Key), "resource", act.Resource,
+					"reason", "store_complete_failed", "error", err.Error())
+			}
+			return OutcomeUncertain, res, sideeffect.ErrOutcomeUnknown
 		}
 		if storageFailure(err) {
 			return r.direct(ctx, act, apply, "store_unavailable", err)
@@ -206,6 +217,7 @@ func (r *Runner) DoPrepared(ctx context.Context, act Action,
 	// preparedOut 缓存闸内已成功的 Prepare 结果，避免 Commit/Abandon 阶段存储故障时
 	// 重复执行 prepare。
 	var applyErr error
+	var applied bool
 	var preparedOut any
 	var preparedOK bool
 	outcome, res, err := r.inner.ExecuteWith(ctx, act, sideeffect.Effect{
@@ -218,6 +230,7 @@ func (r *Runner) DoPrepared(ctx context.Context, act Action,
 			return p, perr
 		},
 		Apply: func(ctx context.Context, prepared any, lease Lease) (Result, error) {
+			applied = true
 			out, aerr := apply(ctx, prepared, lease)
 			applyErr = aerr
 			return out, aerr
@@ -226,6 +239,15 @@ func (r *Runner) DoPrepared(ctx context.Context, act Action,
 	if err != nil {
 		if applyErr != nil && errors.Is(err, applyErr) {
 			return outcome, res, err
+		}
+		if applied {
+			// apply 已跑完且自身未报错，但落账/Abandon 失败：绝不重跑，保守返回 uncertain。
+			obs.IncrSideEffectUnavailable(ctx, "store_complete_failed")
+			if r.log != nil {
+				r.log.Warn(EventStoreUnavailable, "key", string(act.Key), "resource", act.Resource,
+					"reason", "store_complete_failed", "error", err.Error())
+			}
+			return OutcomeUncertain, res, sideeffect.ErrOutcomeUnknown
 		}
 		if storageFailure(err) {
 			if !preparedOK {

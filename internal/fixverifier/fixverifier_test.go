@@ -148,3 +148,29 @@ func TestApplyWritesAndSkips(t *testing.T) {
 		t.Fatalf("落写结果失真: %q", string(raw))
 	}
 }
+
+func TestApplyMultiLineSuggestedFixOffsetSafe(t *testing.T) {
+	dir := t.TempDir()
+	src := "line1\nline2\nline3\nline4\nline5\n"
+	if err := os.WriteFile(filepath.Join(dir, "m.txt"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 故意按行号升序传入：line2 替换为 3 行、line5 替换为 1 行，并附一条同锚定行重复冲突项。
+	findings := []domain.Finding{
+		{File: "m.txt", Line: 2, Verified: true, SuggestedFix: "line2-a\nline2-b\nline2-c"},
+		{File: "m.txt", Line: 5, Verified: true, SuggestedFix: "line5-new"},
+		{File: "m.txt", Line: 5, Verified: true, SuggestedFix: "line5-conflict"},
+	}
+	written, err := Apply(context.Background(), dir, findings)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !written["m.txt"] {
+		t.Fatalf("应写入 m.txt: %v", written)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "m.txt"))
+	want := "line1\nline2-a\nline2-b\nline2-c\nline3\nline4\nline5-new\n"
+	if string(got) != want {
+		t.Fatalf("多行替换偏移错位:\ngot:\n%s\nwant:\n%s", string(got), want)
+	}
+}

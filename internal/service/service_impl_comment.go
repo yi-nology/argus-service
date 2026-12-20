@@ -204,7 +204,7 @@ func postCommentReply(s *Service, ctx context.Context, platform, owner, repo, pr
 	if err != nil {
 		obs.IncrCommentPostFailure(ctx, "reply")
 		s.log().Error("argus.qa.reply_failed", "pr", prRef, "error", err.Error())
-		s.publishCommentReplied("error", platform, owner, repo, prNum)
+		s.publishCommentReplied(ctx, "error", platform, owner, repo, prNum)
 		s.markDeliveryOutcome(ctx, deliveryIDFromContext(ctx), "error", 0, prRef)
 		return
 	}
@@ -213,7 +213,7 @@ func postCommentReply(s *Service, ctx context.Context, platform, owner, repo, pr
 		commentID = ic.ID
 	}
 	s.markDeliveryOutcome(ctx, deliveryIDFromContext(ctx), "ok", commentID, prRef)
-	s.publishCommentReplied("ok", platform, owner, repo, prNum)
+	s.publishCommentReplied(ctx, "ok", platform, owner, repo, prNum)
 	s.log().Info("argus.qa.replied", "pr", prRef, "answer_len", answerLen)
 	s.audit(ctx, "qa_reply", "pr", prRef, "question", question, "answer_len", answerLen)
 }
@@ -275,7 +275,7 @@ func postQAError(s *Service, ctx context.Context, platform, owner, repo, number,
 		}
 		s.markDeliveryOutcome(ctx, deliveryIDFromContext(ctx), "ok", commentID, "")
 	}
-	s.publishCommentReplied("error", platform, owner, repo, number)
+	s.publishCommentReplied(ctx, "error", platform, owner, repo, number)
 }
 
 // handleRestoreComment 的包级实现（转发壳见原文件）。

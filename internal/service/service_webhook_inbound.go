@@ -105,14 +105,63 @@ func decodeInboundHeaders(s string) http.Header {
 	return h
 }
 
-// recordInbound 留痕一条入站载荷（D4）。best-effort：任何失败只告警。
+type inboundRecordKey struct{}
+
+func withInboundRecordID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, inboundRecordKey{}, id)
+}
+
+func inboundRecordIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(inboundRecordKey{}).(string)
+	return id
+}
+
+func attachInboundTaskID(s *Service, ctx context.Context, taskID, outcome string) {
+	id := inboundRecordIDFromContext(ctx)
+	if s == nil || s.Store == nil || id == "" {
+		return
+	}
+	if err := s.Store.UpdateWebhookInboundPayloadOutcome(ctx, id, taskID, outcome); err != nil {
+		if l := s.log(); l != nil {
+			l.Warn("argus.webhook.inbound_update_failed", "id", id, "task_id", taskID, "error", err.Error())
+		}
+	}
+}
+
+// webhookRepoAllowed 入站坐标白名单判定（#82：matchRepoPattern 复用——
+// 清单条目形态与外部入口同一词表，单源不漂移）。
+func (s *Service) webhookRepoAllowed(repoKey string) bool {
+	for _, e := range s.Cfg.RepoAllowlist {
+		if matchRepoPattern(e, repoKey) {
+			return true
+		}
+	}
+	return false
+}
+
+// webhookTenantOf 入站坐标 → 租户归属（tenant_repos 映射；无映射 = default）。
+func (s *Service) webhookTenantOf(ctx context.Context, platform, owner, repo string) string {
+	tid, mapped := s.Store.ResolveTenantRepo(ctx, platform, owner, repo)
+	if !mapped {
+		s.log().Info("argus.webhook.tenant_implicit_default", "repo", platform+":"+owner+"/"+repo)
+	}
+	return tid
+}
+
+// recordInbound 留痕一条入站载荷（D4）。best-effort：任何失败只告警，返回落库行 ID（失败为空）。
 // headersJSON 为凭证类头已剔除的请求头（完整重放的重建面）。
 func (s *Service) recordInbound(ctx context.Context, platform, eventID, eventType, payload, headersJSON string,
-	sigOK bool, taskID, outcome, reason, replayOf string) {
+	sigOK bool, taskID, outcome, reason, replayOf string) string {
 	// nil 安全：留痕是 best-effort 观测面，绝不能把 webhook 主链路带崩
 	//（Service 在测试夹具/最小装配下 Store 可能为 nil）。
 	if s == nil || s.Store == nil {
-		return
+		return ""
 	}
 	row := &storage.WebhookInboundPayload{
 		ID:          "whi-" + newShortID(),
@@ -133,7 +182,9 @@ func (s *Service) recordInbound(ctx context.Context, platform, eventID, eventTyp
 			l.Warn("argus.webhook.inbound_record_failed",
 				"platform", platform, "event_id", eventID, "error", err.Error())
 		}
+		return ""
 	}
+	return row.ID
 }
 
 func (s *Service) webhookPayloadCap() int {

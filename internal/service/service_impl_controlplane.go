@@ -335,7 +335,7 @@ func cancelTask(s *Service, ctx context.Context, req *argus.ControlPlaneCancelTa
 	// /events 客户端看不到任务已结束。任务已在上面加载，直接复用坐标。
 	if s.Bus != nil {
 		s.publishProgress(progress.Event{
-			Type: progress.EventTaskFinished, TaskID: t.ID, Platform: t.Platform,
+			Type: progress.EventTaskFinished, Tenant: t.TenantID, TaskID: t.ID, Platform: t.Platform,
 			Owner: t.Owner, Repo: t.Repo, Number: t.Number, Status: result.Status,
 		})
 	}

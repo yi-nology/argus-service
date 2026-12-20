@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 
 	"github.com/oekit/gormx"
 
@@ -21,49 +22,45 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// copyAll 迁移表清单（与 storage.Open 的 AutoMigrate 同源；schema_migrations
-// 一并拷，目标库哨兵视为已应用——防 printalias 重建迁移清掉灌入数据）。
+// copyAll 迁移全部表（与 storage.DBCopyModels 同源，覆盖全部 45+ 业务表、权限表与副作用闸表，
+// 避免硬编码旧 10 张表导致 SQLite → PostgreSQL 迁移静默丢表）。
 func copyAll(src, dst *gorm.DB) (int, error) {
 	total := 0
-	steps := []struct {
-		name string
-		run  func() (int64, error)
-	}{
-		{"tasks", func() (int64, error) { return copyTable[storage.Task](src, dst) }},
-		{"finding_prints", func() (int64, error) { return copyTable[storage.FindingPrint](src, dst) }},
-		{"print_aliases", func() (int64, error) { return copyTable[storage.PrintAlias](src, dst) }},
-		{"review_targets", func() (int64, error) { return copyTable[storage.ReviewTarget](src, dst) }},
-		{"leader_leases", func() (int64, error) { return copyTable[storage.LeaderLease](src, dst) }},
-		{"qa_sessions", func() (int64, error) { return copyTable[storage.QASession](src, dst) }},
-		{"pattern_signals", func() (int64, error) { return copyTable[storage.PatternSignal](src, dst) }},
-		{"comment_deliveries", func() (int64, error) { return copyTable[storage.CommentDelivery](src, dst) }},
-		{"repo_settings", func() (int64, error) { return copyTable[storage.RepoSetting](src, dst) }},
-		{"schema_migrations", func() (int64, error) { return copyTable[storage.SchemaMigration](src, dst) }},
-	}
-	for _, st := range steps {
-		n, err := st.run()
-		if err != nil {
-			return total, fmt.Errorf("%s: %w", st.name, err)
+	for _, model := range storage.DBCopyModels() {
+		stmt := &gorm.Statement{DB: dst}
+		if err := stmt.Parse(model); err != nil {
+			return total, fmt.Errorf("parse model %T: %w", model, err)
 		}
-		fmt.Printf("%-20s %d rows\n", st.name, n)
+		table := stmt.Schema.Table
+		n, err := copyModelSlice(src, dst, model)
+		if err != nil {
+			return total, fmt.Errorf("%s: %w", table, err)
+		}
+		fmt.Printf("%-28s %d rows\n", table, n)
 		total += int(n)
 	}
 	return total, nil
 }
 
-// copyTable 单表全量拷贝（泛型：源 Find 全量 → 目标逐条 Create；目标须空库，
-// 主键/唯一冲突即失败暴露，不做静默去重）。
-func copyTable[T any](src, dst *gorm.DB) (int64, error) {
-	var rows []T
-	if err := src.Find(&rows).Error; err != nil {
+// copyModelSlice 反射拷贝单表全量行（与 copyTable 语义一致：源 Find 全量 → 目标逐条 Create）。
+func copyModelSlice(src, dst *gorm.DB, model any) (int64, error) {
+	t := reflect.TypeOf(model)
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	slicePtr := reflect.New(reflect.SliceOf(t))
+	if err := src.Find(slicePtr.Interface()).Error; err != nil {
 		return 0, err
 	}
-	for i := range rows {
-		if err := dst.Create(&rows[i]).Error; err != nil {
+	v := slicePtr.Elem()
+	for i := 0; i < v.Len(); i++ {
+		rowPtr := reflect.New(t)
+		rowPtr.Elem().Set(v.Index(i))
+		if err := dst.Create(rowPtr.Interface()).Error; err != nil {
 			return int64(i), err
 		}
 	}
-	return int64(len(rows)), nil
+	return int64(v.Len()), nil
 }
 
 func Run(args []string) int {
@@ -89,14 +86,9 @@ func Run(args []string) int {
 	if err != nil {
 		return fail("打开 postgres 目标失败", err)
 	}
-	// 目标库建 schema（与 storage.Open 的 AutoMigrate 同源；不跑哨兵迁移——
+	// 目标库建 schema（与 storage.DBCopyModels 同源；不跑哨兵迁移——
 	// schema_migrations 由数据拷贝带入，哨兵视为已应用）
-	if err := dddb.AutoMigrate(
-		&storage.Task{}, &storage.FindingPrint{}, &storage.PrintAlias{},
-		&storage.ReviewTarget{}, &storage.LeaderLease{}, &storage.QASession{},
-		&storage.PatternSignal{}, &storage.CommentDelivery{}, &storage.RepoSetting{},
-		&storage.SchemaMigration{},
-	); err != nil {
+	if err := dddb.AutoMigrate(storage.DBCopyModels()...); err != nil {
 		return fail("目标库建 schema 失败", err)
 	}
 	total, err := copyAll(sdb, dddb)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/domain"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // upsertFPCase 的包级实现（转发壳见原文件）。
@@ -139,8 +140,13 @@ func saveQASessionCas(s *Store, ctx context.Context, sess *QASession, expect tim
 		return true, nil
 	}
 	if !check {
-		// 无条件写但行不存在 → 插入
-		return true, s.db.WithContext(ctx).Create(sess).Error
+		// 首次落库且行不存在：用 OnConflict DoNothing 防并发首问主键冲突吞轮次；
+		// RowsAffected==0 说明另一并发请求刚插入，返回 false 让调用方重读并合并。
+		ins := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(sess)
+		if ins.Error != nil {
+			return false, ins.Error
+		}
+		return ins.RowsAffected > 0, nil
 	}
 	return false, nil
 }
