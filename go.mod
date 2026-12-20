@@ -32,15 +32,15 @@ require (
 	github.com/oekit/concurrency v0.51.0
 	github.com/oekit/core v0.23.1
 	github.com/oekit/data v0.28.1
-	github.com/oekit/gormx v0.18.0
+	github.com/oekit/gormx v0.19.0
 	github.com/oekit/hertz v0.19.3
 	github.com/oekit/hertz/validatorh v0.1.2
 	github.com/oekit/logx v0.15.1
-	github.com/oekit/metrics v0.4.4
+	github.com/oekit/metrics v0.5.0
 	github.com/oekit/middleware v0.31.0
 	github.com/oekit/pkg v0.85.0
 	github.com/oekit/timertask v0.6.4
-	github.com/oekit/tracing v0.7.0
+	github.com/oekit/tracing v0.8.0
 	github.com/oekit/tracing/gormotel v0.1.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
@@ -265,6 +265,7 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
+	gorm.io/plugin/dbresolver v1.6.2 // indirect
 	k8s.io/apimachinery v0.38.0 // indirect
 	modernc.org/libc v1.83.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
