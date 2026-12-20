@@ -64,11 +64,15 @@ func TestCreateIssueCommentRoutesAndMasksPII(t *testing.T) {
 		t.Fatalf("合成锚点不稳定: got %d want %d", got.ID, want)
 	}
 
-	// CreateNote 失败 → IssueManager 回退。
-	f3 := &capsFake{createNoteErr: errors.New("notes api 500")}
-	got, err = capsStub(f3).CreateIssueComment(context.Background(), "github", "o", "r", "1", "body")
-	if err != nil || got.ID != 99 || f3.createCommentN != 1 {
-		t.Fatalf("CreateNote 失败应回退 IssueManager: %+v %v (n=%d)", got, err, f3.createCommentN)
+	// CreateNote 失败 → 原样上抛主路错误，绝不回退 IssueManager（GitLab MR
+	// 走 Issues Notes API 必 404，会掩盖 5xx/超时/405 等真实根因）。
+	f3 := &capsFake{createNoteErr: errors.New("notes api 500"), comments: []*model.IssueComment{{ID: 99}}}
+	got, err = capsStub(f3).CreateIssueComment(context.Background(), "gitlab", "o", "r", "1", "body")
+	if err == nil || !strings.Contains(err.Error(), "notes api 500") {
+		t.Fatalf("CreateNote 失败应保留主路错误: %+v %v", got, err)
+	}
+	if f3.createCommentN != 0 {
+		t.Fatalf("有 DiffManager 时不得回退 IssueManager（n=%d）", f3.createCommentN)
 	}
 }
 
