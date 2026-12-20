@@ -51,8 +51,9 @@ func appendTurn(h []storage.QATurn, question, answer string) []storage.QATurn {
 // 重放路径不重算摘要（冲突罕见，摘要允许滞后一轮）。
 func (e *Engine) persistTurn(ctx context.Context, sessionKey, prRef string, prev qaSessionHistory,
 	question, answer string, newTurns []storage.QATurn, sum string) {
-	var save func(h []storage.QATurn, s string, expect time.Time, check bool)
-	save = func(h []storage.QATurn, s string, expect time.Time, check bool) {
+	const maxAttempts = 3
+	var save func(h []storage.QATurn, s string, expect time.Time, check bool, attempt int)
+	save = func(h []storage.QATurn, s string, expect time.Time, check bool, attempt int) {
 		hj, err := json.Marshal(h)
 		if err != nil {
 			e.log().Warn("argus.qa.session_marshal_failed", "pr", prRef, "error", err.Error())
@@ -63,7 +64,7 @@ func (e *Engine) persistTurn(ctx context.Context, sessionKey, prRef string, prev
 		}, expect, check)
 		if err != nil {
 			e.log().Warn("argus.qa.session_save_failed", "pr", prRef, "error", err.Error())
-		} else if !written && check {
+		} else if !written && attempt < maxAttempts {
 			if fresh, ferr := e.Store.GetQASession(ctx, sessionKey, sessionTTL); ferr == nil && fresh != nil {
 				var fh []storage.QATurn
 				if uerr := json.Unmarshal([]byte(fresh.HistoryJSON), &fh); uerr != nil {
@@ -72,7 +73,7 @@ func (e *Engine) persistTurn(ctx context.Context, sessionKey, prRef string, prev
 					e.log().Warn("argus.qa.session_reload_malformed", "pr", prRef, "error", uerr.Error(),
 						"action", "以本轮为起点覆盖落库（历史已损坏）")
 				}
-				save(appendTurn(fh, question, answer), s, time.Time{}, false)
+				save(appendTurn(fh, question, answer), s, fresh.UpdatedAt, true, attempt+1)
 				return
 			}
 			e.log().Warn("argus.qa.session_conflict", "pr", prRef, "action", "重读失败，放弃本轮落库")
@@ -82,5 +83,5 @@ func (e *Engine) persistTurn(ctx context.Context, sessionKey, prRef string, prev
 	if prev.sess != nil {
 		expect = prev.sess.UpdatedAt
 	}
-	save(newTurns, sum, expect, prev.sess != nil)
+	save(newTurns, sum, expect, prev.sess != nil, 1)
 }

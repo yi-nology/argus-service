@@ -308,7 +308,7 @@ func publishCreated(s *Service, t *storage.Task) {
 		return
 	}
 	s.publishProgress(progress.Event{
-		Type: progress.EventTaskCreated, TaskID: t.ID, Platform: t.Platform,
+		Type: progress.EventTaskCreated, Tenant: t.TenantID, TaskID: t.ID, Platform: t.Platform,
 		Owner: t.Owner, Repo: t.Repo, Number: t.Number,
 	})
 }
@@ -337,12 +337,12 @@ func publishProgress(s *Service, ev progress.Event) {
 }
 
 // publishCommentReplied 的包级实现（转发壳见原文件）。
-func publishCommentReplied(s *Service, status, platform, owner, repo, number string) {
+func publishCommentReplied(s *Service, ctx context.Context, status, platform, owner, repo, number string) {
 	if s.Bus == nil {
 		return
 	}
 	s.publishProgress(progress.Event{
-		Type: "comment.replied", Status: status, Platform: platform,
+		Type: "comment.replied", Tenant: tenant.FromContext(ctx), Status: status, Platform: platform,
 		Owner: owner, Repo: repo, Number: number,
 	})
 }

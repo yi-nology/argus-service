@@ -187,8 +187,10 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		return ctxOut, nil, delivery, whResp(whError, "事件解析失败: "+err.Error()), http.StatusBadRequest, false
 	}
 
-	// 入站留痕（D4）：签名通过、事件解析成功，载荷落库供后续重放/排查。
-	s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody), encodeInboundHeaders(in.Headers), true, "", "accepted", "", "")
+	// 入站留痕（D4）：签名通过、事件解析成功，载荷落库供后续重放/排查；
+	// 保留记录 ID 并在建任务/去重后回填 task_id，使 ReplayInboundPayload 能正确短路。
+	recID := s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody), encodeInboundHeaders(in.Headers), true, "", "accepted", "", "")
+	ctxOut = withInboundRecordID(ctxOut, recID)
 
 	// 仓库坐标闸（#82，顺序在幂等预查之前——未登记坐标连去重回执都不给）：
 	// ① 全局白名单：ARGUS_REPO_ALLOWLIST 非空时，清单外坐标一律 skipped
@@ -258,26 +260,6 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 	return ctxOut, ev, delivery, nil, 0, true
 }
 
-// webhookRepoAllowed 入站坐标白名单判定（#82：matchRepoPattern 复用——
-// 清单条目形态与外部入口同一词表，单源不漂移）。
-func (s *Service) webhookRepoAllowed(repoKey string) bool {
-	for _, e := range s.Cfg.RepoAllowlist {
-		if matchRepoPattern(e, repoKey) {
-			return true
-		}
-	}
-	return false
-}
-
-// webhookTenantOf 入站坐标 → 租户归属（tenant_repos 映射；无映射 = default）。
-func (s *Service) webhookTenantOf(ctx context.Context, platform, owner, repo string) string {
-	tid, mapped := s.Store.ResolveTenantRepo(ctx, platform, owner, repo)
-	if !mapped {
-		s.log().Info("argus.webhook.tenant_implicit_default", "repo", platform+":"+owner+"/"+repo)
-	}
-	return tid
-}
-
 // webhookRateOK per-repo 入站限速（#82）。WebhookRateRPM<=0 = 关闭。
 func (s *Service) webhookRateOK(repoKey string) bool {
 	if s.Cfg == nil || s.Cfg.WebhookRateRPM <= 0 {
@@ -339,17 +321,21 @@ func webhookCreateTask(s *Service, ctx context.Context, ev *model.NormalizedEven
 		plugin.ReportTaskDeduped(ctx, dupReason) // 去重分布观测（深挖修复：此前只有日志）
 	}
 	if dupReason == storage.DupLastHeadSHA {
+		attachInboundTaskID(s, ctx, "", "duplicate")
 		return dupResp("同 head SHA 已审查过", "", delivery)
 	}
 	// event_id 唯一冲突（幂等预查与落库之间的并发窗口，store 回查既有任务）：
 	// 此前漏判该分支——照常返回新 task.ID（未入库的幻影 ID）+ 发幽灵 SSE 事件。
 	if dupReason == storage.DupEventID {
+		attachInboundTaskID(s, ctx, existingID, "duplicate")
 		return dupResp("重复投递，命中既有任务", existingID, delivery)
 	}
 	if dupReason == storage.DupInFlight {
+		attachInboundTaskID(s, ctx, existingID, "duplicate")
 		return dupResp("同 head SHA 任务执行中", existingID, delivery)
 	}
 
+	attachInboundTaskID(s, ctx, task.ID, "task_created")
 	s.log().Info("argus.webhook.accepted", "task", task.ID, "platform", platform,
 		"pr", task.Owner+"/"+task.Repo+"#"+task.Number, "head", ev.CR.HeadSHA, "event_id", delivery)
 	s.audit(ctx, auditTaskCreate, "task_id", task.ID, "platform", platform,
@@ -385,8 +371,10 @@ func pipelineCreateTask(s *Service, ctx context.Context, ev *model.NormalizedEve
 		if dupReason == storage.DupInFlight {
 			reason = "同 commit 同类任务审查中，幂等跳过"
 		}
+		attachInboundTaskID(s, ctx, existingID, "duplicate")
 		return dupResp(reason, existingID, delivery)
 	}
+	attachInboundTaskID(s, ctx, task.ID, "task_created")
 	s.log().Info("argus.webhook.accepted", "task", task.ID, "platform", platform,
 		"kind", task.Kind, "head", task.HeadSHA, "event_id", delivery)
 	s.audit(ctx, auditTaskCreate, "task_id", task.ID, "platform", platform,

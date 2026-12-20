@@ -58,6 +58,9 @@ func setMemberDisabled(s *Service, ctx context.Context, username string, disable
 	if actor, _, ok := SessionFromContext(ctx); ok && strings.EqualFold(actor, target) && disabled {
 		return map[string]any{"error": "禁止停用当前登录的管理员账号"}, http.StatusBadRequest
 	}
+	if errResp, status := rejectPeerAdminBySessionAdmin(ctx, s, target); status != 0 {
+		return errResp, status
+	}
 	u, revoked, err := s.Store.Auths().SetUserDisabled(ctx, target, disabled)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
@@ -134,6 +137,9 @@ func resetMemberPassword(s *Service, ctx context.Context, username, newPassword 
 		}
 		return map[string]any{"error": "查询成员失败"}, http.StatusInternalServerError
 	}
+	if errResp, status := rejectPeerAdminTarget(ctx, u); status != 0 {
+		return errResp, status
+	}
 	generated := false
 	pwd := newPassword
 	if pwd == "" {
@@ -175,12 +181,43 @@ func revokeMemberSessions(s *Service, ctx context.Context, username string) (map
 		}
 		return map[string]any{"error": "查询成员失败"}, http.StatusInternalServerError
 	}
+	if errResp, status := rejectPeerAdminTarget(ctx, u); status != 0 {
+		return errResp, status
+	}
 	n, err := s.Store.Auths().RevokeUserSessions(ctx, u.ID)
 	if err != nil {
 		return map[string]any{"error": "吊销会话失败"}, http.StatusInternalServerError
 	}
 	s.audit(ctx, "auth.sessions_revoked", "target", u.Username, "revoked_sessions", n)
 	return map[string]any{"username": u.Username, "revoked_sessions": n}, http.StatusOK
+}
+
+// rejectPeerAdminBySessionAdmin 防止会话管理员（非静态部署超管）停用同档 admin 账号。
+func rejectPeerAdminBySessionAdmin(ctx context.Context, s *Service, target string) (map[string]any, int) {
+	_, actorRole, hasSession := SessionFromContext(ctx)
+	if !hasSession || actorRole != storage.RoleAdmin {
+		return nil, 0
+	}
+	u, err := s.Store.Auths().GetUserByUsername(ctx, target)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return map[string]any{"error": "成员不存在：" + target}, http.StatusNotFound
+		}
+		return map[string]any{"error": "查询成员失败"}, http.StatusInternalServerError
+	}
+	return rejectPeerAdminTarget(ctx, u)
+}
+
+// rejectPeerAdminTarget 与 updateMemberRole 的提权边界对齐：会话管理员不可篡改/停用/重置/强踢其他 admin。
+func rejectPeerAdminTarget(ctx context.Context, target *storage.User) (map[string]any, int) {
+	if target == nil {
+		return nil, 0
+	}
+	_, actorRole, hasSession := SessionFromContext(ctx)
+	if hasSession && actorRole == storage.RoleAdmin && target.Role == storage.RoleAdmin {
+		return map[string]any{"error": "会话管理员不可操作其他 admin 账号（需由部署超管操作）"}, http.StatusForbidden
+	}
+	return nil, 0
 }
 
 // RevokeInvite DELETE /auth/invites/:id：撤销尚未使用的待接受邀请。

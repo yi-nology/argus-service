@@ -9,7 +9,8 @@ metadata:
 spec:
   type: {{ .Values.service.type }}
   ports:
-  - port: {{ .Values.service.port }}
+  - name: http
+    port: {{ .Values.service.port }}
     targetPort: {{ .Values.service.port }}
     protocol: TCP
     {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}

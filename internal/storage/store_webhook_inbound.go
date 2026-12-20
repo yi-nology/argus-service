@@ -52,6 +52,32 @@ func getWebhookInboundPayload(s *Store, ctx context.Context, id string) (*Webhoo
 	return &out, nil
 }
 
+// UpdateWebhookInboundPayloadOutcome 回填入站载荷行的派生任务 ID 与最终处置结果
+// （live webhook 在 admission 阶段先落库，建任务/去重后补写 task_id 供重放短路与审计关联）。
+func (s *Store) UpdateWebhookInboundPayloadOutcome(ctx context.Context, id, taskID, outcome string) error {
+	return updateWebhookInboundPayloadOutcome(s, ctx, id, taskID, outcome)
+}
+
+func updateWebhookInboundPayloadOutcome(s *Store, ctx context.Context, id, taskID, outcome string) error {
+	if id == "" {
+		return nil
+	}
+	updates := map[string]any{}
+	if taskID != "" {
+		updates["task_id"] = taskID
+	}
+	if outcome != "" {
+		updates["outcome"] = outcome
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	return s.withWrite(func() error {
+		return s.db.WithContext(ctx).Model(&WebhookInboundPayload{}).
+			Where("id = ?", id).Updates(updates).Error
+	})
+}
+
 func listWebhookInboundPayloads(s *Store, ctx context.Context, platform string, since time.Time, limit int) ([]WebhookInboundPayload, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50

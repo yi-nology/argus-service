@@ -61,47 +61,44 @@ func (s *Store) RequestTaskCancel(ctx context.Context, id, reason string) (TaskC
 	)
 	err := s.withWrite(func() error {
 		now := time.Now()
-		res := s.db.WithContext(ctx).Model(&Task{}).
-			Where("id = ? AND status IN ?", id, []string{StatusPending, StatusRunning}).
-			Updates(map[string]any{
-				"status":              StatusFailed,
-				"fail_reason":         failReason,
-				"cancel_requested_at": &now,
-				"next_retry_at":       nil,
-				"finished_at":         &now,
-			})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected > 0 {
-			out = TaskCancelResult{Status: StatusFailed, Cancelled: true}
-			// 操作员终止即任务生命终结：同步释放预算预留（2026-12-05 审计）。
-			// 不释放则预留等租约 TTL（5min）+ 清扫周期才归还，期间同仓其他
-			// 任务可能被 ReserveQuotaExceeded 拒绝；release 失败上抛，由调用方
-			// 重试（幂等分支返回 {failed,false}），预留到期兜底仍在。
-			if rerr := s.releaseTaskReservations(ctx, []string{id}, ReservationReleased, now); rerr != nil {
-				return rerr
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			res := tx.Model(&Task{}).
+				Where("id = ? AND status IN ?", id, []string{StatusPending, StatusRunning}).
+				Updates(map[string]any{
+					"status":              StatusFailed,
+					"fail_reason":         failReason,
+					"cancel_requested_at": &now,
+					"next_retry_at":       nil,
+					"finished_at":         &now,
+				})
+			if res.Error != nil {
+				return res.Error
 			}
+			if res.RowsAffected > 0 {
+				out = TaskCancelResult{Status: StatusFailed, Cancelled: true}
+				// 操作员终止即任务生命终结：在同一事务内同步释放预算预留，
+				// 防止状态已置 failed 但释放失败导致幂等重试分支跳过释放并卡死预算。
+				return releaseTaskReservationsDB(tx, []string{id}, ReservationReleased, now)
+			}
+			// 未命中：读当前行态做分类（不存在/幂等/不可终止）。
+			var row Task
+			qerr := tx.
+				Select("id", "status", "cancel_requested_at").
+				Where("id = ?", id).Take(&row).Error
+			if errors.Is(qerr, gorm.ErrRecordNotFound) {
+				notFound = true
+				return nil
+			}
+			if qerr != nil {
+				return qerr
+			}
+			if row.Status == StatusFailed && row.CancelRequestedAt != nil {
+				out = TaskCancelResult{Status: StatusFailed, Cancelled: false}
+				return nil
+			}
+			notCancelable = true
 			return nil
-		}
-		// 未命中：读当前行态做分类（不存在/幂等/不可终止）。
-		var row Task
-		qerr := s.db.WithContext(ctx).
-			Select("id", "status", "cancel_requested_at").
-			Where("id = ?", id).Take(&row).Error
-		if errors.Is(qerr, gorm.ErrRecordNotFound) {
-			notFound = true
-			return nil
-		}
-		if qerr != nil {
-			return qerr
-		}
-		if row.Status == StatusFailed && row.CancelRequestedAt != nil {
-			out = TaskCancelResult{Status: StatusFailed, Cancelled: false}
-			return nil
-		}
-		notCancelable = true
-		return nil
+		})
 	})
 	if err != nil {
 		return TaskCancelResult{}, fmt.Errorf("storage: 终止任务 %q 失败: %w", id, err)

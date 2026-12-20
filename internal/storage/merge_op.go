@@ -101,44 +101,34 @@ func (s *Store) ListPendingMergeOpsByPR(ctx context.Context, platform, owner, re
 }
 
 // TransitionMergeOp 原子状态迁移：仅允许 from→to 且当前状态仍是 from
-// （CAS；并发 confirm 败方零覆写）。终态不再迁出。
+// （单条条件 UPDATE，CAS 与 result_json/finished_at/confirmed_at 原子落盘，
+// 避免中间崩溃导致终态行丢失结果或时间戳）。
 func (s *Store) TransitionMergeOp(ctx context.Context, id, from, to, reason, resultJSON string) (bool, error) {
 	ok := false
 	err := s.withWrite(func() error {
 		now := time.Now()
+		updates := map[string]any{
+			"status":     to,
+			"reason":     reason,
+			"updated_at": now,
+		}
+		if resultJSON != "" {
+			updates["result_json"] = resultJSON
+		}
+		if to == MergeOpMerged || to == MergeOpFailed || to == MergeOpExpired || to == MergeOpRejected {
+			updates["finished_at"] = now
+		}
+		if to != MergeOpPending && from == MergeOpPending {
+			// confirmed_at 首次离开 pending 时打点（confirm 受理时刻）；COALESCE 保证不覆写已有值。
+			updates["confirmed_at"] = gorm.Expr("COALESCE(confirmed_at, ?)", now)
+		}
 		q := s.db.WithContext(ctx).Model(&MergeOp{}).
 			Where("id = ? AND status = ?", id, from).
-			Updates(map[string]any{
-				"status":     to,
-				"reason":     reason,
-				"updated_at": now,
-			})
+			Updates(updates)
 		if q.Error != nil {
 			return q.Error
 		}
-		// CAS 胜方判定先于派生写：败方（RowsAffected==0，行已被并发迁走）零覆写，
-		// 否则会覆盖胜方刚落的 result/finished_at。withWrite 非事务，多条 UPDATE 会交错。
 		ok = q.RowsAffected > 0
-		if !ok {
-			return nil
-		}
-		if resultJSON != "" {
-			if err := s.db.WithContext(ctx).Model(&MergeOp{}).
-				Where("id = ?", id).Update("result_json", resultJSON).Error; err != nil {
-				return err
-			}
-		}
-		if to == MergeOpMerged || to == MergeOpFailed || to == MergeOpExpired || to == MergeOpRejected {
-			if err := s.db.WithContext(ctx).Model(&MergeOp{}).
-				Where("id = ?", id).Update("finished_at", now).Error; err != nil {
-				return err
-			}
-		}
-		if to != MergeOpPending && from == MergeOpPending {
-			// confirmed_at 首次离开 pending 时打点（confirm 受理时刻）。
-			_ = s.db.WithContext(ctx).Model(&MergeOp{}).
-				Where("id = ? AND confirmed_at IS NULL", id).Update("confirmed_at", now).Error
-		}
 		return nil
 	})
 	return ok, err

@@ -22,8 +22,8 @@ func (s *Service) publishProgress(ev progress.Event) { publishProgress(s, ev) }
 // publishCommentReplied 广播 comment.replied（v3.50.0）：Q&A/意图路由回帖的终态
 // 事件——此前评论链路无 Bus 事件，SSE 侧只见任务不见问答，观测口径分裂。
 // status: ok=回帖成功 / error=回帖失败或 LLM 失败（nil Bus 安全）。
-func (s *Service) publishCommentReplied(status, platform, owner, repo, number string) {
-	publishCommentReplied(s, status, platform, owner, repo, number)
+func (s *Service) publishCommentReplied(ctx context.Context, status, platform, owner, repo, number string) {
+	publishCommentReplied(s, ctx, status, platform, owner, repo, number)
 }
 
 // publishQADelta 广播 QA ReAct 流式增量（P3 opt-in，ARGUS_REACT_STREAM）。
