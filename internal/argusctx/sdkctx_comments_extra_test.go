@@ -36,6 +36,13 @@ func TestListIssueCommentsPrefersNotesThenFallsBack(t *testing.T) {
 	if f2.listNotesN != 1 || f2.listCommentsN != 1 {
 		t.Fatalf("回退计数错: notes=%d issues=%d", f2.listNotesN, f2.listCommentsN)
 	}
+
+	// 两路皆败：errors.Join 保留主路真实错误（不是只返回 IssueManager 回退错误）。
+	f3 := &capsFake{listNotesErr: errors.New("notes 503"), issueCommentsErr: errors.New("issues 404")}
+	if _, err := capsStub(f3).ListIssueComments(context.Background(), "gitlab", "o", "r", "1"); err == nil ||
+		!strings.Contains(err.Error(), "notes 503") || !strings.Contains(err.Error(), "issues 404") {
+		t.Fatalf("双路皆败应保留两段错误: %v", err)
+	}
 }
 
 func TestCreateIssueCommentRoutesAndMasksPII(t *testing.T) {
@@ -74,6 +81,7 @@ func TestCreateIssueCommentRoutesAndMasksPII(t *testing.T) {
 	if f3.createCommentN != 0 {
 		t.Fatalf("有 DiffManager 时不得回退 IssueManager（n=%d）", f3.createCommentN)
 	}
+
 }
 
 func TestUpdateIssueCommentRouting(t *testing.T) {
@@ -282,6 +290,7 @@ func TestUnsupportedCapabilities(t *testing.T) {
 		!strings.Contains(err.Error(), "不支持 IssueManager") {
 		t.Fatalf("无评论能力应 unsupported, got %v", err)
 	}
+
 	// DeleteIssueComment 的能力组合由 capsFake 覆盖（bareFake 的 DiffManager
 	// 来自内嵌 nil 接口，调用会 panic——不作为兜底路径的测试对象）。
 }
