@@ -276,7 +276,10 @@ func findReportsByHead(s *Store, ctx context.Context, headSHA string, limit int)
 // getLastReviewedDiff 的包级实现（转发壳见原文件）。
 func getLastReviewedDiff(s *Store, ctx context.Context, platform, owner, repo, number string) (string, error) {
 	var t Task
+	// 只取 result_json：增量审查每次运行都查，整行 First 会白拉 report/
+	// artifacts_json/stage_artifacts（历史任务单行可达 MB 级）。
 	err := s.quietDB().WithContext(ctx).
+		Select("result_json").
 		Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND status = ?",
 			platform, owner, repo, number, StatusDone).
 		Order("created_at DESC").First(&t).Error
@@ -302,7 +305,9 @@ func getLastReviewedDiff(s *Store, ctx context.Context, platform, owner, repo, n
 // lastDoneTaskFinishedAt 的包级实现（转发壳见原文件）。
 func lastDoneTaskFinishedAt(s *Store, ctx context.Context, platform, owner, repo, number string) (time.Time, bool, error) {
 	var t Task
+	// 回复频次门控每轮回帖前调用：只读 finished_at（整行查询会拉 MB 级报告列）。
 	err := s.db.WithContext(ctx).
+		Select("finished_at").
 		Where("platform = ? AND owner = ? AND repo = ? AND number = ? AND status = ? AND finished_at IS NOT NULL",
 			platform, owner, repo, number, StatusDone).
 		Order("finished_at DESC").First(&t).Error
