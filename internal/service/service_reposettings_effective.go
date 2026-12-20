@@ -9,58 +9,22 @@ import (
 	"github.com/yi-nology/argus/internal/reposettings"
 )
 
-// repoSettingsGlobalEffective 全局默认层（未命中按仓覆盖时的生效基线）。
-func repoSettingsGlobalEffective(s *Service) (map[string]int, map[string]string) {
-	cfg := s.Cfg
+// resolveRepoSettingsEffective 按全局默认 + 按仓覆盖直接产出 effective 读面（单 map）。
+func resolveRepoSettingsEffective(cfg *config.Config, rs *reposettings.Settings) map[string]any {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
-	effNum := map[string]int{
-		"monthly_token_budget":     cfg.RepoMonthlyTokenBudget,
-		"task_token_budget":        cfg.EffectiveTaskTokenBudget(),
-		"max_diff_chars":           cfg.MaxDiffCharsResolved(),
-		"findings_cap":             0,
-		"comment_throttle_minutes": 0,
-	}
-	// report_mode 生效值透出（#137 易用性）：配置了不知道生效是什么等于没配。
-	// 裁决链与 runner 消费同判据（reportmode.Resolve：repo > env > detailed）。
-	effStr := map[string]string{
-		"report_mode":        reportmode.Resolve("", cfg.ReportMode),
-		"report_template":    reporttmpl.Resolve("", cfg.ReportTemplate),
-		"severity_floor":     "",
-		"decision_ci_policy": reposettings.DecisionCIPolicyDefault,
-	}
-	return effNum, effStr
-}
-
-// applyRepoSettingsEffective 把按仓覆盖叠加到全局默认（空字段继承全局）。
-func applyRepoSettingsEffective(s *Service, effNum map[string]int, effStr map[string]string, rs *reposettings.Settings) {
-	if rs == nil {
-		return
-	}
-	cfg := s.Cfg
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
-	effNum["monthly_token_budget"] = rs.MonthlyTokenBudgetOr(effNum["monthly_token_budget"])
-	effNum["task_token_budget"] = rs.TaskTokenBudgetOr(effNum["task_token_budget"])
-	effNum["max_diff_chars"] = rs.MaxDiffCharsOr(effNum["max_diff_chars"])
-	effNum["findings_cap"] = rs.FindingsCapOr(0)
-	effNum["comment_throttle_minutes"] = rs.CommentThrottleMinutesOr(0)
-	effStr["report_mode"] = reportmode.Resolve(rs.ReportModeOr(""), cfg.ReportMode)
-	effStr["report_template"] = reporttmpl.Resolve(rs.ReportTemplateOr(""), cfg.ReportTemplate)
-	effStr["severity_floor"] = rs.SeverityFloorOr("")
-	effStr["decision_ci_policy"] = rs.DecisionCIPolicyOf()
-}
-
-// flattenRepoEffective 数值+字符串旋钮统一装入 effective map（契约单一读面）。
-func flattenRepoEffective(effNum map[string]int, effStr map[string]string) map[string]any {
-	eff := make(map[string]any, len(effNum)+len(effStr))
-	for k, v := range effNum {
-		eff[k] = v
-	}
-	for k, v := range effStr {
-		eff[k] = v
+	eff := map[string]any{
+		"monthly_token_budget":     rs.MonthlyTokenBudgetOr(cfg.RepoMonthlyTokenBudget),
+		"task_token_budget":        rs.TaskTokenBudgetOr(cfg.EffectiveTaskTokenBudget()),
+		"max_diff_chars":           rs.MaxDiffCharsOr(cfg.MaxDiffCharsResolved()),
+		"findings_cap":             rs.FindingsCapOr(0),
+		"comment_throttle_minutes": rs.CommentThrottleMinutesOr(0),
+		// 裁决链与 runner 消费同判据（reportmode.Resolve / reporttmpl.Resolve：repo > env > 缺省）。
+		"report_mode":        reportmode.Resolve(rs.ReportModeOr(""), cfg.ReportMode),
+		"report_template":    reporttmpl.Resolve(rs.ReportTemplateOr(""), cfg.ReportTemplate),
+		"severity_floor":     rs.SeverityFloorOr(""),
+		"decision_ci_policy": rs.DecisionCIPolicyOf(),
 	}
 	return eff
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/oagentkit/llm"
+	"github.com/oekit/concurrency/ratelimit"
 	"github.com/oekit/logx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/egress"
@@ -14,18 +15,68 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
+// fallbackLLMConfigured 全局降级模型是否完整配置。
+func fallbackLLMConfigured(cfg *config.Config) bool {
+	return cfg.LLM.FallbackBaseURL != "" && cfg.LLM.FallbackAPIKey != "" && cfg.LLM.FallbackModel != ""
+}
+
+// buildFallbackStack 统一装配主备 Provider 链（Resilient + 降级 BaseChatModel）：
+// 主链与插件链共用出站同意门、Retry-After 捕获、降级观测与限速桶，消除双份装配。
+func buildFallbackStack(ctx context.Context, cfg *config.Config, log logx.Logger, label string,
+	primaryCfg llm.OpenAIProviderConfig, limiter ratelimit.Limiter) (fbProvider llm.Provider, resilient *llm.Resilient, fallbackChat model.BaseChatModel, err error) {
+	if ok, reason := egress.CheckLLMConsent(log, cfg.LLM.FallbackBaseURL); !ok {
+		return nil, nil, nil, fmt.Errorf("%s 降级 LLM 出站未授权: %s", label, reason)
+	}
+	primaryCfg.CaptureRetryAfter = true
+	primaryCfg.HTTPClient = tracedLLMClient(primaryCfg.Timeout)
+	primary, e := llm.NewOpenAIProvider(ctx, primaryCfg)
+	if e != nil {
+		return nil, nil, nil, fmt.Errorf("构造 %s 主 Provider 失败: %w", label, e)
+	}
+	fb, e := llm.NewOpenAIProvider(ctx, llm.OpenAIProviderConfig{
+		BaseURL: cfg.LLM.FallbackBaseURL, APIKey: cfg.LLM.FallbackAPIKey, Model: cfg.LLM.FallbackModel,
+		ContextTokens: cfg.LLM.FallbackContextToken,
+		Timeout:       cfg.LLM.Timeout, CaptureRetryAfter: true,
+		HTTPClient: tracedLLMClient(cfg.LLM.Timeout),
+	})
+	if e != nil {
+		return nil, nil, nil, fmt.Errorf("构造 %s 降级 Provider 失败: %w", label, e)
+	}
+	res, e := llm.NewResilient(llm.NewFallbackChain(primary, fb), llm.ResilientConfig{
+		RetriesPerModel: cfg.LLM.LLMResilienceRetries,
+		BaseDelay:       cfg.LLM.LLMResilienceBaseDelay,
+	})
+	if e != nil {
+		return nil, nil, nil, fmt.Errorf("构造 %s Resilient 失败: %w", label, e)
+	}
+	res.Limiter = limiter
+	res.OnFallback = func(from, to, stage, reason string) {
+		event := "argus.llm.fallback"
+		if label != "主链" {
+			event = "argus.llm.failover"
+		}
+		log.Warn(event, "from", from, "to", to, "stage", stage, "reason", reason)
+		obs.IncrLLMFailover(context.Background(), stage)
+	}
+	fbBM, e := openai.NewChatModel(ctx, &openai.ChatModelConfig{
+		BaseURL:    cfg.LLM.FallbackBaseURL,
+		APIKey:     cfg.LLM.FallbackAPIKey,
+		Model:      cfg.LLM.FallbackModel,
+		Timeout:    cfg.LLM.Timeout,
+		HTTPClient: tracedLLMClient(cfg.LLM.Timeout),
+	})
+	if e != nil {
+		return nil, nil, nil, fmt.Errorf("构造 %s 降级 BaseChatModel 失败: %w", label, e)
+	}
+	return fb, res, fbBM, nil
+}
+
 // buildGenerateChain 主生成链：无降级配置 → 单模型 Client；配置 OPENAI_FALLBACK_*
 // → Resilient 主备链 + 降级 BaseChatModel（ReAct 旁路 Failover 用）。返回的
 // fallbackProvider 供阶段覆盖构建各自降级链复用（nil = 无降级）。
 func (m *Models) buildGenerateChain(ctx context.Context, cfg *config.Config, log logx.Logger,
 	chatModel model.BaseChatModel) (llm.Provider, error) {
-	fallbackReady := cfg.LLM.FallbackBaseURL != "" && cfg.LLM.FallbackAPIKey != "" && cfg.LLM.FallbackModel != ""
-	if fallbackReady {
-		if ok, reason := egress.CheckLLMConsent(log, cfg.LLM.FallbackBaseURL); !ok {
-			return nil, fmt.Errorf("降级 LLM 出站未授权: %s", reason)
-		}
-	}
-	if !fallbackReady {
+	if !fallbackLLMConfigured(cfg) {
 		c := llm.NewClient(chatModel, cfg.LLM.Model, nil)
 		c.ContextTokens = cfg.LLM.ContextToken
 		c.MaxOutputTokens = cfg.MaxTokensResolved()
@@ -39,56 +90,15 @@ func (m *Models) buildGenerateChain(ctx context.Context, cfg *config.Config, log
 		m.Generate = c
 		return nil, nil
 	}
-	primary, e := llm.NewOpenAIProvider(ctx, llm.OpenAIProviderConfig{
+	fb, resilient, fallbackBM, err := buildFallbackStack(ctx, cfg, log, "主链", llm.OpenAIProviderConfig{
 		BaseURL: cfg.LLM.BaseURL, APIKey: cfg.LLM.APIKey, Model: cfg.LLM.Model,
 		ContextTokens: cfg.LLM.ContextToken, MaxOutputTokens: cfg.MaxTokensParam(),
-		Timeout:    cfg.LLM.Timeout,
-		HTTPClient: tracedLLMClient(cfg.LLM.Timeout),
-		// v0.10.16：429 响应捕获 Retry-After，重试环按服务端建议退避（限流窗口
-		// 还剩多久只有端点知道；mimo 并发限流下比本地指数曲线更准）
-		CaptureRetryAfter: true,
-	})
-	if e != nil {
-		return nil, fmt.Errorf("构造主 LLM Provider 失败: %w", e)
+		Timeout: cfg.LLM.Timeout,
+	}, m.Limiter)
+	if err != nil {
+		return nil, err
 	}
-	fb, e := llm.NewOpenAIProvider(ctx, llm.OpenAIProviderConfig{
-		BaseURL: cfg.LLM.FallbackBaseURL, APIKey: cfg.LLM.FallbackAPIKey, Model: cfg.LLM.FallbackModel,
-		ContextTokens:     cfg.LLM.FallbackContextToken,
-		CaptureRetryAfter: true,
-		HTTPClient:        tracedLLMClient(cfg.LLM.Timeout),
-	})
-	if e != nil {
-		return nil, fmt.Errorf("构造降级 LLM Provider 失败: %w", e)
-	}
-	resilient, e := llm.NewResilient(llm.NewFallbackChain(primary, fb), llm.ResilientConfig{
-		RetriesPerModel: cfg.LLM.LLMResilienceRetries,
-		BaseDelay:       cfg.LLM.LLMResilienceBaseDelay,
-	})
-	if e != nil {
-		return nil, fmt.Errorf("构造 Resilient 失败: %w", e)
-	}
-	// 降级事件接结构化日志（运维观测主/备切换频率）
-	resilient.OnFallback = func(from, to, stage, reason string) {
-		log.Warn("argus.llm.fallback", "from", from, "to", to,
-			"stage", stage, "reason", reason)
-		obs.IncrLLMFailover(context.Background(), stage)
-	}
-	resilient.Limiter = m.Limiter
 	m.Generate = resilient
-
-	// ReAct 主路径（ADK ChatModelAgent 直调 BaseChatModel）绕过 Resilient——
-	// FailoverModel 装饰补齐主备切换（oagentkit；阶段覆盖裸模型无降级，靠它补；
-	// 无覆盖时 RawModel 自带 failover，再包为无害冗余，见上方不变量注）。
-	fallbackBM, e := openai.NewChatModel(ctx, &openai.ChatModelConfig{
-		BaseURL:    cfg.LLM.FallbackBaseURL,
-		APIKey:     cfg.LLM.FallbackAPIKey,
-		Model:      cfg.LLM.FallbackModel,
-		Timeout:    cfg.LLM.Timeout,
-		HTTPClient: tracedLLMClient(cfg.LLM.Timeout),
-	})
-	if e != nil {
-		return nil, fmt.Errorf("构造降级 BaseChatModel 失败: %w", e)
-	}
 	m.Fallback = fallbackBM
 	m.FallbackName = cfg.LLM.FallbackModel
 
@@ -163,29 +173,27 @@ func (m *Models) buildStageLLMs(ctx context.Context, cfg *config.Config, log log
 		m.StageLLMs[stage] = g
 		stageLog(stage, r)
 	}
-	if r, ok := resolve("R3(ReAct)", cfg.StageModelR3); ok {
+	for _, s := range []struct {
+		stage string
+		label string
+		so    *config.StageOverride
+		dst   *model.BaseChatModel
+	}{
+		{"R3(ReAct)", "R3", cfg.StageModelR3, &m.R3},
+		{"R35(reflection)", "R3.5", cfg.StageModelR35, &m.Reflect},
+		{"router", "Router", cfg.StageModelRouter, &m.Router},
+		{"qa", "QA", cfg.StageModelQA, &m.QA},
+	} {
+		r, ok := resolve(s.stage, s.so)
+		if !ok {
+			continue
+		}
 		mm, err := buildStageModel(r)
 		if err != nil {
-			return fmt.Errorf("构造 R3 模型失败: %w", err)
+			return fmt.Errorf("构造 %s 模型失败: %w", s.label, err)
 		}
-		m.R3 = mm
-		stageLog("R3(ReAct)", r)
-	}
-	if r, ok := resolve("R35(reflection)", cfg.StageModelR35); ok {
-		mm, err := buildStageModel(r)
-		if err != nil {
-			return fmt.Errorf("构造 R3.5 模型失败: %w", err)
-		}
-		m.Reflect = mm
-		stageLog("R35(reflection)", r)
-	}
-	if r, ok := resolve("router", cfg.StageModelRouter); ok {
-		mm, err := buildStageModel(r)
-		if err != nil {
-			return fmt.Errorf("构造 Router 模型失败: %w", err)
-		}
-		m.Router = mm
-		stageLog("router", r)
+		*s.dst = mm
+		stageLog(s.stage, r)
 	}
 	if r, ok := resolve("reviewer", cfg.StageModelReviewer); ok {
 		g, err := buildStageGen(r)
@@ -195,14 +203,6 @@ func (m *Models) buildStageLLMs(ctx context.Context, cfg *config.Config, log log
 		m.ReviewerGen = g
 		m.ReviewerName = r.Model
 		stageLog("reviewer", r)
-	}
-	if r, ok := resolve("qa", cfg.StageModelQA); ok {
-		mm, err := buildStageModel(r)
-		if err != nil {
-			return fmt.Errorf("构造 QA 模型失败: %w", err)
-		}
-		m.QA = mm
-		stageLog("qa", r)
 	}
 	return nil
 }

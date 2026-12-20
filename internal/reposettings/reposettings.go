@@ -193,13 +193,19 @@ func (s *Settings) IsZero() bool {
 		s.Effort == nil && s.ReviewExecution == nil && s.ReviewHarness == nil)
 }
 
-// MonthlyTokenBudgetOr 生效值：未设置落 def（调用方传全局缺省）。nil receiver
-// 安全（nil Settings = 全默认）。
+func valOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+// MonthlyTokenBudgetOr 生效值：未设置落 def（调用方传全局缺省）。nil receiver 安全。
 func (s *Settings) MonthlyTokenBudgetOr(def int) int {
 	if s == nil {
 		return def
 	}
-	return or(s.MonthlyTokenBudget, def)
+	return valOr(s.MonthlyTokenBudget, def)
 }
 
 // TaskTokenBudgetOr 生效值：未设置落 def。
@@ -207,7 +213,7 @@ func (s *Settings) TaskTokenBudgetOr(def int) int {
 	if s == nil {
 		return def
 	}
-	return or(s.TaskTokenBudget, def)
+	return valOr(s.TaskTokenBudget, def)
 }
 
 // MaxDiffCharsOr 生效值：未设置落 def。
@@ -215,7 +221,7 @@ func (s *Settings) MaxDiffCharsOr(def int) int {
 	if s == nil {
 		return def
 	}
-	return or(s.MaxDiffChars, def)
+	return valOr(s.MaxDiffChars, def)
 }
 
 // ReportTemplateOr 生效值：未设置落 def（空串 = 未设置，调用方再进 reporttmpl
@@ -224,10 +230,7 @@ func (s *Settings) ReportTemplateOr(def string) string {
 	if s == nil {
 		return def
 	}
-	if s.ReportTemplate == nil {
-		return def
-	}
-	return *s.ReportTemplate
+	return valOr(s.ReportTemplate, def)
 }
 
 // ReportModeOr 生效值：未设置落 def（空串 = 未设置，调用方再进 reportmode
@@ -236,10 +239,7 @@ func (s *Settings) ReportModeOr(def string) string {
 	if s == nil {
 		return def
 	}
-	if s.ReportMode == nil {
-		return def
-	}
-	return *s.ReportMode
+	return valOr(s.ReportMode, def)
 }
 
 // CommentThrottleMinutesOr 生效值：未设置落 def（0 = 不节流）。
@@ -247,7 +247,7 @@ func (s *Settings) CommentThrottleMinutesOr(def int) int {
 	if s == nil {
 		return def
 	}
-	return or(s.CommentThrottleMinutes, def)
+	return valOr(s.CommentThrottleMinutes, def)
 }
 
 // FindingsCapOr 生效值：未设置落 def（0 = 不封顶）。
@@ -255,30 +255,23 @@ func (s *Settings) FindingsCapOr(def int) int {
 	if s == nil {
 		return def
 	}
-	return or(s.FindingsCap, def)
+	return valOr(s.FindingsCap, def)
 }
 
 // SeverityFloorOr 生效值：未设置落 def（空串 = 全报）。
 func (s *Settings) SeverityFloorOr(def string) string {
-	if s == nil || s.SeverityFloor == nil {
+	if s == nil {
 		return def
 	}
-	return *s.SeverityFloor
+	return valOr(s.SeverityFloor, def)
 }
 
 // OCRDelegateEnabledOr 生效值：未设置落 def（true = 跟随部署态）。
 func (s *Settings) OCRDelegateEnabledOr(def bool) bool {
-	if s == nil || s.OCRDelegateEnabled == nil {
+	if s == nil {
 		return def
 	}
-	return *s.OCRDelegateEnabled
-}
-
-func or(p *int, def int) int {
-	if p == nil {
-		return def
-	}
-	return *p
+	return valOr(s.OCRDelegateEnabled, def)
 }
 
 // ---------- 回复控制（v8.4.0 仓级「控制回复」三旋钮 + OCR 按仓开关） ----------

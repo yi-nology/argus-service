@@ -74,7 +74,6 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		authzDeniedMetric(ctx, "/repo-settings/:platform/:owner/:repo")
 		return map[string]any{"error": ErrAuthzDenied.Error()}, http.StatusForbidden
 	}
-	effectiveNum, effectiveStr := repoSettingsGlobalEffective(s)
 	row, err := s.Store.GetRepoSetting(ctx, platform, owner, repo)
 	if err != nil {
 		s.log().Error("argus.api.repo_settings_get_failed", "error", err.Error())
@@ -85,6 +84,7 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		"found": false, "settings": nil, "effective": map[string]any{},
 		"source": "global_default",
 	}
+	var parsed *reposettings.Settings
 	if row != nil {
 		rs, perr := reposettings.Parse([]byte(row.SettingsJSON))
 		if perr != nil {
@@ -93,8 +93,8 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 			out["corrupt"] = perr.Error()
 			return out, http.StatusOK
 		}
+		parsed = rs
 		if !rs.IsZero() {
-			applyRepoSettingsEffective(s, effectiveNum, effectiveStr, rs)
 			out["found"] = true
 			out["source"] = "repo_override"
 		}
@@ -102,12 +102,13 @@ func repoSettingsView(s *Service, ctx context.Context, platform, owner, repo str
 		out["updated_by"] = row.UpdatedBy
 		out["updated_at"] = row.UpdatedAt
 	}
-	// #144 生效值归一：数值+字符串旋钮统一装 effective；顶层同名键保留为
+	// #144 生效值归一：数值+字符串旋钮统一装 effective；顶层同名字符串键保留为
 	// 兼容镜像（旧消费方按顶层取 report_mode 等），契约以 effective 为准。
-	for k, v := range effectiveStr {
-		out[k] = v
+	eff := resolveRepoSettingsEffective(s.Cfg, parsed)
+	for _, k := range []string{"report_mode", "report_template", "severity_floor", "decision_ci_policy"} {
+		out[k] = eff[k]
 	}
-	out["effective"] = flattenRepoEffective(effectiveNum, effectiveStr)
+	out["effective"] = eff
 	return out, http.StatusOK
 }
 
@@ -204,14 +205,10 @@ func listRepoSettings(s *Service, ctx context.Context) (map[string]any, int) {
 			})
 			continue
 		}
-		effNum, effStr := repoSettingsGlobalEffective(s)
-		if !rs.IsZero() {
-			applyRepoSettingsEffective(s, effNum, effStr, rs)
-		}
 		items = append(items, map[string]any{
 			"platform": r.Platform, "owner": r.Owner, "repo": r.Repo,
 			"settings": rs, "source": "repo_override",
-			"effective":  flattenRepoEffective(effNum, effStr),
+			"effective":  resolveRepoSettingsEffective(s.Cfg, rs),
 			"updated_by": r.UpdatedBy, "updated_at": r.UpdatedAt,
 		})
 	}
