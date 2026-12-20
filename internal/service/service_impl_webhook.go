@@ -84,6 +84,8 @@ func (s *Service) processWebhook(ctx context.Context, in *webhookInbound, platfo
 		// 深挖修复（v3.8.0）：此前 skipped 零日志零指标，整类事件被丢在生产不可观测。
 		s.log().Info("argus.webhook.skipped", "platform", platform, "event", ev.Type, "reason", why)
 		obs.IncrWebhookSkipped(ctx, reason)
+		// 入站留痕不能停在 admission 先写的 accepted：跳过事件必须如实落 skipped。
+		attachInboundTaskID(s, ctx, "", storage.WebhookOutcomeSkipped)
 		w := whResp(whSkipped, why)
 		w.EventId = strPtr(delivery)
 		return w, http.StatusOK
@@ -203,13 +205,17 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		if len(s.Cfg.RepoAllowlist) > 0 && !s.webhookRepoAllowed(repoKey) {
 			obs.IncrWebhookRejected(ctx, "repo_not_allowlisted")
 			s.log().Warn("argus.webhook.repo_not_allowlisted", "repo", repoKey)
+			attachInboundTaskID(s, ctxOut, "", storage.WebhookOutcomeSkipped)
 			return ctxOut, nil, delivery, &argus.WebhookResponse{
 				Status:  whSkipped,
 				Reason:  strPtr("仓库不在服务白名单（ARGUS_REPO_ALLOWLIST）"),
 				EventId: strPtr(delivery),
 			}, http.StatusOK, false
 		}
-		ctxOut = tenant.NewContext(ctx, s.webhookTenantOf(ctx, platform, ev.Repo.Owner, ev.Repo.Name))
+		// 以 ctxOut 为基底：保留 admission 早前写入的入站留痕记录 ID，后续
+		// attachInboundTaskID 才能回填 task_id/outcome（旧实现用原始 ctx 覆盖，
+		// 所有带 repo 的正常事件留痕永远停在 accepted 空账）。
+		ctxOut = tenant.NewContext(ctxOut, s.webhookTenantOf(ctxOut, platform, ev.Repo.Owner, ev.Repo.Name))
 		// 2026-12-05 审计：租户密钥只能签自己租户的仓库事件。全局 secret
 		// （tenants==nil）是实例级主密钥，保持原有跨租户能力；租户 secret
 		// 验签通过但 payload 坐标属于别的租户 = 伪造/密钥错配，401 拒绝。
@@ -218,8 +224,9 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 			s.log().Warn("argus.webhook.tenant_secret_mismatch", "platform", platform,
 				"delivery", delivery, "resolved_tenant", resolved,
 				"secret_tenant_count", len(matchedSecret.tenants))
-			s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody),
-				encodeInboundHeaders(in.Headers), false, "", "rejected", "tenant_secret_mismatch", "")
+			// 该事件在 admission 已落过一条入站行（带签名成功事实），这里回填
+			// rejected，不再追加第二行（旧实现 accepted+rejected 双行假账）。
+			attachInboundTaskID(s, ctxOut, "", storage.WebhookOutcomeRejected)
 			return ctxOut, nil, delivery, whResp(whError, "签名密钥与仓库租户不匹配"), http.StatusUnauthorized, false
 		}
 	}
@@ -229,6 +236,7 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		obs.IncrWebhookRejected(ctx, "platform_disabled_for_tenant")
 		s.log().Warn("argus.webhook.platform_disabled_for_tenant", "platform", platform,
 			"tenant", tenant.FromContext(ctxOut), "repo", repoKey)
+		attachInboundTaskID(s, ctxOut, "", storage.WebhookOutcomeSkipped)
 		return ctxOut, nil, delivery, &argus.WebhookResponse{
 			Status:  whSkipped,
 			Reason:  strPtr("平台未对该租户启用（租户平台准入）"),
@@ -239,6 +247,7 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		obs.IncrWebhookRejected(ctx, "rate_limited")
 		s.log().Warn("argus.webhook.rate_limited", "repo", repoKey,
 			"rpm", s.Cfg.WebhookRateRPM)
+		attachInboundTaskID(s, ctxOut, "", storage.WebhookOutcomeRejected)
 		return ctxOut, nil, delivery, whResp(whError, fmt.Sprintf(
 				"该仓库 webhook 频率超限（每仓库 %d 次/分钟，ARGUS_WEBHOOK_RATE_RPM）", s.Cfg.WebhookRateRPM)),
 			http.StatusTooManyRequests, false
@@ -249,6 +258,7 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 	if delivery != "" {
 		if exist, err := s.Store.GetTaskByEventID(ctxOut, delivery); err == nil && exist != nil {
 			s.log().Info("argus.webhook.duplicate_delivery", "event_id", delivery, "task", exist.ID)
+			attachInboundTaskID(s, ctxOut, exist.ID, "duplicate")
 			return ctxOut, nil, delivery, &argus.WebhookResponse{
 				Status:  "duplicate",
 				Reason:  strPtr("重复投递，命中既有任务"),
@@ -315,6 +325,7 @@ func webhookCreateTask(s *Service, ctx context.Context, ev *model.NormalizedEven
 	dupReason, existingID, err := s.Store.CreateTaskForWebhook(ctx, task)
 	if err != nil {
 		s.log().Error("argus.webhook.task_create_failed", "error", err.Error())
+		attachInboundTaskID(s, ctx, "", storage.WebhookOutcomeError)
 		return whResp(whError, "任务落库失败"), http.StatusInternalServerError
 	}
 	if dupReason != "" {
@@ -361,6 +372,7 @@ func pipelineCreateTask(s *Service, ctx context.Context, ev *model.NormalizedEve
 	dupReason, existingID, err := s.Store.CreateTaskForWebhook(ctx, task)
 	if err != nil {
 		s.log().Error("argus.webhook.pipeline_task_create_failed", "error", err.Error())
+		attachInboundTaskID(s, ctx, "", storage.WebhookOutcomeError)
 		return whResp(whError, "任务落库失败"), http.StatusInternalServerError
 	}
 	if dupReason == storage.DupEventID || dupReason == storage.DupInFlight {
