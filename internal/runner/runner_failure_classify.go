@@ -8,6 +8,8 @@ import (
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/textx/textutil"
 	"github.com/yi-nology/go-git-platform/provider"
+
+	"github.com/yi-nology/argus/internal/argusctx"
 )
 
 // ErrDraftSkipped 目标为 draft PR 且 ARGUS_SKIP_DRAFT 生效（#138）：三条任务源
@@ -20,6 +22,7 @@ const (
 	failMsgAuth      = "平台访问令牌无效或已过期，请管理员在「平台账户」更新凭据后重新触发审查"
 	failMsgForbidden = "平台访问权限不足（仓库未授权或令牌权限不够），请管理员检查仓库授权后重试"
 	failMsgNotFound  = "目标仓库或 PR/MR 不存在（可能已删除、改名或无权访问），任务已终止"
+	failMsgRepoMoved = "目标仓库已在平台改名或迁移（旧路径写操作被拒），请更新仓库坐标配置后重试"
 	failMsgRateLimit = "上游模型或代码平台触发限流，系统将自动退避重试"
 	failMsgTimeout   = "审查执行超时，系统将自动退避重试"
 )
@@ -34,6 +37,8 @@ func classifyTypedProviderError(err error) (noRetry bool, msg string, matched bo
 		return true, failMsgForbidden, true
 	case provider.IsNotFound(err):
 		return true, failMsgNotFound, true
+	case argusctx.IsRepoMoved(err):
+		return true, failMsgRepoMoved, true
 	default:
 		return false, "", false
 	}
@@ -56,6 +61,8 @@ func classifyFailureText(low string) (noRetry bool, msg string, matched bool) {
 		return true, failMsgForbidden, true
 	case containsAny(low, "404 not found", "status 404", "http 404", "404:", "repo gone"):
 		return true, failMsgNotFound, true
+	case containsAny(low, "moved project", "moved permanently"):
+		return true, failMsgRepoMoved, true
 	case containsAny(low, "429 too many requests", "status 429", "http 429", "too many requests", "rate limit"):
 		return false, failMsgRateLimit, true
 	case containsAny(low, "deadline exceeded", "timeout"):

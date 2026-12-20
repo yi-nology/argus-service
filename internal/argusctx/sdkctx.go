@@ -367,3 +367,23 @@ func IsRepoGone(err error) bool {
 	}
 	return false
 }
+
+// IsRepoMoved 判定 GitLab 仓库改名/迁移后的旧路径形态（写操作返回 405
+// "Non GET methods are not allowed for moved projects"、读操作可能 301 moved
+// permanently）。轮询/回帖/webhook 都用旧坐标配置时，继续按临时故障重试或
+// 误导性提示都不会自愈——调用方据此转永久失败/可操作提示。
+func IsRepoMoved(err error) bool {
+	if err == nil {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	if !strings.Contains(low, "moved project") && !strings.Contains(low, "moved permanently") {
+		return false
+	}
+	var pe *provider.ProviderError
+	if errors.As(err, &pe) {
+		return pe.IsStatus(405) || pe.IsStatus(301)
+	}
+	// 非 ProviderError 的 SDK/传输层文本错误保留识别（测试/自定义包装）。
+	return true
+}

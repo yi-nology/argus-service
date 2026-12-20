@@ -43,6 +43,7 @@ func TestClassifyUserFailure(t *testing.T) {
 		{"401令牌无效", "POST /api/v1/repos: 401 Bad credentials", true, "令牌"},
 		{"403无权", "403 Forbidden: resource not accessible", true, "权限"},
 		{"404不存在", "404 Not Found: repo gone", true, "不存在"},
+		{"仓库已迁移", "gitlab UpdateWebhook: HTTP 405: 405 {message: Non GET methods are not allowed for moved projects}", true, "改名或迁移"},
 		{"429限流", "429 Too Many Requests rate limit exceeded", false, "限流"},
 		{"超时", "context deadline exceeded", false, "超时"},
 		{"凭据脱敏", "dial failed Authorization: Bearer sk-secret-99999999", false, ""},

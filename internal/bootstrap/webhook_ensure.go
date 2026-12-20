@@ -207,13 +207,8 @@ func ensureOneTarget(ctx context.Context, sdk webhookSDK, cfg *config.Config, lo
 			mu.Unlock()
 			return
 		}
-		hint := "poller 兜底不受影响"
-		if argusctx.IsRepoGone(err) {
-			hint = "仓库已删除/改名/无权（404）——poller 兜底不受影响；" +
-				"请从 ARGUS_POLL_REPOS 移除对应条目以消警"
-		}
 		log.Warn("argus.webhook_ensure.failed", "platform", t.Platform,
-			"repo", t.Owner+"/"+t.Repo, "error", err.Error(), "hint", hint)
+			"repo", t.Owner+"/"+t.Repo, "error", err.Error(), "hint", webhookEnsureFailureHint(err))
 		obs.IncrWebhookEnsure(ctx, ensureOutcomeFailed)
 		mu.Lock()
 		sum.failed++
@@ -251,5 +246,18 @@ func tenantResolver(cfg *config.Config, store *storage.Store) tenantProfileResol
 			return config.TenantProfile{}, "", false
 		}
 		return cfg.ProfileFor(tid), tid, true
+	}
+}
+
+// webhookEnsureFailureHint 按失败形态给出可操作提示（404 已删 / 405 已迁移 /
+// 其余临时故障）；避免「仓库已迁移」被笼统写成「poller 不受影响」而无人处理。
+func webhookEnsureFailureHint(err error) string {
+	switch {
+	case argusctx.IsRepoMoved(err):
+		return "仓库已改名/迁移（GitLab moved project，旧路径写 webhook 被拒）——请更新 ARGUS_POLL_REPOS/租户仓库坐标为平台当前路径；poller 兜底仍可用"
+	case argusctx.IsRepoGone(err):
+		return "仓库已删除/改名/无权（404）——poller 兜底不受影响；请从 ARGUS_POLL_REPOS 移除对应条目以消警"
+	default:
+		return "poller 兜底不受影响"
 	}
 }

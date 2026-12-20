@@ -6,10 +6,13 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/oekit/logx"
 	"github.com/yi-nology/go-git-platform/model"
+	"github.com/yi-nology/go-git-platform/provider"
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/pollertask"
@@ -145,3 +148,17 @@ func tenantDestResolver(cfg *config.Config) tenantProfileResolve {
 // routeSplitFake 的 owner 路由：EnsureWebhook 把 owner/repo 存在 opts 里，
 // List/Create 签名不带 owner——用 Ensure 调用序不可能按仓分派 fake。改用
 // 单 fake 顺序捕获两次创建（mapped 先 plain 后——targets 顺序保证）。
+
+func TestWebhookEnsureFailureHint(t *testing.T) {
+	moved := &provider.ProviderError{Op: "UpdateWebhook", StatusCode: 405,
+		Cause: errors.New("Non GET methods are not allowed for moved projects")}
+	if hint := webhookEnsureFailureHint(moved); !strings.Contains(hint, "迁移") || !strings.Contains(hint, "ARGUS_POLL_REPOS") {
+		t.Fatalf("moved project hint 不准确: %q", hint)
+	}
+	if hint := webhookEnsureFailureHint(fmt.Errorf("wrap: %w", provider.ErrNotFound)); !strings.Contains(hint, "移除") {
+		t.Fatalf("gone hint 不准确: %q", hint)
+	}
+	if hint := webhookEnsureFailureHint(errors.New("platform 500")); hint != "poller 兜底不受影响" {
+		t.Fatalf("generic hint = %q", hint)
+	}
+}
