@@ -107,7 +107,7 @@ func TestBuildRunnerPassesThroughConfig(t *testing.T) {
 	cfg.LLM.Model = "main"
 	models := &Models{FallbackName: "fb", StageLLMs: map[string]llm.Generator{}}
 	sys := &System{}
-	r := buildRunner(cfg, logx.Nop(), nil, nil, models, nil, []string{"ocr-grading"}, "v1", sys)
+	r := buildRunner(context.Background(), cfg, logx.Nop(), nil, nil, models, nil, []string{"ocr-grading"}, "v1", sys)
 	if r == nil {
 		t.Fatal("runner 未装配")
 	}
@@ -213,12 +213,12 @@ func TestEnsureWebhooksAtStartupGates(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ensureWebhooksAtStartup(st, &System{}, c.cfg, logx.Nop(), c.targets)
-			ok, err := st.TryAcquire(ctx, "webhook_ensure", "gate-test-holder", ensureLeaseTTL)
+			ensureWebhooksAtStartup(ctx, nil, st, &System{}, c.cfg, logx.Nop(), "inst-test", c.targets)
+			ok, err := st.TryAcquire(ctx, webhookEnsureLeaseKey, "gate-test-holder", ensureLeaseTTL)
 			if err != nil || !ok {
 				t.Fatalf("门控应早于租约获取返回: ok=%v err=%v", ok, err)
 			}
-			if err := st.Release(ctx, "webhook_ensure", "gate-test-holder"); err != nil {
+			if err := st.Release(ctx, webhookEnsureLeaseKey, "gate-test-holder"); err != nil {
 				t.Fatalf("释放租约: %v", err)
 			}
 		})

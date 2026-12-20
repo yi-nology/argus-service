@@ -148,3 +148,21 @@ func TestErrorBranchesAndLRUEviction(t *testing.T) {
 		t.Fatal("missing key must miss")
 	}
 }
+
+func TestRenderOversizedResponseRejectedNotCached(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Length", "13000000") // > 12 MiB
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, 0)
+	_, err := c.Render(context.Background(), RenderRequest{Type: "architecture", IR: json.RawMessage(`{"big":1}`)})
+	if err == nil {
+		t.Fatal("超限响应体应报错而非静默截断缓存")
+	}
+	if c.lru.Len() != 0 {
+		t.Fatalf("超限响应不得写入缓存, lru len=%d", c.lru.Len())
+	}
+}

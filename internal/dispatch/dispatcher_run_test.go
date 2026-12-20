@@ -141,6 +141,15 @@ func TestRun_CanceledNotCountedAsFailure(t *testing.T) {
 	if _, _, berr := d.BreakerFor("fail-agent").AllowGen(ctx); berr == nil {
 		t.Fatal("连续真失败应熔断插件")
 	}
+
+	// 同一 Dispatcher 内同名复用同一熔断器；跨 Dispatcher 熔断状态完全隔离。
+	if d.BreakerFor("fail-agent") != d.BreakerFor("fail-agent") {
+		t.Fatal("同一 Dispatcher 内同名插件应复用同一熔断器实例")
+	}
+	d2 := NewDispatcher(NewRegistry(), logx.Nop())
+	if _, _, berr := d2.BreakerFor("fail-agent").AllowGen(ctx); berr != nil {
+		t.Fatalf("跨 Dispatcher 不应共享熔断状态: %v", berr)
+	}
 }
 
 // v3.9.2 回归：半开探测在途时任务取消——teardown 路径必须经 Abandon 释放

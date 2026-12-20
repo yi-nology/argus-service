@@ -46,26 +46,6 @@ func (ix *Index) Searchable() bool {
 	return ix.embedder != nil
 }
 
-// Refresh 扫描目录并增量刷新索引：新文件/指纹变更的文件重新抽 chunk 并批量
-// 向量化，消失的文件整组剔除。单文件扫描失败跳过（与 codesearch 同宽容度）；
-// embedding 失败原样上抛（调用方决定降级文案）。embedder 为 nil（纯图模式）
-// 时跳过向量化——chunk/边照常落地（vecs 置 nil），图面与 Size/Truncated 语义
-// 不变。收尾顺带跑精确边钩子（applyAugLocked：签名变了才拉边，成功应用即
-// 精确模式）。
-func (ix *Index) Refresh(ctx context.Context, dir string) error {
-	found, modPath, scanned, err := ix.scanRefresh(dir)
-	if err != nil {
-		return err
-	}
-	ix.mu.Lock()
-	defer ix.mu.Unlock()
-	ix.truncated = ix.truncated || scanned > ix.maxFiles
-
-	live, todo := ix.collectPendingLocked(found, modPath)
-	ix.pruneDeletedLocked(live)
-	return ix.storeAndRebuildLocked(ctx, dir, found, todo)
-}
-
 // refreshPending Refresh 待落地的单文件抽取结果（收集与落地两段的中转项）。
 type refreshPending struct {
 	rel    string
@@ -74,8 +54,109 @@ type refreshPending struct {
 	edges  []symEdge // 与 chunks 同一次解析的调用边（v5.9.0 图面）
 }
 
+// Refresh 扫描目录并增量刷新索引：新文件/指纹变更的文件在锁外抽 chunk、批量
+// 向量化与拉取精确调用边，仅在短临界区原子提交并单次重建快照与图面。并发读
+// （Search/Trace/SymbolContext）不被网络 embedding 或 go/packages 阻塞；Embed
+// 失败时不污染既有 files/paths/sym。
+func (ix *Index) Refresh(ctx context.Context, dir string) error {
+	ix.refreshMu.Lock()
+	defer ix.refreshMu.Unlock()
+
+	found, modPath, scanned, err := ix.scanRefresh(dir)
+	if err != nil {
+		return err
+	}
+
+	// ① 短临界区快照当前文件指纹、计算精确剩余 chunk 预算（剔除待删除与待重嵌旧文件，避免重复计费）。
+	live, deleted, pending, remaining, truncatedByChunks, needAug, augSig := ix.planRefresh(found)
+	dirty := len(deleted) > 0 || len(pending) > 0
+	if !dirty && !truncatedByChunks && !needAug {
+		return nil // 零变更快路径：不重建 paths/graph、不触网
+	}
+
+	// ② 锁外抽取待重嵌文件（Go AST 解析）并按剩余预算截断
+	if len(pending) > 0 {
+		var extractTruncated bool
+		pending, extractTruncated = ix.extractPending(found, modPath, pending, remaining)
+		if extractTruncated {
+			truncatedByChunks = true
+		}
+	}
+
+	// ③ 锁外批量向量化（embedder 非 nil 且有待嵌入段）
+	var vecs [][]float32
+	var textsCount int
+	if ix.embedder != nil && len(pending) > 0 {
+		texts := make([]string, 0, len(pending)*4)
+		for _, p := range pending {
+			for _, c := range p.chunks {
+				texts = append(texts, c.Text)
+			}
+		}
+		textsCount = len(texts)
+		if textsCount > 0 {
+			var eerr error
+			vecs, eerr = ix.embedder.Embed(ctx, texts)
+			if eerr != nil {
+				return fmt.Errorf("chunk 向量化失败（%d 段）: %w", textsCount, eerr)
+			}
+			if len(vecs) != textsCount {
+				return fmt.Errorf("向量化返回数不符: got %d, want %d", len(vecs), textsCount)
+			}
+		}
+	}
+
+	// ④ 锁外执行精确边钩子（仅签名变化且未置失败闩时拉取，失败降级词法不阻断）
+	augRan, augEdges, augErr := false, [][2]string(nil), error(nil)
+	if needAug {
+		augRan = true
+		augEdges, augErr = ix.aug.Edges(ctx, dir)
+	}
+
+	// ⑤ 短临界区原子提交 + 单次重建 paths 与 symGraph
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	if scanned > ix.maxFiles || truncatedByChunks {
+		ix.truncated = true
+	}
+	_ = live
+	for _, rel := range deleted {
+		delete(ix.files, rel)
+	}
+	if ix.embedder == nil {
+		for _, p := range pending {
+			ix.files[p.rel] = &fileIndex{fp: p.fp, chunks: p.chunks, edges: p.edges}
+		}
+	} else {
+		pos := 0
+		for _, p := range pending {
+			fi := &fileIndex{fp: p.fp, edges: p.edges}
+			for _, c := range p.chunks {
+				fi.chunks = append(fi.chunks, c)
+				fi.vecs = append(fi.vecs, vecs[pos])
+				pos++
+			}
+			ix.files[p.rel] = fi
+		}
+	}
+	if augRan {
+		if augErr != nil {
+			ix.augFailed = true
+			ix.precise = false
+			ix.augEdges = nil
+		} else {
+			ix.augSig = augSig
+			ix.augEdges = augEdges
+			ix.precise = true
+		}
+	}
+	ix.rebuildPathsLocked()
+	ix.rebuildGraphLocked()
+	return nil
+}
+
 // scanRefresh Refresh 前置扫描：目录枚举 + go.mod module 声明（import 限定消歧
-// 输入；缺失空串降级）+ 文件数上限截断（truncated 位在取锁后登记）。
+// 输入；缺失空串降级）+ 文件数上限截断（truncated 位在提交临界区登记）。
 func (ix *Index) scanRefresh(dir string) (found []scannedFile, modPath string, scanned int, err error) {
 	found, err = scanDir(dir)
 	if err != nil {
@@ -89,103 +170,87 @@ func (ix *Index) scanRefresh(dir string) (found []scannedFile, modPath string, s
 	return found, modPath, scanned, nil
 }
 
-// collectPendingLocked 抽取本轮待重嵌文件（调用方持锁）：全量先标 live（预算
-// 触顶的文件仍在盘上，只是本轮不嵌——先标后算，杜绝「预算 break 提前退出把
-// 未处理文件误当已删除剔除」），再按指纹/chunk 预算收 todo。
-func (ix *Index) collectPendingLocked(found []scannedFile, modPath string) (map[string]bool, []refreshPending) {
-	live := make(map[string]bool, len(found))
+// planRefresh 在短临界区计算待删除/待抽取文件、剩余 chunk 预算，并判断是否需拉取精确边。
+func (ix *Index) planRefresh(found []scannedFile) (
+	live map[string]bool, deleted []string, pending []refreshPending,
+	remaining int, truncatedByChunks, needAug bool, augSig uint64,
+) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+
+	live = make(map[string]bool, len(found))
+	var candidates []scannedFile
 	for _, f := range found {
 		live[f.rel] = true
-	}
-	var todo []refreshPending
-	total := 0
-	for _, fi := range ix.files {
-		total += len(fi.chunks)
-	}
-	for _, f := range found {
 		if old, ok := ix.files[f.rel]; ok && old.fp == f.fp {
 			continue
 		}
-		chunks, edges := extractChunks(f.rel, f.content, modPath)
+		candidates = append(candidates, f)
+	}
+	for rel := range ix.files {
+		if !live[rel] {
+			deleted = append(deleted, rel)
+		}
+	}
+	// 精确计算保留文件（未变更文件）的 chunk 总数：已删除与待重嵌文件不再占预算，避免修改文件重复计费。
+	pendingSet := make(map[string]bool, len(candidates))
+	for _, f := range candidates {
+		pendingSet[f.rel] = true
+	}
+	keptTotal := 0
+	for rel, fi := range ix.files {
+		if live[rel] && !pendingSet[rel] {
+			keptTotal += len(fi.chunks)
+		}
+	}
+
+	remaining = ix.maxTotalChunks - keptTotal
+	if remaining <= 0 {
+		truncatedByChunks = len(candidates) > 0
+	} else {
+		pending = make([]refreshPending, len(candidates))
+		for i, f := range candidates {
+			pending[i] = refreshPending{rel: f.rel, fp: f.fp}
+		}
+	}
+
+	if ix.aug != nil && !ix.augFailed {
+		augSig = augSignature(found)
+		needAug = augSig != ix.augSig
+	}
+	return live, deleted, pending, remaining, truncatedByChunks, needAug, augSig
+}
+
+// extractPending 锁外抽取待重嵌文件的 chunk 与调用边，并按剩余总预算截断。
+func (ix *Index) extractPending(found []scannedFile, modPath string, pending []refreshPending, remaining int) ([]refreshPending, bool) {
+	contentByRel := make(map[string][]byte, len(pending))
+	for _, f := range found {
+		contentByRel[f.rel] = f.content
+	}
+	kept := make([]refreshPending, 0, len(pending))
+	used := 0
+	truncated := false
+	for _, p := range pending {
+		chunks, edges := extractChunks(p.rel, contentByRel[p.rel], modPath)
 		if len(chunks) > maxFileChunks {
 			chunks = chunks[:maxFileChunks]
 		}
-		budget := ix.maxTotalChunks - total
-		if budget <= 0 {
-			ix.truncated = true
-			continue // 本轮不嵌；live 已标，不会误删既有条目
+		if used >= remaining {
+			if len(chunks) > 0 {
+				truncated = true
+			}
+			continue
 		}
-		if len(chunks) > budget {
-			chunks = chunks[:budget]
-			ix.truncated = true
+		if used+len(chunks) > remaining {
+			chunks = chunks[:remaining-used]
+			truncated = true
 		}
-		total += len(chunks)
-		todo = append(todo, refreshPending{rel: f.rel, fp: f.fp, chunks: chunks, edges: edges})
+		used += len(chunks)
+		p.chunks = chunks
+		p.edges = edges
+		kept = append(kept, p)
 	}
-	return live, todo
-}
-
-// pruneDeletedLocked 剔除本轮扫描中已消失的文件整组条目（调用方持锁）。
-func (ix *Index) pruneDeletedLocked(live map[string]bool) {
-	for rel := range ix.files {
-		if !live[rel] {
-			delete(ix.files, rel)
-		}
-	}
-}
-
-// storeAndRebuildLocked 落地与重建（调用方持锁）：路径快照/精确边钩子/图面
-// 三件先重建一次（删除与预算截断同样要反映），todo 空即止；否则按 embedder
-// 有无分流——纯图模式直接落 chunk，向量化模式批量 Embed 后落 chunk+向量，
-// 两种落地都再重建一次三件套。
-func (ix *Index) storeAndRebuildLocked(ctx context.Context, dir string,
-	found []scannedFile, todo []refreshPending) error {
-	ix.rebuildPathsLocked()            // 删除/预算截断都可能改变文件集，快照恒重建（此前仅在重嵌路径重建，todo 空时删除残留）
-	ix.applyAugLocked(ctx, dir, found) // v5.10.0：精确边钩子（签名门控+失败闩，见 graph.go）
-	ix.rebuildGraphLocked()            // v5.9.0：图面与符号集同源，删除/预算截断同样要重建
-	if len(todo) == 0 {
-		return nil
-	}
-	// 纯图模式（v5.11.0）：embedder 未注入——跳过向量化，chunk/边照常落地
-	//（vecs 置 nil），图随 rebuildGraphLocked 照建；Search 面在 Index.Search
-	// 单源拦截（Manager.Search 复用该判断）。
-	if ix.embedder == nil {
-		for _, p := range todo {
-			ix.files[p.rel] = &fileIndex{fp: p.fp, chunks: p.chunks, edges: p.edges}
-		}
-		ix.rebuildPathsLocked()
-		ix.applyAugLocked(ctx, dir, found)
-		ix.rebuildGraphLocked()
-		return nil
-	}
-	// 批量向量化（一次 Embed 调用摊薄 HTTP 往返）。
-	var texts []string
-	for _, p := range todo {
-		for _, c := range p.chunks {
-			texts = append(texts, c.Text)
-		}
-	}
-	vecs, err := ix.embedder.Embed(ctx, texts)
-	if err != nil {
-		return fmt.Errorf("chunk 向量化失败（%d 段）: %w", len(texts), err)
-	}
-	if len(vecs) != len(texts) {
-		return fmt.Errorf("向量化返回数不符: got %d, want %d", len(vecs), len(texts))
-	}
-	pos := 0
-	for _, p := range todo {
-		fi := &fileIndex{fp: p.fp, edges: p.edges}
-		for _, c := range p.chunks {
-			fi.chunks = append(fi.chunks, c)
-			fi.vecs = append(fi.vecs, vecs[pos])
-			pos++
-		}
-		ix.files[p.rel] = fi
-	}
-	ix.rebuildPathsLocked()
-	ix.applyAugLocked(ctx, dir, found) // v5.10.0：签名未变即零成本沿用既有精确边
-	ix.rebuildGraphLocked()            // v5.9.0：重嵌落地后按新符号集重建图面
-	return nil
+	return kept, truncated
 }
 
 // rebuildPathsLocked 重建排序路径快照（调用方持锁）。

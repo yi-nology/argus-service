@@ -94,11 +94,11 @@ func resolvePollTargets(cfg *config.Config, log logx.Logger) []pollertask.Target
 	return targets
 }
 
-// ensureWebhooksAtStartup webhook 启动期幂等确保（v5.4.1，opt-in）：异步跑
-// 不延迟就绪，失败只告警——webhook 是主任务源，poller 兜底仍在。secret 每次
-// 启动重断言（平台侧 write-only 不可比对，轮换自愈靠这里）。
-func ensureWebhooksAtStartup(store *storage.Store, sys *System, cfg *config.Config,
-	log logx.Logger, targets []pollertask.Target) {
+// ensureWebhooksAtStartup webhook 启动期幂等确保（v5.4.1，opt-in）：挂入 WorkerManager
+// 异步运行、不延迟就绪且随生命周期 ctx 优雅退出，失败只告警——webhook 是主任务源，
+// poller 兜底仍在。secret 每次启动重断言（平台侧 write-only 不可比对，轮换自愈靠这里）。
+func ensureWebhooksAtStartup(ctx context.Context, wm *oekitbootstrap.WorkerManager, store *storage.Store,
+	sys *System, cfg *config.Config, log logx.Logger, instanceID string, targets []pollertask.Target) {
 	if !cfg.EnsureWebhook {
 		return
 	}
@@ -109,21 +109,38 @@ func ensureWebhooksAtStartup(store *storage.Store, sys *System, cfg *config.Conf
 	if len(targets) == 0 {
 		return
 	}
-	async.GoSafe(func() {
-		runWebhookEnsureLeased(context.Background(), store, sys, cfg, log, targets)
-	})
+	run := func(c context.Context) {
+		runWebhookEnsureLeased(c, store, sys, cfg, log, instanceID, targets)
+	}
+	if wm != nil {
+		if err := wm.AddOnce("webhook-ensure-startup", run); err == nil {
+			return
+		} else {
+			log.Warn("argus.webhook_ensure.register_failed", "error", err.Error())
+		}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	async.GoSafe(func() { run(ctx) })
 }
 
 // runWebhookEnsureLeased webhook 巡检（启动期与 timertask 周期 cron 共用）：
 // 多副本单飞租约下跑 ensureWebhooksTenant（v5.4.8）——多副本同启/同 tick 时
 // 只有一个实例刷 48+ 仓 hook API（幂等但翻倍浪费，并发 PUT 同仓 hook 有平台
 // 侧竞态面）。拿不到 = 他副本正在 ensure：本次跳过（secret 轮换自愈由持租约
-// 侧或下一周期覆盖）。锁面故障照常跑（幂等）。holder 用 hostname（pod 名天然
-// 唯一），ttl 与整体上界同量级。
+// 侧或下一周期覆盖）。锁面故障照常跑（幂等）。优先使用实例 ID，空时退回 hostname；
+// ttl 与整体上界同量级。
 func runWebhookEnsureLeased(ctx context.Context, store *storage.Store, sys *System, cfg *config.Config,
-	log logx.Logger, targets []pollertask.Target) {
-	holder, _ := os.Hostname()
-	ok, lerr := store.TryAcquire(ctx, "webhook_ensure", holder, ensureLeaseTTL)
+	log logx.Logger, instanceID string, targets []pollertask.Target) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	holder := instanceID
+	if holder == "" {
+		holder, _ = os.Hostname()
+	}
+	ok, lerr := store.TryAcquire(ctx, webhookEnsureLeaseKey, holder, ensureLeaseTTL)
 	if lerr != nil {
 		log.Warn("argus.webhook_ensure.lease_failed", "error", lerr.Error(), "hint", "锁面故障照常跑（幂等）")
 		ensureWebhooksTenant(ctx, sys.SDK, cfg, log, targets, tenantResolver(cfg, sys.Store))
@@ -133,7 +150,7 @@ func runWebhookEnsureLeased(ctx context.Context, store *storage.Store, sys *Syst
 		log.Info("argus.webhook_ensure.skipped_lease", "holder_hint", "他副本持有 ensure 租约，本次跳过")
 		return
 	}
-	defer func() { _ = store.Release(ctx, "webhook_ensure", holder) }()
+	defer releaseLease(store, ctx, webhookEnsureLeaseKey, holder)
 	ensureWebhooksTenant(ctx, sys.SDK, cfg, log, targets, tenantResolver(cfg, sys.Store))
 }
 
@@ -178,7 +195,7 @@ func startPollTask(ctx context.Context, sys *System, store *storage.Store, cfg *
 	// 不变，不给 48+ 仓增加无谓 API 往返。
 	if cfg.EnsureWebhook && cfg.PublicURL != "" && len(targets) > 0 {
 		if err := sched.Schedule("@every "+webhookEnsureSweepInterval.String(), func(c context.Context, _ time.Time) error {
-			runWebhookEnsureLeased(c, store, sys, cfg, log, targets)
+			runWebhookEnsureLeased(c, store, sys, cfg, log, "", targets)
 			return nil
 		}); err != nil {
 			log.Warn("argus.polltask.ensure_schedule_failed", "error", err.Error())

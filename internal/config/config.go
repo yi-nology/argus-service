@@ -20,14 +20,15 @@ func Load() *Config {
 	applyModelOpsConfig(cfg)
 	applyLLMEmbeddingConfig(cfg)
 	applyPlatformCredentials(cfg)
+	// v9.7.0：env 装配快照（平台账户覆盖的继承基线与删除回退面）。必须在
+	// LoadFileOverlay/LoadPlatformAccounts 之前固化，避免 YAML 文件层污染 env 基线。
+	snapshotEnvPlatforms(cfg)
 	// 配置文件层（oekit core/config 红利，ARGUS_CONFIG_FILE 可选）：env 装配
-	// 完成后叠加——env 优先于文件（12-factor），文件补 env 未设项；严格模式
-	// 未知键 fail-fast（拼写错误不再静默）。文件缺失=降级 nil（env 行为不变）。
+	// 完成后叠加——文件显式值优先于 env（core LoadBootstrap 默认语义），未显式
+	// 配置项沿用 env 装配值；严格模式未知键 fail-fast（拼写错误不再静默）。
+	// 文件缺失=降级 nil（env 行为不变）。
 	if err := LoadFileOverlay(cfg); err != nil {
 		panic("argus: 配置文件校验失败（" + os.Getenv("ARGUS_CONFIG_FILE") + "）: " + err.Error())
 	}
-	// v9.7.0：env 装配快照（平台账户覆盖的继承基线与删除回退面）。必须在
-	// LoadPlatformAccounts/运行时写之前固化——之后的 cfg.Platforms 是合并态。
-	snapshotEnvPlatforms(cfg)
 	return cfg
 }

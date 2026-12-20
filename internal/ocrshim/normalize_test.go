@@ -89,3 +89,51 @@ func TestNormalizeGarbage(t *testing.T) {
 		}
 	}
 }
+
+// 委托 adapter_cli.ParseFindings 后：上游明确失败响应与 subtask_error 不得静默当成功，
+// 且 evidence / tokens_used 等完整字段应保留。
+func TestNormalizeDelegatesFailureAndFields(t *testing.T) {
+	if _, err := normalizeFindings(`{"status":"failed","comments":[]}`); err == nil {
+		t.Fatal(`status="failed" 必须返回 error`)
+	}
+	if _, err := normalizeFindings(`{"status":"completed_with_errors","comments":[],"warnings":[{"type":"subtask_error","message":"timeout"}]}`); err == nil {
+		t.Fatal("subtask_error 必须返回 error")
+	}
+	fs, err := normalizeFindings(`{"comments":[{"path":"a.go","content":"nil deref","start_line":10,"severity":"high","evidence":"a.go:10"}]}`)
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+	if len(fs) != 1 || fs[0].Evidence != "a.go:10" {
+		t.Fatalf("evidence 应保留: %+v", fs)
+	}
+}
+
+// 多段 OCR JSON（首段 partial 含有效意见、尾段 failed 收口）与旧字段变体兼容。
+func TestNormalizeMultiSegmentAndFieldVariants(t *testing.T) {
+	multi := `{"status":"partial","comments":[{"path":"a.go","content":"race","start_line":7,"severity":"medium"}]}` + "\n" +
+		`{"status":"failed","message":"shard timeout","comments":null}`
+	fs, err := normalizeFindings(multi)
+	if err != nil {
+		t.Fatalf("多段 partial+failed 应保留已完成意见: %v", err)
+	}
+	if len(fs) != 1 || fs[0].File != "a.go" || fs[0].Line != 7 {
+		t.Fatalf("多段结果不符: %+v", fs)
+	}
+
+	if _, err := normalizeFindings(`{"status":"failed","message":"shard timeout","comments":null}`); err == nil {
+		t.Fatal("纯 failed 无意见必须报错")
+	}
+
+	legacy := `{"comments":[{"file":"b.go","comment":"legacy msg","line":15,"level":"high","suggestion_code":"fix"}]}`
+	fs2, err := normalizeFindings(legacy)
+	if err != nil {
+		t.Fatalf("旧字段变体解析失败: %v", err)
+	}
+	if len(fs2) != 1 || fs2[0].File != "b.go" || fs2[0].Line != 15 || fs2[0].Severity != "high" || fs2[0].SuggestedFix != "fix" {
+		t.Fatalf("旧字段映射不符: %+v", fs2)
+	}
+
+	if fs0, err := normalizeFindings(`{"status":"success","comments":null}`); err != nil || len(fs0) != 0 {
+		t.Fatalf("comments:null 应视为合法零意见: fs=%+v err=%v", fs0, err)
+	}
+}

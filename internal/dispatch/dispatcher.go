@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
@@ -32,14 +31,9 @@ const (
 	breakerProbeTimeout  = time.Minute     // 半开探测在途的失联回收上限
 )
 
-// dispatcherSeq 给每个 Dispatcher 分配独立熔断命名空间。
-// GetBreaker 是进程级单例且「同名只认首次 opts」，而旧的 Breakers 是每 Dispatcher
-// 独立的——不隔离会让不同 Dispatcher 的熔断状态与参数互相串味。
-var dispatcherSeq atomic.Uint64
-
-// genBreaker 取按名共享的熔断器，并断言 GenBreaker 扩展接口可用。
-// 命名空间已保证 opts 在首次创建时必然生效（见 dispatcherSeq）。
-func genBreaker(name string, opts ...breaker.BreakerOption) breaker.GenBreaker {
+// newGenBreaker 创建独立实例级熔断器，并断言 GenBreaker 扩展接口可用。
+// 不走进程全局 breaker.GetBreaker，避免全局 map 泄漏与实例编号污染监控标签。
+func newGenBreaker(name string, opts ...breaker.BreakerOption) breaker.GenBreaker {
 	// v0.40.0 吸收（#376）：结构化钩子直接携带 Name+Labels 与 RejectReason，
 	// 指标接线不再维护并行注册表 + name 前缀反解。
 	opts = append([]breaker.BreakerOption{
@@ -52,7 +46,7 @@ func genBreaker(name string, opts ...breaker.BreakerOption) breaker.GenBreaker {
 			obs.IncrBreakerReject(context.Background(), ev.Meta.Name, ev.Reason.String())
 		}),
 	}, opts...)
-	gb, ok := breaker.GetBreaker(name, opts...).(breaker.GenBreaker)
+	gb, ok := breaker.NewBreaker("plugin."+name, opts...).(breaker.GenBreaker)
 	if !ok {
 		// 上游 *circuitBreaker 同时实现 Breaker 与 GenBreaker，走到这里是编程错误。
 		panic("breaker: oekit/concurrency 未实现 GenBreaker 扩展接口")
@@ -113,11 +107,11 @@ func (o Outcome) Notes() string {
 type Dispatcher struct {
 	squads []plugin.SquadDecl
 	reg    *Registry
-	// brkNS 是本 Dispatcher 的熔断命名空间前缀。熔断器按插件名惰性获取，
-	// 同一 Dispatcher 内同名共享状态，跨 Dispatcher 互相隔离。
-	brkNS   string
-	brkOpts []breaker.BreakerOption
-	log     logx.Logger
+	// breakers 为本 Dispatcher 独享的插件熔断器表（key = 插件名）：
+	// 同 Dispatcher 同名共享状态，跨 Dispatcher 互相隔离，且退出即可回收。
+	breakers sync.Map
+	brkOpts  []breaker.BreakerOption
+	log      logx.Logger
 	// Now 注入时钟（测试用假时钟确定性推进熔断冷却/探测状态机；生产 nil = time.Now）。
 	// @seam: no-reentry no-blocking panic-caller
 	Now func() time.Time
@@ -184,7 +178,6 @@ func newDispatcher(reg *Registry, log logx.Logger, clock func() time.Time) *Disp
 	}
 	return &Dispatcher{
 		reg:           reg,
-		brkNS:         fmt.Sprintf("argus.d%d.plugin.", dispatcherSeq.Add(1)),
 		brkOpts:       opts,
 		log:           log,
 		Now:           time.Now,
@@ -194,7 +187,12 @@ func newDispatcher(reg *Registry, log logx.Logger, clock func() time.Time) *Disp
 
 // breakerFor 返回某插件的熔断器。
 func (d *Dispatcher) breakerFor(name string) breaker.GenBreaker {
-	return genBreaker(d.brkNS+name, d.brkOpts...)
+	if v, ok := d.breakers.Load(name); ok {
+		return v.(breaker.GenBreaker)
+	}
+	gb := newGenBreaker(name, d.brkOpts...)
+	actual, _ := d.breakers.LoadOrStore(name, gb)
+	return actual.(breaker.GenBreaker)
 }
 
 // Registry 暴露注册表（workflow 加载仓库配置后做信任边界解析用）。

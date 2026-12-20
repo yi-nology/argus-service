@@ -22,9 +22,11 @@ import (
 const (
 	// Archify 渲染（自动布局/走线/artifact checks）在聚合后仍需 ~10-20s，15s
 	// 旧默认会把正常渲染误判超时；60s 与容器 EXEC_TIMEOUT_MS 对齐。
-	defaultTimeout = 60 * time.Second
-	maxCacheItems  = 128
-	maxCacheBytes  = 32 << 20 // 32 MiB 上限，防大 HTML 撑爆内存
+	defaultTimeout       = 60 * time.Second
+	maxCacheItems        = 128
+	maxCacheBytes        = 32 << 20 // 32 MiB 上限，防大 HTML 撑爆内存
+	maxRenderBytes       = 12 << 20 // 单次渲染响应上限，超限报错而非静默截断缓存坏 HTML
+	maxErrorSnippetBytes = 512
 )
 
 // Client argus-archify HTTP 客户端（含进程内 SHA-256 LRU 缓存）。
@@ -94,7 +96,10 @@ func (c *Client) Healthz(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("archifyclient: healthz status %d", resp.StatusCode)
 	}
@@ -145,12 +150,19 @@ func (c *Client) postHTMLCached(ctx context.Context, path string, body []byte) (
 		return "", fmt.Errorf("archifyclient: post %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
+	if resp.ContentLength > maxRenderBytes {
+		return "", fmt.Errorf("archifyclient: %s content length %d exceeds %d bytes", path, resp.ContentLength, maxRenderBytes)
+	}
+	if resp.StatusCode != http.StatusOK {
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorSnippetBytes))
+		return "", fmt.Errorf("archifyclient: %s status %d: %s", path, resp.StatusCode, strings.TrimSpace(string(snippet)))
+	}
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxRenderBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("archifyclient: read %s: %w", path, err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("archifyclient: %s status %d: %s", path, resp.StatusCode, strings.TrimSpace(string(respBody)))
+	if len(respBody) > maxRenderBytes {
+		return "", fmt.Errorf("archifyclient: %s body exceeds %d bytes", path, maxRenderBytes)
 	}
 	htmlStr := string(respBody)
 	if htmlStr == "" {

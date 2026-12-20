@@ -25,19 +25,19 @@ func TestRunWebhookEnsureLeasedSingleFlight(t *testing.T) {
 	ctx := context.Background()
 	sys := &System{}
 	cfg := &config.Config{EnsureWebhook: true, PublicURL: "http://x"}
-	if ok, aerr := st.TryAcquire(ctx, "webhook_ensure", "other-holder", ensureLeaseTTL); aerr != nil || !ok {
+	if ok, aerr := st.TryAcquire(ctx, webhookEnsureLeaseKey, "other-holder", ensureLeaseTTL); aerr != nil || !ok {
 		t.Fatalf("预占租约: ok=%v err=%v", ok, aerr)
 	}
-	runWebhookEnsureLeased(ctx, st, sys, cfg, logx.Nop(), nil) // 跳过路径：nil SDK 安全
-	if err := st.Release(ctx, "webhook_ensure", "other-holder"); err != nil {
+	runWebhookEnsureLeased(ctx, st, sys, cfg, logx.Nop(), "inst-a", nil) // 跳过路径：nil SDK 安全
+	if err := st.Release(ctx, webhookEnsureLeaseKey, "other-holder"); err != nil {
 		t.Fatalf("释放预占租约: %v", err)
 	}
 	// 空清单 → ensure 空转不触达 SDK；租约在函数内获取并释放
-	runWebhookEnsureLeased(ctx, st, sys, cfg, logx.Nop(), nil)
-	if ok, aerr := st.TryAcquire(ctx, "webhook_ensure", "after-verify", ensureLeaseTTL); aerr != nil || !ok {
+	runWebhookEnsureLeased(ctx, st, sys, cfg, logx.Nop(), "inst-a", nil)
+	if ok, aerr := st.TryAcquire(ctx, webhookEnsureLeaseKey, "after-verify", ensureLeaseTTL); aerr != nil || !ok {
 		t.Fatalf("巡检后租约应已释放: ok=%v err=%v", ok, aerr)
 	}
-	_ = st.Release(ctx, "webhook_ensure", "after-verify")
+	_ = st.Release(ctx, webhookEnsureLeaseKey, "after-verify")
 }
 
 // TestStartPollTaskGate 总闸：PollInterval<=0 不创建调度器（等价旧实现不拉

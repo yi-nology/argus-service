@@ -130,7 +130,7 @@ func Assemble(ctx context.Context, cfg *config.Config, log logx.Logger, store *s
 
 	// runner 构造后回填共享指针：延迟绑定闭包（WorkflowFactory/ReviewTools）
 	// 捕获的是 &runnerRef，此赋值即闭包解引用的信号。
-	runnerRef = buildRunner(cfg, log, store, sdk, models, auditLog, complianceSkillRefs, version, sys)
+	runnerRef = buildRunner(ctx, cfg, log, store, sdk, models, auditLog, complianceSkillRefs, version, sys)
 	// 延迟绑定不变量自检：WorkflowFactory/ReviewTools 闭包捕获 runnerRef 指针，
 	// 依赖「Invoke 时装配已完成」。此处显式钉死——未来若出现条件构造路径，
 	// 漏构造在此 fail-fast，而不是运行期静默拿到 nil factory。
