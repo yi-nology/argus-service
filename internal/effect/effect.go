@@ -132,7 +132,10 @@ func (r *Runner) Do(ctx context.Context, act Action, apply func(ctx context.Cont
 	if apply == nil {
 		return OutcomeContended, Result{}, errors.New("effect: 副作用动作缺施加阶段")
 	}
-	if r == nil || !r.enabled {
+	if r == nil {
+		return r.direct(ctx, act, apply, "no_runner", nil)
+	}
+	if !r.enabled {
 		return r.direct(ctx, act, apply, "mode_off", nil)
 	}
 	if r.inner == nil {
@@ -187,25 +190,33 @@ func (r *Runner) DoPrepared(ctx context.Context, act Action,
 	if prepare == nil {
 		prepare = func(context.Context) (any, error) { return nil, nil }
 	}
-	if r == nil || !r.enabled {
+	if r == nil || !r.enabled || r.inner == nil {
+		reason := "mode_off"
+		if r == nil || r.inner == nil {
+			reason = "no_runner"
+		}
 		prepared, perr := prepare(ctx)
 		if perr != nil {
 			return OutcomeContended, Result{}, perr
 		}
-		return r.directPrepared(ctx, act, prepared, apply, "mode_off", nil)
-	}
-	if r.inner == nil {
-		prepared, perr := prepare(ctx)
-		if perr != nil {
-			return OutcomeContended, Result{}, perr
-		}
-		return r.directPrepared(ctx, act, prepared, apply, "no_runner", nil)
+		return r.directPrepared(ctx, act, prepared, apply, reason, nil)
 	}
 	// applyErr 记录执行体自己的失败：kernel 对 Safe 动作会把原始错误不加
 	// ErrOutcomeUnknown 地返回，单看错误类型会把它误判成存储故障并再次施加。
+	// preparedOut 缓存闸内已成功的 Prepare 结果，避免 Commit/Abandon 阶段存储故障时
+	// 重复执行 prepare。
 	var applyErr error
+	var preparedOut any
+	var preparedOK bool
 	outcome, res, err := r.inner.ExecuteWith(ctx, act, sideeffect.Effect{
-		Prepare: prepare,
+		Prepare: func(ctx context.Context) (any, error) {
+			p, perr := prepare(ctx)
+			if perr == nil {
+				preparedOut = p
+				preparedOK = true
+			}
+			return p, perr
+		},
 		Apply: func(ctx context.Context, prepared any, lease Lease) (Result, error) {
 			out, aerr := apply(ctx, prepared, lease)
 			applyErr = aerr
@@ -217,12 +228,14 @@ func (r *Runner) DoPrepared(ctx context.Context, act Action,
 			return outcome, res, err
 		}
 		if storageFailure(err) {
-			// 存储不可用：Prepare 产出作废重算后降级直通。
-			prepared, perr := prepare(ctx)
-			if perr != nil {
-				return OutcomeContended, Result{}, perr
+			if !preparedOK {
+				p, perr := prepare(ctx)
+				if perr != nil {
+					return OutcomeContended, Result{}, perr
+				}
+				preparedOut = p
 			}
-			return r.directPrepared(ctx, act, prepared, apply, "store_unavailable", err)
+			return r.directPrepared(ctx, act, preparedOut, apply, "store_unavailable", err)
 		}
 		if errors.Is(err, sideeffect.ErrOutcomeUnknown) {
 			return OutcomeUncertain, res, err
@@ -241,23 +254,25 @@ func (r *Runner) DoPrepared(ctx context.Context, act Action,
 	}
 }
 
+func (r *Runner) logDirect(act Action, reason string, cause error) {
+	args := []any{"key", string(act.Key), "resource", act.Resource, "reason", reason}
+	if cause != nil {
+		args = append(args, "error", cause.Error())
+	}
+	if reason == "mode_off" {
+		r.log.Info(EventStoreUnavailable, args...)
+	} else {
+		r.log.Warn(EventStoreUnavailable, args...)
+	}
+}
+
 // directPrepared fail-soft 直通（带 Prepare 产出）。
 func (r *Runner) directPrepared(ctx context.Context, act Action, prepared any,
 	apply func(ctx context.Context, prepared any, lease Lease) (Result, error),
 	reason string, cause error) (Outcome, Result, error) {
 	obs.IncrSideEffectUnavailable(ctx, reason)
-	if r != nil {
-		args := []any{"key", string(act.Key), "resource", act.Resource, "reason", reason}
-		if cause != nil {
-			args = append(args, "error", cause.Error())
-		}
-		if r.log != nil {
-			if reason == "mode_off" {
-				r.log.Info(EventStoreUnavailable, args...)
-			} else {
-				r.log.Warn(EventStoreUnavailable, args...)
-			}
-		}
+	if r != nil && r.log != nil {
+		r.logDirect(act, reason, cause)
 	}
 	res, err := apply(ctx, prepared, Lease{})
 	return OutcomeApplied, res, err
@@ -268,18 +283,8 @@ func (r *Runner) direct(ctx context.Context, act Action, apply func(context.Cont
 	// fail-soft 直通意味着 at-most-once 不再成立：计数供运维观测（mode_off/
 	// no_runner/store_unavailable）。
 	obs.IncrSideEffectUnavailable(ctx, reason)
-	if r != nil {
-		args := []any{"key", string(act.Key), "resource", act.Resource, "reason", reason}
-		if cause != nil {
-			args = append(args, "error", cause.Error())
-		}
-		if r.log != nil {
-			if reason == "mode_off" {
-				r.log.Info(EventStoreUnavailable, args...)
-			} else {
-				r.log.Warn(EventStoreUnavailable, args...)
-			}
-		}
+	if r != nil && r.log != nil {
+		r.logDirect(act, reason, cause)
 	}
 	res, err := apply(ctx, Lease{})
 	return OutcomeApplied, res, err

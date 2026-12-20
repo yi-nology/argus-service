@@ -86,13 +86,23 @@ func NewIndex(e Embedder) *Index {
 	}
 }
 
+const defaultMaxCachedIndexes = 64
+
+type cachedIndex struct {
+	ix       *Index
+	lastUsed uint64
+}
+
 // Manager 按目录缓存的索引管理器（search_sem 数据面入口）：目录首见时构建
 // 索引，此后每次检索前按文件指纹增量刷新——只重嵌变更文件的 chunk。
+// 带 LRU 容量护栏，避免长驻进程跨临时工作副本无限增长。
 type Manager struct {
-	embedder Embedder
-	aug      EdgeAugmenter // 精确边注入钩子（WithEdges 注入，透传给所建 Index）
-	mu       sync.Mutex
-	idx      map[string]*Index
+	embedder   Embedder
+	aug        EdgeAugmenter // 精确边注入钩子（WithEdges 注入，透传给所建 Index）
+	maxIndexes int
+	mu         sync.Mutex
+	tick       uint64
+	idx        map[string]*cachedIndex
 }
 
 // Option Manager 构建选项（装配侧按需注入可选能力）。
@@ -105,10 +115,23 @@ func WithEdges(a EdgeAugmenter) Option {
 	return func(m *Manager) { m.aug = a }
 }
 
+// WithMaxIndexes 限制同时缓存的工作副本目录数（<=0 使用缺省 64）。
+func WithMaxIndexes(n int) Option {
+	return func(m *Manager) {
+		if n > 0 {
+			m.maxIndexes = n
+		}
+	}
+}
+
 // NewManager 构建管理器（opts 按序应用）。e 允许 nil（v5.11.0）=纯图 Manager：
 // 所建 Index 同为纯图模式（图查询可用、Search 报错）。
 func NewManager(e Embedder, opts ...Option) *Manager {
-	m := &Manager{embedder: e, idx: map[string]*Index{}}
+	m := &Manager{
+		embedder:   e,
+		maxIndexes: defaultMaxCachedIndexes,
+		idx:        map[string]*cachedIndex{},
+	}
 	for _, o := range opts {
 		o(m)
 	}

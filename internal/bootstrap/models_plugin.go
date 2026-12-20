@@ -64,6 +64,11 @@ func (d *Deps) buildPluginModel(ctx context.Context, pluginName, ref string) (*p
 	}
 
 	fallbackReady := d.Cfg.LLM.FallbackBaseURL != "" && d.Cfg.LLM.FallbackAPIKey != "" && d.Cfg.LLM.FallbackModel != ""
+	if fallbackReady {
+		if ok, reason := egress.CheckLLMConsent(log, d.Cfg.LLM.FallbackBaseURL); !ok {
+			return nil, fmt.Errorf("插件 %s 降级 LLM 出站未授权: %s", pluginName, reason)
+		}
+	}
 	var gen llm.Generator
 	var react model.BaseChatModel = chatModel
 	if fallbackReady {

@@ -34,6 +34,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/oagentkit/textx/textutil"
 
 	argus "github.com/yi-nology/argus/biz/model/argus"
 )
@@ -130,9 +131,7 @@ func registerReviewTools(s *server.MCPServer, core Core) {
 			if strings.TrimSpace(diff) == "" {
 				return mcp.NewToolResultError("diff 为空"), nil
 			}
-			if len(diff) > 120_000 {
-				diff = diff[:120_000]
-			}
+			diff, _ = textutil.TruncBytes(diff, 120_000)
 			out, err := dr.ReviewDiff(ctx, diff)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
@@ -216,10 +215,7 @@ func registerAskArgusTool(s *server.MCPServer, core Core) {
 			}
 		}
 		question := argString(req, "question", "")
-		if len(question) > maxQuestionRunes {
-			return mcp.NewToolResultError("question 过长（上限 " + fmt.Sprint(maxQuestionRunes) + " 字符）"), nil
-		}
-		if len(question) > maxQuestionRunes {
+		if len([]rune(question)) > maxQuestionRunes {
 			return mcp.NewToolResultError("question 过长（上限 " + fmt.Sprint(maxQuestionRunes) + " 字符）"), nil
 		}
 		if question == "" {

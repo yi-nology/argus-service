@@ -15,6 +15,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
+)
+
+// jwksFastRefreshBurst 允许短时突发几次合法密钥轮换立即刷新；超过后退避防未知 kid 洪泛。
+const (
+	jwksFastRefreshBurst    = 3
+	jwksFloodRefreshBackoff = 5 * time.Second
 )
 
 // Claims 是已验签 ID Token 的标准声明子集。
@@ -33,9 +41,12 @@ type Claims struct {
 }
 
 type keyCache struct {
-	mu        sync.Mutex
-	keys      map[string]*rsa.PublicKey
-	fetchedAt time.Time
+	mu             sync.Mutex
+	keys           map[string]*rsa.PublicKey
+	fetchedAt      time.Time
+	forceStreak    int
+	forceWindowEnd time.Time
+	sf             singleflight.Group
 }
 
 type jwkSet struct {
@@ -121,7 +132,14 @@ func (c *Client) verifyIDToken(ctx context.Context, jwksURL, raw, expectedNonce 
 	if !containsString(audiences, c.cfg.ClientID) {
 		return Claims{}, fmt.Errorf("oidc: ID Token aud 不包含本客户端 %q", c.cfg.ClientID)
 	}
-	if rc.Azp != "" && rc.Azp != c.cfg.ClientID {
+	if len(audiences) > 1 {
+		if rc.Azp == "" {
+			return Claims{}, errors.New("oidc: ID Token 多 aud 时必须提供 azp")
+		}
+		if rc.Azp != c.cfg.ClientID {
+			return Claims{}, errors.New("oidc: ID Token azp 与客户端不匹配")
+		}
+	} else if rc.Azp != "" && rc.Azp != c.cfg.ClientID {
 		return Claims{}, errors.New("oidc: ID Token azp 与客户端不匹配")
 	}
 	if rc.Sub == "" {
@@ -180,10 +198,15 @@ func parseAudience(raw json.RawMessage) ([]string, error) {
 	if err := json.Unmarshal(raw, &many); err != nil || len(many) == 0 {
 		return nil, errors.New("oidc: ID Token aud 格式非法")
 	}
+	for _, a := range many {
+		if strings.TrimSpace(a) == "" {
+			return nil, errors.New("oidc: ID Token aud 包含空条目")
+		}
+	}
 	return many, nil
 }
 
-// publicKey 按 kid 取公钥；未知 kid 时强制刷新一次 JWKS 缓存（密钥轮换窗口）。
+// publicKey 按 kid 取公钥；未知 kid 时在冷却窗口外强制刷新一次 JWKS 缓存（密钥轮换窗口）。
 func (c *Client) publicKey(ctx context.Context, jwksURL, kid string) (*rsa.PublicKey, error) {
 	keys, err := c.jwksKeys(ctx, jwksURL, false)
 	if err == nil {
@@ -205,19 +228,49 @@ func (c *Client) publicKey(ctx context.Context, jwksURL, kid string) (*rsa.Publi
 	return pub, nil
 }
 
+func (c *Client) shouldSkipForceRefreshLocked(now time.Time, force bool) bool {
+	if c.jwks.keys == nil {
+		return false
+	}
+	if !force {
+		return now.Sub(c.jwks.fetchedAt) < jwksTTL
+	}
+	if now.Before(c.jwks.forceWindowEnd) && c.jwks.forceStreak >= jwksFastRefreshBurst {
+		return now.Sub(c.jwks.fetchedAt) < jwksFloodRefreshBackoff
+	}
+	return false
+}
+
 func (c *Client) jwksKeys(ctx context.Context, jwksURL string, force bool) (map[string]*rsa.PublicKey, error) {
 	k := c.jwks
+	now := time.Now()
 	k.mu.Lock()
-	if !force && k.keys != nil && time.Since(k.fetchedAt) < jwksTTL {
-		keys := make(map[string]*rsa.PublicKey, len(k.keys))
-		for id, pub := range k.keys {
-			keys[id] = pub
-		}
+	if c.shouldSkipForceRefreshLocked(now, force) {
+		keys := k.keys
 		k.mu.Unlock()
 		return keys, nil
 	}
 	k.mu.Unlock()
 
+	// singleflight 合并并发拉取，避免并发未知 kid 或缓存过期惊群打爆 IdP。
+	val, err, _ := k.sf.Do(jwksURL, func() (any, error) {
+		innerNow := time.Now()
+		k.mu.Lock()
+		if c.shouldSkipForceRefreshLocked(innerNow, force) {
+			keys := k.keys
+			k.mu.Unlock()
+			return keys, nil
+		}
+		k.mu.Unlock()
+		return c.fetchJWKs(ctx, jwksURL, force)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return val.(map[string]*rsa.PublicKey), nil
+}
+
+func (c *Client) fetchJWKs(ctx context.Context, jwksURL string, forced bool) (map[string]*rsa.PublicKey, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
 	if err != nil {
 		return nil, err
@@ -240,26 +293,40 @@ func (c *Client) jwksKeys(ctx context.Context, jwksURL string, force bool) (map[
 		return nil, fmt.Errorf("oidc: JWKS JSON 解析失败: %w", err)
 	}
 	parsed := map[string]*rsa.PublicKey{}
+	var lastErr error
 	for _, j := range set.Keys {
 		if j.Kty != "RSA" || (j.Use != "" && j.Use != "sig") || (j.Alg != "" && j.Alg != "RS256") {
 			continue
 		}
+		if j.Kid == "" {
+			continue
+		}
 		pub, err := parseRSAJWK(j)
 		if err != nil {
-			return nil, err
-		}
-		if j.Kid == "" {
+			lastErr = err
 			continue
 		}
 		parsed[j.Kid] = pub
 	}
 	if len(parsed) == 0 {
+		if lastErr != nil {
+			return nil, fmt.Errorf("oidc: JWKS 无可用 RS256 公钥（最后错误: %w）", lastErr)
+		}
 		return nil, errors.New("oidc: JWKS 无可用 RS256 公钥")
 	}
-	k.mu.Lock()
-	k.keys = parsed
-	k.fetchedAt = time.Now()
-	k.mu.Unlock()
+	now := time.Now()
+	c.jwks.mu.Lock()
+	c.jwks.keys = parsed
+	c.jwks.fetchedAt = now
+	if forced {
+		if !now.Before(c.jwks.forceWindowEnd) {
+			c.jwks.forceWindowEnd = now.Add(jwksFloodRefreshBackoff)
+			c.jwks.forceStreak = 1
+		} else {
+			c.jwks.forceStreak++
+		}
+	}
+	c.jwks.mu.Unlock()
 	return parsed, nil
 }
 

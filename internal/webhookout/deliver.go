@@ -47,6 +47,7 @@ func attemptDelivery(ctx context.Context, sub *storage.WebhookSubscription, row 
 	// 每跳重定向复验同一判据）。每投递新建客户端：治理设置是原子快照，
 	// 复用旧客户端会粘住旧模式。
 	client := outbound.SemiTrustedClient(&http.Client{Timeout: sendTimeout})
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("请求失败: %w", err)

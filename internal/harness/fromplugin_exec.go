@@ -244,8 +244,8 @@ func (ex *execution) complete(res plugin.Result, err error) {
 func (ex *execution) finish(status plugin.ExecutionStatus, res plugin.Result, err error) {
 	nowAt := ex.now()
 	ex.mu.Lock()
-	defer ex.mu.Unlock()
 	if ex.finished {
+		ex.mu.Unlock()
 		return
 	}
 	if ex.canceled {
@@ -284,8 +284,14 @@ func (ex *execution) finish(status plugin.ExecutionStatus, res plugin.Result, er
 		t.Stop()
 	}
 	ex.timers = nil
+	cancel := ex.cancel
+	ex.cancel = nil
 	close(ex.done)
 	ex.signalLocked()
+	ex.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // armTimer 注册强制收口定时器；执行已终态时立即取消。

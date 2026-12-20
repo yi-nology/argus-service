@@ -37,10 +37,8 @@ func HertzBridge(mcpSrv *server.MCPServer) app.HandlerFunc {
 		})
 		w := &bridgeWriter{c: c, header: http.Header{}}
 		inner.ServeHTTP(w, req)
-		for k, vs := range w.header {
-			for _, v := range vs {
-				c.Header(k, v)
-			}
+		if !w.wroteHeader {
+			w.flushHeaders()
 		}
 	}
 }
@@ -54,6 +52,14 @@ type bridgeWriter struct {
 
 func (w *bridgeWriter) Header() http.Header { return w.header }
 
+func (w *bridgeWriter) flushHeaders() {
+	for k, vs := range w.header {
+		for _, v := range vs {
+			w.c.Header(k, v)
+		}
+	}
+}
+
 func (w *bridgeWriter) Write(p []byte) (int, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
@@ -64,6 +70,7 @@ func (w *bridgeWriter) Write(p []byte) (int, error) {
 func (w *bridgeWriter) WriteHeader(code int) {
 	if !w.wroteHeader {
 		w.wroteHeader = true
+		w.flushHeaders()
 		w.c.SetStatusCode(code)
 	}
 }
