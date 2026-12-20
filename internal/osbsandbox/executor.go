@@ -28,9 +28,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/oagentkit/guardx/backend"
 	"github.com/oagentkit/guardx/sandbox"
 	pkgprocx "github.com/oekit/pkg/procx"
-	"github.com/yi-nology/goagent-kernel/backend"
 )
 
 // defaultReplayCapStdout 采集上限缺省（与 pkgprocx 的 maxChildStdout 同值 8MB）。

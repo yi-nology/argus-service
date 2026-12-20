@@ -29,7 +29,7 @@ import (
 	"github.com/oagentkit/toolgate/policy"
 	"github.com/oagentkit/tools/acpx"
 
-	"github.com/yi-nology/goagent-kernel/preset"
+	"github.com/oagentkit/toolgate/preset"
 )
 
 // Profile acpx 执行沙箱档位（provider-native 文件系统档）。

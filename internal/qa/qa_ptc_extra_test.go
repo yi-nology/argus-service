@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yi-nology/goagent-kernel/ptc"
+	"github.com/oagentkit/tools/ptc"
 
 	"github.com/yi-nology/argus/internal/plugin"
 )

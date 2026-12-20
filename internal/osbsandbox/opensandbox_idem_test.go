@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yi-nology/goagent-kernel/backend"
+	"github.com/oagentkit/guardx/backend"
 )
 
 // TestOpenSandboxExecutionID 执行标识：对账先于创建，命中即复用；对账失败拒绝创建。

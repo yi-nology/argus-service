@@ -22,9 +22,9 @@ import (
 	"github.com/oagentkit/toolgate/policy"
 	"github.com/oagentkit/tools/acpx"
 
-	kernelbackend "github.com/yi-nology/goagent-kernel/backend"
-	"github.com/yi-nology/goagent-kernel/gatecheck"
-	"github.com/yi-nology/goagent-kernel/preset"
+	kernelbackend "github.com/oagentkit/guardx/backend"
+	"github.com/oagentkit/toolgate/gatecheck"
+	"github.com/oagentkit/toolgate/preset"
 
 	"github.com/yi-nology/argus/internal/execpolicy"
 )

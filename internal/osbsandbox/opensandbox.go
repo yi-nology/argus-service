@@ -49,8 +49,8 @@ import (
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/pkg/errors"
 
+	"github.com/oagentkit/guardx/backend"
 	"github.com/oagentkit/guardx/sandbox"
-	"github.com/yi-nology/goagent-kernel/backend"
 )
 
 // 缺省端点、TTL 与就绪轮询参数。
