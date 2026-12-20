@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import zlib from 'node:zlib';
 
 // 默认指向本机已拉取的 archify CLI；未安装时跳过端到端 CLI 渲染用例。
 const ARCHIFY_BIN = process.env.ARCHIFY_BIN || '/tmp/archify-src/archify/bin/archify.mjs';
@@ -18,6 +19,58 @@ async function listenEphemeral(server) {
   const addr = server.address();
   return `http://127.0.0.1:${addr.port}`;
 }
+
+// buildTarEntry 生成最小 ustar 条目（测试路径穿越/链接拒绝用，不依赖系统 tar 打包行为）。
+function buildTarEntry(name, content, type = '0', linkName = '') {
+  const h = Buffer.alloc(512);
+  h.write(name, 0, 100, 'utf8');
+  h.write('0000644\0', 100, 8);
+  h.write('0000000\0', 108, 8);
+  h.write('0000000\0', 116, 8);
+  h.write(content.length.toString(8).padStart(11, '0') + '\0', 124, 12);
+  h.write(Math.floor(Date.now() / 1000).toString(8).padStart(11, '0') + '\0', 136, 12);
+  h.fill(0x20, 148, 156);
+  h.write(type, 156, 1);
+  if (linkName) h.write(linkName, 157, 100, 'utf8');
+  h.write('ustar\0', 257, 6);
+  h.write('00', 263, 2);
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += h[i];
+  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
+  const pad = Buffer.alloc((512 - (content.length % 512)) % 512);
+  return Buffer.concat([h, Buffer.from(content), pad]);
+}
+
+test('argus-archify code-analysis rejects traversal and link archives', async () => {
+  const server = createArchifyServer();
+  const base = await listenEphemeral(server);
+  try {
+    const bodyOf = (archive) => fetch(`${base}/v1/code-analysis?language=ts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/gzip' },
+      body: zlib.gzipSync(archive),
+    });
+    const evil = Buffer.concat([
+      buildTarEntry('../escape.ts', 'x', '0'),
+      Buffer.alloc(1024),
+    ]);
+    let res = await bodyOf(evil);
+    assert.equal(res.status, 400);
+    let json = await res.json();
+    assert.match(json.error, /path traversal/);
+
+    const link = Buffer.concat([
+      buildTarEntry('link.ts', '', '2', '/etc/passwd'),
+      Buffer.alloc(1024),
+    ]);
+    res = await bodyOf(link);
+    assert.equal(res.status, 400);
+    json = await res.json();
+    assert.match(json.error, /unsupported entry type/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
 
 test('argus-archify healthz, render, compare, and code-analysis', { skip: !HAS_ARCHIFY }, async () => {
   const server = createArchifyServer();

@@ -49,3 +49,43 @@ func TestEnforceEvidenceScoped_LineAnchors(t *testing.T) {
 		}
 	}
 }
+
+// TestEnforceEvidenceScoped_CustomExtensionsAndLineLists 证据格式兼容真实输出：
+// 复合扩展名（dockerfile.aarch64）、无扩展名工程文件（Makefile）、斜杠行号列表
+// （a.go:12/34）与多行号逗号列表都应通过格式校验且路径范围仍严格核对。
+func TestEnforceEvidenceScoped_CustomExtensionsAndLineLists(t *testing.T) {
+	changed := map[string]bool{
+		"grafana/kylin-insights-grafana/v10sp1/dockerfile.aarch64": true,
+		"deploy/Makefile":            true,
+		"pkg/a.go":                   true,
+		"scripts/publish-release.sh": true,
+	}
+	cases := []string{
+		"grafana/kylin-insights-grafana/v10sp1/dockerfile.aarch64:60",
+		"deploy/Makefile:12",
+		"pkg/a.go:12/34",
+		"scripts/publish-release.sh:96,102-104",
+		"`pkg/a.go:12/34`, deploy/Makefile:12",
+	}
+	for _, ev := range cases {
+		rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+			{ID: "AC-1", Status: plugin.ACImplemented, Evidence: ev},
+		}}
+		if n := EnforceEvidenceScoped(rep, changed); n != 0 || rep.Checks[0].Status != plugin.ACImplemented {
+			t.Fatalf("证据 %q 不应被误降级: n=%d status=%s", ev, n, rep.Checks[0].Status)
+		}
+	}
+	// 格式放宽不削弱范围校验：路径不在变更集内仍降级。
+	rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+		{ID: "AC-1", Status: plugin.ACImplemented, Evidence: "grafana/other/Dockerfile:60"},
+	}}
+	if n := EnforceEvidenceScoped(rep, changed); n != 1 || rep.Checks[0].Status != plugin.ACUnverifiable {
+		t.Fatalf("范围外路径仍应降级: n=%d status=%s", n, rep.Checks[0].Status)
+	}
+	// 非行号形态仍不合法（防跨片段绕过回归）。
+	for _, ev := range []string{"pkg/a.go:not-a-line", "deploy/Makefile:abc"} {
+		if ValidEvidence(ev) {
+			t.Fatalf("非法行号不应通过格式校验: %q", ev)
+		}
+	}
+}

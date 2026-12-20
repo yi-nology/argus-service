@@ -49,9 +49,13 @@ func outOfSyncDeliveries(s *Store, ctx context.Context, since time.Time) (posted
 		Count(&postedButFailed).Error; e != nil {
 		return 0, 0, e
 	}
+	// 设计上不回帖的形态不算不一致：dry_run（评测零副作用）、throttled（按仓
+	// 频次节流）、stale（已被同 PR 更晚任务接管，结果过期不回帖）。否则每次
+	// 对账都把这类 done 行打成 done_without_reply 误报（43 实测每小时告警）。
 	if e := s.quietDB().WithContext(ctx).Model(&Task{}).
-		Where("status = ? AND (summary_comment_id IS NULL OR summary_comment_id = 0) AND finished_at >= ? AND kind IN ?",
-			StatusDone, since, []string{"requirement_compliance", "code_review", "visual_check"}).
+		Where("status = ? AND (summary_comment_id IS NULL OR summary_comment_id = 0) AND finished_at >= ? AND kind IN ? AND dry_run = ? AND COALESCE(reply_state, '') NOT IN ?",
+			StatusDone, since, []string{"requirement_compliance", "code_review", "visual_check"},
+			false, []string{ReplyStateThrottled, ReplyStateStale, ReplyStateDryRun}).
 		Count(&doneWithoutReply).Error; e != nil {
 		return 0, 0, e
 	}

@@ -6,6 +6,7 @@ package poster
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -125,6 +126,17 @@ func (f *decCountingPlatform) CreateIssueComment(_ context.Context, _, _, _, bod
 	f.nextID++
 	f.bodies = append(f.bodies, body)
 	return &model.IssueComment{ID: f.nextID, Body: body, CreatedAt: time.Now()}, nil
+}
+
+// CreateNote 走真实平台的 DiffManager 主路（argusctx.CreateIssueComment 对
+// 实现 DiffManager 的 provider 只走 CreateNote，不再回退 IssueManager）；
+// 把正文记账到同一列表以复用断言。
+func (f *decCountingPlatform) CreateNote(ctx context.Context, _, _, _, body string) (string, error) {
+	c, err := f.CreateIssueComment(ctx, "", "", "", body)
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(c.ID, 10), nil
 }
 
 func (f *decCountingPlatform) createdWithPrefix(pfx string) bool {

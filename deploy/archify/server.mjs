@@ -193,21 +193,58 @@ async function streamBodyToFile(req, dstPath, maxBytes) {
   });
 }
 
-function extractSafeTarGz(archivePath, destDir) {
+function runTar(args, timeout = 20000) {
   return new Promise((resolve, reject) => {
     execFile(
       'tar',
-      ['-xzf', archivePath, '-C', destDir, '--no-same-owner', '--no-same-permissions'],
-      { timeout: 20000, maxBuffer: 2 * 1024 * 1024 },
-      (err, _stdout, stderr) => {
+      args,
+      { timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } },
+      (err, stdout, stderr) => {
         if (err) {
-          reject(new Error(`tar extract failed: ${(stderr || err.message).trim()}`));
+          reject(new Error(`tar ${args[0]} failed: ${(stderr || err.message).trim()}`));
           return;
         }
-        resolve();
+        resolve(stdout);
       },
     );
   });
+}
+
+// validateTarEntries 仅允许普通文件/目录条目：symlink/hardlink/设备等类型
+// 可在解包后被用于逃逸临时目录。路径本身由 validateTarPaths 单独校验。
+function validateTarEntries(verboseList) {
+  for (const line of String(verboseList).split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const type = line[0];
+    if (type !== '-' && type !== 'd') {
+      throw Object.assign(new Error(`archive contains unsupported entry type: ${line.slice(0, 120)}`), { statusCode: 400 });
+    }
+  }
+}
+
+function validateTarPaths(pathList) {
+  for (const raw of String(pathList).split(/\r?\n/)) {
+    const name = raw.trim();
+    if (!name) continue;
+    if (name.startsWith('/') || name.startsWith('\\')) {
+      throw Object.assign(new Error(`archive contains absolute path: ${name.slice(0, 120)}`), { statusCode: 400 });
+    }
+    const parts = name.split(/[\\/]+/);
+    if (parts.includes('..')) {
+      throw Object.assign(new Error(`archive contains path traversal: ${name.slice(0, 120)}`), { statusCode: 400 });
+    }
+  }
+}
+
+async function extractSafeTarGz(archivePath, destDir) {
+  // 先校验归档条目再解包：拒绝路径穿越/绝对路径/链接或设备条目。
+  const [verbose, names] = await Promise.all([
+    runTar(['-tvzf', archivePath]),
+    runTar(['-tzf', archivePath]),
+  ]);
+  validateTarEntries(verbose);
+  validateTarPaths(names);
+  await runTar(['-xzf', archivePath, '-C', destDir, '--no-same-owner', '--no-same-permissions']);
 }
 
 function sendJSON(res, status, obj) {

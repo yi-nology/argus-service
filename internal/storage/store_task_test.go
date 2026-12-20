@@ -285,6 +285,21 @@ func TestFailedRetryBackoff(t *testing.T) {
 	if got.Status != StatusPending || got.Attempt != 1 {
 		t.Fatalf("重置后 pending 且 attempt 保留: %+v", got)
 	}
+	if got.FinishedAt != nil || got.NextRetryAt != nil || got.RunnerID != "" {
+		t.Fatalf("重置后应清掉旧终态/归属字段: finished=%v next=%v runner=%q",
+			got.FinishedAt, got.NextRetryAt, got.RunnerID)
+	}
+	// 重新领取进入 running：上一轮 fail_reason 不得残留。
+	s.RunnerID = "pod-retry"
+	claimed, ok, err := s.ClaimNextPending(ctx)
+	if err != nil || !ok || claimed.ID != "fr-1" {
+		t.Fatalf("重新领取失败: ok=%v err=%v claimed=%+v", ok, err, claimed)
+	}
+	got, _ = s.GetTask(ctx, "fr-1")
+	if got.Status != StatusRunning || got.FailReason != "" || got.FinishedAt != nil || got.Attempt != 1 {
+		t.Fatalf("重新领取后残留旧失败态: status=%s reason=%q finished=%v attempt=%d",
+			got.Status, got.FailReason, got.FinishedAt, got.Attempt)
+	}
 	// 超限：attempt 达到 maxRetries 后不再重置
 	_ = s.db.Model(&Task{}).Where("id = ?", "fr-1").Update("attempt", 2).Error
 	_ = s.db.Model(&Task{}).Where("id = ?", "fr-1").Updates(map[string]any{

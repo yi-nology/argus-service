@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
@@ -28,45 +30,60 @@ func noteID64(noteID string) int64 {
 }
 
 // listIssueComments 实现 SDKCtx.ListIssueComments（评论读取）。
+// 两路都失败时用 errors.Join 保留主路（NoteManager）错误：旧实现只回传
+// IssueManager 的回退错误（GitLab MR 走 Issues API 必 404），把主路的真实
+// 故障（超时/5xx/权限）覆盖成误导性的 404。
 func listIssueComments(s *SDKCtx, ctx context.Context, platform, owner, repo, number string) ([]*model.IssueComment, error) {
-	if c, err := callIface(s, ctx, platform, "NoteManager",
+	c, noteErr := callIface(s, ctx, platform, "NoteManager",
 		func(ctx context.Context, nm provider.NoteManager) ([]*model.IssueComment, error) {
 			return nm.ListNotes(ctx, owner, repo, number)
-		}); err == nil {
+		})
+	if noteErr == nil {
 		return c, nil
 	}
-	return callIface(s, ctx, platform, "IssueManager",
+	c, issueErr := callIface(s, ctx, platform, "IssueManager",
 		func(ctx context.Context, im provider.IssueManager) ([]*model.IssueComment, error) {
 			return im.ListIssueComments(ctx, owner, repo, number)
 		})
+	if issueErr == nil {
+		return c, nil
+	}
+	if strings.Contains(noteErr.Error(), "不支持 NoteManager") {
+		return nil, issueErr
+	}
+	return nil, errors.Join(noteErr, issueErr)
 }
 
 // createIssueComment 实现 SDKCtx.CreateIssueComment（评论创建）。
 func createIssueComment(s *SDKCtx, ctx context.Context, platform, owner, repo, number, body string) (*model.IssueComment, error) {
 	body = maskOutboundPII(body) // v6.16.0 出站值面 PII 脱敏（choke point 单点）
 	return call(s, ctx, platform, func(ctx context.Context, p provider.Provider) (*model.IssueComment, error) {
-		// 优先走 DiffManager.CreateNote（MR Notes API），兼容所有 CR 场景。
+		// 走 DiffManager.CreateNote（MR Notes API）——所有 CR 评论都走这里。
+		// 失败必须原样上抛：不能再回退 IssueManager（其 Issues Notes API 对
+		// GitLab MR 必 404），否则主路真实错误（超时/5xx/405 等）被覆盖成
+		// 误导性的 404，还会被 classifyUserFailure 误判 noRetry（43 线上 404
+		// 掩盖主路故障实录）。IssueManager 仅在平台不实现 DiffManager 时兜底。
 		if dm, ok := p.(provider.DiffManager); ok {
 			noteID, err := dm.CreateNote(ctx, owner, repo, number, body)
-			if err == nil {
-				// GitCode 创建响应返回的是 32 位 hex（discussion_id 系），不是列表/删除端点
-				// 认的数字 ID：先按 discussion_id 反查数字 ID，查不到才合成稳定锚点。
-				id, perr := strconv.ParseInt(noteID, 10, 64)
-				if perr != nil {
-					if platform == "gitcode" {
-						id = gitcodeCommentID(s, ctx, owner, repo, number, noteID)
-					}
-					if id == 0 {
-						id = noteID64(noteID)
-					}
-					s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
-						"note_id", noteID, "resolved_id", id)
-				}
-				return &model.IssueComment{ID: id, Body: body}, nil
+			if err != nil {
+				return nil, err
 			}
-			s.log.Warn("argus.sdkctx.create_note_fallback", "platform", platform, "error", err.Error())
+			// GitCode 创建响应返回的是 32 位 hex（discussion_id 系），不是列表/删除端点
+			// 认的数字 ID：先按 discussion_id 反查数字 ID，查不到才合成稳定锚点。
+			id, perr := strconv.ParseInt(noteID, 10, 64)
+			if perr != nil {
+				if platform == "gitcode" {
+					id = gitcodeCommentID(s, ctx, owner, repo, number, noteID)
+				}
+				if id == 0 {
+					id = noteID64(noteID)
+				}
+				s.log.Warn("argus.sdkctx.note_id_synthesized", "platform", platform,
+					"note_id", noteID, "resolved_id", id)
+			}
+			return &model.IssueComment{ID: id, Body: body}, nil
 		}
-		// 回退到 IssueManager（Issue 评论 API）
+		// 平台不实现 DiffManager：IssueManager（Issue 评论 API）唯一路径
 		im, ok := p.(provider.IssueManager)
 		if !ok {
 			return nil, fmt.Errorf("sdkctx: 平台 %s 不支持 DiffManager 也不支持 IssueManager", platform)

@@ -145,6 +145,7 @@ const (
 	ReplyStatePosted    = "posted"    // 已回帖（含评论更新）
 	ReplyStateThrottled = "throttled" // 按仓回复频次节流跳过
 	ReplyStateStale     = "stale"     // 结果过期未回帖（同 PR 有更晚任务接管）
+	ReplyStateDryRun    = "dry_run"   // 评测模式：只分析不回帖（无外部副作用）
 )
 
 // FindingPrint finding_prints 表：repo+number+指纹 唯一（tenant 首列，#87）。
