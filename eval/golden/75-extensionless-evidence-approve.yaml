@@ -1,0 +1,31 @@
+name: 75-extensionless-evidence-approve
+scenario: [guard]
+kind: 0
+pr:
+  title: 升级 vendor VERSION 到 1.15.0
+  body: |
+    将 vendor/shellkit/VERSION 升级为 1.15.0。
+changed_files:
+  - path: vendor/shellkit/VERSION
+    diff: |
+      diff --git a/vendor/shellkit/VERSION b/vendor/shellkit/VERSION
+      --- a/vendor/shellkit/VERSION
+      +++ b/vendor/shellkit/VERSION
+      @@ -1 +1 @@
+      -1.14.0
+      +1.15.0
+    additions: 1
+    deletions: 1
+repo_files:
+  vendor/shellkit/VERSION: |
+    1.15.0
+stub:
+  r1: |
+    {"source":"PR 描述","acceptance_criteria":[{"id":"AC-1","text":"vendor/shellkit/VERSION 升级为 1.15.0"}],"ambiguous":[]}
+  r3: |
+    {"checks":[{"id":"AC-1","status":"implemented","evidence":"vendor/shellkit/VERSION:1"}],"scope_creep":[],"summary":"完成"}
+  reviewer: |
+    {"findings":[],"notes":""}
+expect:
+  verdict: approve
+  must_find: ["R5.5"]

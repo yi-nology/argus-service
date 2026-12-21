@@ -89,3 +89,22 @@ func TestEnforceEvidenceScoped_CustomExtensionsAndLineLists(t *testing.T) {
 		}
 	}
 }
+
+// TestEnforceEvidenceScoped_RepoPrefixPath 模型偶尔给证据路径加仓库/顶层目录前缀
+// （kylin-delivery-copilot/internal/x.go），按 "/" 边界后缀命中变更文件集应放行。
+func TestEnforceEvidenceScoped_RepoPrefixPath(t *testing.T) {
+	changed := map[string]bool{"internal/db/contracts.go": true}
+	rep := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+		{ID: "AC-1", Status: plugin.ACImplemented, Evidence: "kylin-delivery-copilot/internal/db/contracts.go:47"},
+	}}
+	if n := EnforceEvidenceScoped(rep, changed); n != 0 || rep.Checks[0].Status != plugin.ACImplemented {
+		t.Fatalf("仓库前缀路径不应降级: n=%d status=%s", n, rep.Checks[0].Status)
+	}
+	// 非变更文件的相似后缀不得误放行。
+	rep2 := &plugin.ComplianceReport{Checks: []plugin.ACCheck{
+		{ID: "AC-1", Status: plugin.ACImplemented, Evidence: "kylin-delivery-copilot/internal/other.go:1"},
+	}}
+	if n := EnforceEvidenceScoped(rep2, changed); n != 1 {
+		t.Fatalf("其他文件仍应降级: n=%d", n)
+	}
+}

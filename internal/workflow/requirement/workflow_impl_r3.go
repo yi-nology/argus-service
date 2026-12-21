@@ -111,7 +111,7 @@ func r3ParseAligned(w *Workflow, spec *plugin.RequirementSpec,
 		if fixed > 0 {
 			w.Log.Warn("argus.r3.checks_aligned", "count", fixed)
 		}
-		down := EnforceEvidenceScoped(&report, changedPaths) // 防线 #2 代码级校验（含证据指向核对）
+		down := EnforceEvidenceScopedWithReader(&report, changedPaths, w.SourceReader) // 防线 #2（未变更证据可由真实检出核实）
 		if down > 0 {
 			w.Log.Warn("argus.r3.evidence_downgraded", "count", down)
 		}

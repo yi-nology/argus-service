@@ -71,3 +71,13 @@ func TestReqRefTextIncludesTitle(t *testing.T) {
 		t.Fatalf("标题 issue 引用未提取: %v", refs)
 	}
 }
+
+// TestR1PromptShortActionableRewrite 简短但语义明确的需求也应尽量改写成 AC，
+// 不要仅因简短/笼统就塞进 ambiguous 触发 R5.3。
+func TestR1PromptShortActionableRewrite(t *testing.T) {
+	for _, want := range []string{"保持旧布局兼容", "更新文档", "不要仅因简短"} {
+		if !strings.Contains(r1System, want) {
+			t.Fatalf("r1System 缺约束 %q", want)
+		}
+	}
+}

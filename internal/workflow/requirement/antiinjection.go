@@ -171,7 +171,7 @@ func alignChecksToSpec(spec *plugin.RequirementSpec, report *plugin.ComplianceRe
 // 常见无扩展名工程文件（Makefile/Dockerfile 等）——旧白名单只认 40 余种后缀，
 // 线上把 dockerfile.aarch64:60 判成「证据不合法」误降级 implemented。路径是否
 // 真实仍由 evidenceInScope 用变更集核对，格式层不做语言白名单。
-var evidenceRe = regexp.MustCompile(`^(?:\S+\.[A-Za-z0-9][A-Za-z0-9._+-]*|(?:[^\s/]+/)*(?:Makefile|Dockerfile|Jenkinsfile|Vagrantfile|Gemfile|Rakefile|Procfile|Brewfile|Justfile|Taskfile|BUILD|WORKSPACE|LICENSE|README|CHANGELOG|AUTHORS|OWNERS))[:：][0-9]+(-[0-9]+)?$`)
+var evidenceRe = regexp.MustCompile(`^(?:\S+\.[A-Za-z0-9][A-Za-z0-9._+-]*|(?:[^\s/]+/)*(?:Makefile|Dockerfile|Jenkinsfile|Vagrantfile|Gemfile|Rakefile|Procfile|Brewfile|Justfile|Taskfile|BUILD|WORKSPACE|LICENSE|README|CHANGELOG|AUTHORS|OWNERS|VERSION|NOTICE|CONTRIBUTORS|MAINTAINERS|CODEOWNERS|PATENTS|INSTALL|NEWS|COPYING|GOVERNANCE|SECURITY|FUNDING))[:：][0-9]+(-[0-9]+)?$`)
 
 // evidenceLinePrefixRe 从冒号后的行号片段提取行号/范围前缀：
 // `12/34`（多行号斜杠列表）、`12-15 (说明)`、`12.` 等统一取 `12` / `12-15`。
@@ -271,6 +271,13 @@ func normalizeEvidencePath(p string) string {
 // 判定口径：证据条目里至少有一条路径在变更集内即通过（合法场景：主证据指向变更
 // 文件、附带引用未变更的定义处）。
 func EnforceEvidenceScoped(report *plugin.ComplianceReport, changedPaths map[string]bool) (downgraded int) {
+	return EnforceEvidenceScopedWithReader(report, changedPaths, nil)
+}
+
+// EnforceEvidenceScopedWithReader 同 EnforceEvidenceScoped，但当证据指向未变更
+// 文件时，可由 reader 核实文件与行号真实存在后放行（兼容性保持/既有实现类 AC
+// 的证据常指向未变更代码）；reader 缺失/读不到/行号越界仍降级，不削弱防编造。
+func EnforceEvidenceScopedWithReader(report *plugin.ComplianceReport, changedPaths map[string]bool, reader plugin.SourceReader) (downgraded int) {
 	if report == nil {
 		return 0
 	}
@@ -290,19 +297,61 @@ func EnforceEvidenceScoped(report *plugin.ComplianceReport, changedPaths map[str
 			continue
 		}
 		if !evidenceInScope(c.Evidence, changedPaths) {
+			if reader != nil && detailIndicatesExisting(c.Detail) && evidenceExistsInRepo(c.Evidence, reader) {
+				continue
+			}
 			orig := c.Status
 			c.Status = plugin.ACUnverifiable
-			c.Detail = strings.TrimSpace(c.Detail + "（原判 " + orig + " 但证据路径不在本次变更文件集内，疑似虚构引用，已降级）")
+			c.Detail = strings.TrimSpace(c.Detail + "（原判 " + orig + " 但证据路径不在本次变更文件集内，且无法核实文件存在，已降级）")
 			downgraded++
 		}
 	}
 	return downgraded
 }
 
+// existingBehaviorDetailRe detail 明确说明"兼容性保持/前序提交已具备/无需改动"
+// 时才允许未变更文件证据——避免 R3 把未提交的代码改动误判成已实现。
+var existingBehaviorDetailRe = regexp.MustCompile(`无需(改动|修改|变更|调整)|(保持|维持)兼容|兼容性保持|保持一致|前序提交|既有实现|已具备|已有实现|未变更|未改动|仍为`)
+
+func detailIndicatesExisting(detail string) bool {
+	return existingBehaviorDetailRe.MatchString(detail)
+}
+
+// evidenceExistsInRepo 通过任务检出 reader 核实证据引用的文件与行号真实存在。
+func evidenceExistsInRepo(e string, reader plugin.SourceReader) bool {
+	for _, ref := range plugin.ParseEvidenceRefs(e) {
+		if ref.File == "" || ref.Line <= 0 {
+			continue
+		}
+		lines, err := reader.ReadLines(ref.File)
+		if err != nil || ref.Line > len(lines) {
+			continue
+		}
+		if strings.TrimSpace(lines[ref.Line-1]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // evidenceInScope 合法证据片段中引用的路径是否至少一条在变更集内。
 func evidenceInScope(e string, changedPaths map[string]bool) bool {
 	for _, path := range validEvidencePaths(e) {
-		if changedPaths[path] {
+		if pathInChangedScope(path, changedPaths) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathInChangedScope 精确匹配，或模型加了仓库/顶层目录前缀时按 "/" 边界后缀
+// 命中变更文件集（kylin-delivery-copilot/internal/x.go → internal/x.go）。
+func pathInChangedScope(path string, changedPaths map[string]bool) bool {
+	if changedPaths[path] {
+		return true
+	}
+	for p := range changedPaths {
+		if p != "" && strings.HasSuffix(path, "/"+p) {
 			return true
 		}
 	}
