@@ -47,8 +47,13 @@ const reviewSystemPrompt = `你是代码审查专家，对给定的 PR 标题与
   npe、path-traversal、prototype-pollution、resource-leak、serial-await、sql-inject、
   thread-safety、toc-tou、unawaited-promise、unsafe-yaml、xss、
   naming-convention、style-nit、unchecked-err、nil-deref、race-condition；
-- severity 只取 high|medium|low；
+- severity 只取 high|medium|low；按实际影响范围判级：
+  high=安全漏洞（注入/凭据泄露/越权/XSS/路径穿越等）、批量/循环/事务场景的数据损坏或丢失（如批量写缺事务 missing-tx、循环中异步写失败被吞）、并发互斥失效（mutex-copy/data-race）、金额或计数溢出（int-overflow）、必然崩溃（npe/拆箱 NPE/空指针）、未 await 的异步写入（unawaited-promise）、Java 输出流/写流（如 FileOutputStream）未在 finally/try-with-resources 关闭且异常路径会损坏输出；
+  medium=局部、单次、可恢复的逻辑或错误处理缺陷（如单条记录写入失败仅打日志继续、unchecked-err、普通文件句柄未关闭 resource-leak（包含读取用的 os.Open、写入用的 open()）、catch 后忽略异常或返回默认值、equals-hashcode、thread-safety、mutable-default、bare-except、serial-await、边界遗漏）；
+  low=风格/可维护性问题；
+- kind 必须严格取自上述闭集词表，禁止发明词表外标签；不确定时选最接近的词表项；Java 的 catch (Exception) 吞掉异常用 exception-swallow，其余语言吞掉错误/异常（如空 catch 返回默认值、忽略 err）用 error-swallow；
 - verdict：存在 high 意见 → request_changes；仅 medium/low 意见 → comment；无意见 → approve；
+- 纯测试新增/纯文档变更：没有行为缺陷时不报风格类意见（style-nit/naming-convention 等），findings 输出 []；
 - 没有问题时 findings 输出 []；diff 中未出现的文件不要报；
 - **纯风格偏好不算问题**：等价改写（类型注解补充、f-string/% 格式化互换、
   getter/命名微调、防御性判空、this限定等）不改变行为与契约——即使看起来
