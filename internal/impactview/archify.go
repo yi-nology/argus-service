@@ -247,7 +247,7 @@ func archifyComponent(n Node, id string, opts ViewOpts, added, removed map[strin
 	return ArchifyComponent{
 		ID:          id,
 		Type:        archifyComponentType(kind),
-		Label:       archifyTruncateRunes(label, archifyMaxLabelRunes),
+		Label:       archifyFitLabel(label, archifyMaxLabelWidthPx),
 		Sublabel:    archifyTruncateRunes(archifyComponentSublabel(kind, n, removed), archifyMaxLabelRunes),
 		Tag:         kind,
 		Explanation: archifyTruncateRunes(strings.Join(parts, "；"), archifyMaxExplanation),

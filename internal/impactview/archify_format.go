@@ -95,6 +95,64 @@ func archifyCapItems(items []string) []string {
 	return out
 }
 
+// archifyMaxLabelWidthPx 自动布局组件标签宽度上限（8px 最小可读字号下按
+// Archify 渲染器 cardTextWidth 估算）。Archify 自动布局把组件宽度封顶
+// 256px、扣除内边距后标签可用约 237px；线上 49 字符路径标签需 ~240px 被
+// 422 拒绝导致影响面页回落静态列表。留 17px 余量截断标签，完整路径仍在
+// explanation 中。
+const archifyMaxLabelWidthPx = 220
+
+// archifyLabelWidthPx 复刻 Archify renderers/shared/text-fit.mjs cardTextWidth
+// 在 8px 字号下的宽度估算（mono/proportional 取大者）：宽字符 1em、M/W 等
+// 1em、大写 .75em、窄标点 .32em、其余 .61em。
+func archifyLabelWidthPx(s string) float64 {
+	mono, prop := 0.0, 0.0
+	for _, r := range s {
+		if r >= 0x2E80 { // CJK/全角宽字符（textUnits==2）
+			mono++
+			prop++
+			continue
+		}
+		mono += 0.61
+		switch {
+		case r == 'M' || r == 'W' || r == 'm' || r == 'w' || r == '@' || r == '%':
+			prop++
+		case r >= 'A' && r <= 'Z':
+			prop += 0.75
+		case strings.ContainsRune("ilj' .,:!|", r):
+			prop += 0.32
+		default:
+			prop += 0.61
+		}
+	}
+	units := mono
+	if prop > units {
+		units = prop
+	}
+	if units < 1 {
+		units = 1
+	}
+	return units * 8
+}
+
+// archifyFitLabel 先按 schema 上限截断 rune，再按宽度上限截断；保证自动
+// 布局下标签不超过 Archify 的可读最小宽度校验。
+func archifyFitLabel(s string, maxWidthPx float64) string {
+	s = archifyTruncateRunes(s, archifyMaxLabelRunes)
+	if maxWidthPx <= 0 || archifyLabelWidthPx(s) <= maxWidthPx {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 1 {
+		r = r[:len(r)-1]
+		cand := strings.TrimRight(string(r), " ") + "…"
+		if archifyLabelWidthPx(cand) <= maxWidthPx {
+			return cand
+		}
+	}
+	return "…"
+}
+
 func archifyTruncateRunes(s string, max int) string {
 	if max <= 0 {
 		return ""

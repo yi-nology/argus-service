@@ -320,3 +320,37 @@ func TestArchifyEmptyAndRepoMode(t *testing.T) {
 		}
 	}
 }
+
+// TestArchifyLongLabelFitsWidthBudget 自动布局组件标签不得超出 Archify
+// 256px 组件宽度封顶后的可用标签宽度（线上长路径标签 422 回归）。
+func TestArchifyLongLabelFitsWidthBudget(t *testing.T) {
+	long := "docs/test-package-fetch-materials-tls-20261020.md"
+	fits := &Snapshot{
+		Version: SnapshotVersion,
+		Nodes:   []Node{{ID: "file:" + long, Kind: KindFile, Label: long, Changed: true, Detail: long}},
+	}
+	ir, err := BuildArchifyIR(fits, ViewOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ir.Components[0]
+	if w := archifyLabelWidthPx(c.Label); w > archifyMaxLabelWidthPx {
+		t.Fatalf("label 宽度 %.1fpx 超过上限 %dpx: %q", w, archifyMaxLabelWidthPx, c.Label)
+	}
+	if !strings.HasSuffix(c.Label, "…") || strings.Contains(c.Label, long) {
+		t.Fatalf("超宽标签应截断并保尾省略号: %q", c.Label)
+	}
+	if !strings.Contains(c.Explanation, long) {
+		t.Fatalf("完整路径应保留在 explanation: %q", c.Explanation)
+	}
+	// CJK 宽字符同样受宽度约束（宽字符 8px，不能靠 rune 数兜底）。
+	cjk := strings.Repeat("很长的中文目录名称", 6)
+	fits.Nodes = []Node{{ID: "file:" + cjk, Kind: KindFile, Label: cjk, Changed: true, Detail: cjk}}
+	ir, err = BuildArchifyIR(fits, ViewOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := archifyLabelWidthPx(ir.Components[0].Label); w > archifyMaxLabelWidthPx {
+		t.Fatalf("CJK label 宽度 %.1fpx 超过上限: %q", w, ir.Components[0].Label)
+	}
+}
