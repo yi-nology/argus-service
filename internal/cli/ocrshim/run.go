@@ -55,6 +55,10 @@ func Run(args []string) int {
 		}
 		return 2
 	}
+	// sidecar 进程同样把全局默认 logger 切到带 FilterKey 脱敏的 structlog：
+	// 包级 Delegating（ocrshim-cmd / internal/ocrshim）与依赖库日志统一结构化。
+	logx.SetDefault(logx.WithFilter(logx.NewSlogLogger("argus-ocrshim"), logx.FilterKey(
+		"token", "secret", "authorization", "api_key", "apikey", "password", "access_token")))
 
 	cfg := ocrshim.Config{
 		OcrBin:           *ocrBin,

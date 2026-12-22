@@ -157,13 +157,17 @@ func Diagnose(ctx context.Context, cfg *config.Config, checkDB bool) Report {
 
 	// 7. 数据库连通性检查
 	if checkDB {
-		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
 		st, err := storage.Open(cfg.DBDSN)
 		if err != nil {
 			rep.add("database", StatusFail, fmt.Sprintf("数据库打开或校验失败: %v", err))
 		} else {
-			if perr := st.Ping(pctx); perr != nil {
+			// Ping 预算只覆盖连通性探测本身：storage.Open 在 SQLite 首启会跑
+			// 全量幂等迁移（-race / 低配盘上可能 >5s），把它算进 Ping 超时会
+			// 在健康库上误报「Ping 失败: deadline exceeded」。
+			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			perr := st.Ping(pctx)
+			cancel()
+			if perr != nil {
 				rep.add("database", StatusFail, fmt.Sprintf("数据库 Ping 失败: %v", perr))
 			} else {
 				rep.add("database", StatusPass, "数据库连接与 Schema 校验正常")
