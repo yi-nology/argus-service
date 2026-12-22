@@ -116,7 +116,7 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 				continue
 			}
 			wg.Add(1)
-			async.GoSafe(func() {
+			async.GoSafeLabeled("argus.workflow.parallel", func() {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()

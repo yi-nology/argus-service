@@ -53,7 +53,7 @@ func ConsoleAskStream(ctx context.Context, c *app.RequestContext) {
 	frames := make(chan service.ConsoleAskFrame, 64)
 	doneCh := make(chan streamRes, 1)
 
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.console.ask", func() {
 		var res streamRes
 		completed := false
 		defer func() {

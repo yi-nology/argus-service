@@ -22,7 +22,7 @@ const watchBuffer = 256
 func (h *PluginHarness) run(ctx context.Context, ex *execution, task plugin.Task) {
 	defer func() {
 		if r := recover(); r != nil {
-			ex.complete(plugin.Result{}, fmt.Errorf("插件 panic: %v", r))
+			ex.complete(plugin.Result{}, fmt.Errorf("插件 panic: %w", errors.Recovered(r)))
 		}
 	}()
 	var res plugin.Result
@@ -100,7 +100,7 @@ func (h *PluginHarness) Watch(ctx context.Context, executionID, cursor string) (
 		return nil, err
 	}
 	out := make(chan Event, watchBuffer)
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.harness.watch", func() {
 		defer close(out)
 		last := parseCursor(cursor)
 		for {

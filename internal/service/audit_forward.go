@@ -59,7 +59,7 @@ func NewAuditForwarder(url, token string, log logx.Logger) *AuditForwarder {
 		client: outbound.TrustedClient(&http.Client{Timeout: 5 * time.Second}),
 		log:    log,
 	}
-	async.GoSafe(f.run) // GoSafe：run panic 转留痕不进程死（v5.4.2；stopCh 语义不变）
+	async.GoSafeLabeled("argus.audit_forward.run", f.run) // GoSafe：run panic 转留痕不进程死（v5.4.2；stopCh 语义不变）
 	return f
 }
 

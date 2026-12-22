@@ -141,7 +141,7 @@ func (r *Reporter) Report(ctx context.Context, payload *Payload) {
 			url, token = rt.URL, rt.Token
 		}
 	}
-	async.GoSafe(func() { r.report(payload, url, token) }) // GoSafe：panic 转留痕不进程死（v5.4.2）
+	async.GoSafeLabeled("argus.sink.report", func() { r.report(payload, url, token) }) // GoSafe：panic 转留痕不进程死（v5.4.2）
 }
 
 // report 单次上报执行体。v3.76.0 收敛 agentkit httpx（ctx 感知/限容读体/状态码

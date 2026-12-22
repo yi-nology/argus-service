@@ -6,11 +6,13 @@ package runner
 
 import (
 	"context"
+	stderrors "errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/oekit/logx"
+	pkgerrors "github.com/oekit/pkg/errors"
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/domain"
@@ -69,5 +71,24 @@ func TestGuardPanicPassthrough(t *testing.T) {
 	boom := guardPanic(log, "t2", func() error { panic("boom-123") })
 	if boom == nil || !strings.Contains(boom.Error(), "boom-123") {
 		t.Fatalf("panic 应转 error: %v", boom)
+	}
+	if !strings.Contains(boom.Error(), "string") {
+		t.Fatalf("统一 PanicError 文本应带 panic 值类型段: %v", boom)
+	}
+
+	// panic 值是 error 时身份不丢（errors.Is/As 穿透 PanicError 载体），
+	// 且 ValueType 可编程读取（pkg v0.86 / concurrency v0.53 单源载体红利）。
+	type panicSentinel struct{ msg string }
+	sentinel := &panicSentinel{msg: "sentinel-boom"}
+	boom = guardPanic(log, "t3", func() error { panic(sentinel) })
+	var perr *pkgerrors.PanicError
+	if !stderrors.As(boom, &perr) {
+		t.Fatalf("guardPanic 应保留 *pkgerrors.PanicError 载体: %v", boom)
+	}
+	if perr.ValueType() != "*runner.panicSentinel" {
+		t.Fatalf("ValueType = %q, want *runner.panicSentinel", perr.ValueType())
+	}
+	if len(perr.Stack) == 0 {
+		t.Fatal("PanicError 应携带 panic 现场栈")
 	}
 }

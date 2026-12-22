@@ -247,6 +247,6 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 	if manifest.Capabilities.SessionResume {
 		task.SessionID = req.SessionID
 	}
-	async.GoSafe(func() { h.run(runCtx, ex, task) })
+	async.GoSafeLabeled("argus.harness.run", func() { h.run(runCtx, ex, task) })
 	return ex.handle, nil
 }

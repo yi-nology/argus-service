@@ -4,6 +4,7 @@ package tenant
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -44,6 +45,21 @@ func TestContextRoundTrip(t *testing.T) {
 	var nilCtx context.Context
 	if FromContext(nilCtx) != Default {
 		t.Fatal("nil ctx 应取 Default（防内部路径 panic）")
+	}
+}
+
+func TestLookupAndErrNoTenant(t *testing.T) {
+	if id, ok := Lookup(context.Background()); ok || id != "" {
+		t.Fatalf("未声明 ctx 的 Lookup 应返回空/false: (%q,%v)", id, ok)
+	}
+	if id, ok := Lookup(NewContext(context.Background(), "acme")); !ok || id != "acme" {
+		t.Fatalf("Lookup(acme) = (%q,%v)", id, ok)
+	}
+	if id, ok := Lookup(NewContext(context.Background(), "")); !ok || id != Default {
+		t.Fatalf("Lookup(空串) 应显式落 Default 桶: (%q,%v)", id, ok)
+	}
+	if ErrNoTenant == nil || !strings.Contains(ErrNoTenant.Error(), "no tenant") {
+		t.Fatalf("ErrNoTenant 哨兵未透传: %v", ErrNoTenant)
 	}
 }
 

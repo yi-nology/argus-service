@@ -62,7 +62,7 @@ func StartRetryLoop(ctx context.Context, store *storage.Store, log logx.Logger) 
 		log = logx.Nop()
 	}
 	SetDefault(NewBus(store, log))
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.webhookout.retry", func() {
 		runOnceAt(ctx, store, log, time.Now())
 		t := time.NewTicker(retrySweepInterval)
 		defer t.Stop()

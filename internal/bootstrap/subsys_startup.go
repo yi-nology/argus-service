@@ -122,7 +122,7 @@ func ensureWebhooksAtStartup(ctx context.Context, wm *oekitbootstrap.WorkerManag
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	async.GoSafe(func() { run(ctx) })
+	async.GoSafeLabeled("argus.webhook.ensure_startup", func() { run(ctx) })
 }
 
 // runWebhookEnsureLeased webhook 巡检（启动期与 timertask 周期 cron 共用）：
@@ -201,7 +201,7 @@ func startPollTask(ctx context.Context, sys *System, store *storage.Store, cfg *
 			log.Warn("argus.polltask.ensure_schedule_failed", "error", err.Error())
 		}
 	}
-	async.GoSafe(func() { _ = sched.Start(ctx) })
+	async.GoSafeLabeled("argus.polltask.scheduler", func() { _ = sched.Start(ctx) })
 	log.Info("argus.polltask.started",
 		"interval", cfg.PollInterval.String(),
 		"repos", len(targets),

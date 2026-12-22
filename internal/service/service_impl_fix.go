@@ -62,7 +62,7 @@ func handleFix(s *Service, ctx context.Context, platform, owner, repo, prNum, pr
 	// async.GoSafe（v5.4.2）：runFixReply 跑完整 LLM agent + 沙箱链路，裸
 	// goroutine 期 panic 即进程死（215 曾炸出 guardPanic 卡死教训）——panic
 	// 转结构化留痕，fixInflight 键随进程清理兜底。
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.service.fix_reply", func() {
 		s.runFixReply(key, platform, owner, repo, prNum, fp, delivery)
 	})
 }

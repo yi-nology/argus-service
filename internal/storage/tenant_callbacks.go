@@ -46,7 +46,7 @@ func registerTenantCallbacks(db *gorm.DB) error {
 		if tenant.ScopeSkipped(ctx) {
 			return
 		}
-		if _, ok := gtenant.FromContext(ctx); ok {
+		if _, ok := tenant.Lookup(ctx); ok {
 			return
 		}
 		tx.Statement.Context = tenant.NewContext(ctx, tenant.Default)

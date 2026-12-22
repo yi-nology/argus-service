@@ -11,7 +11,8 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"github.com/oagentkit/queue/pglease"
-	"gorm.io/gorm"
+	"github.com/oekit/gormx"
+	"github.com/oekit/gormx/postgresdrv"
 	"gorm.io/gorm/logger"
 )
 
@@ -21,14 +22,17 @@ import (
 func Open(dsn string) (*Store, error) {
 	s := &Store{secrets: loadSecretBoxFromEnv()}
 	if strings.HasPrefix(strings.ToLower(dsn), "postgres://") || strings.HasPrefix(strings.ToLower(dsn), "postgresql://") {
-		db, err := gorm.Open(postgresOpen(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Warn),
-		})
+		// gormx v0.18+ postgresdrv：构造期 DSN fail-fast（空 host/非法 port 不拨号）
+		// + 有界 Ping 探活与失败回收连接池；池参数显式覆盖为 100/2/1h（保持单库
+		// idle 上限 2，避免多测试库并存打满 CI PostgreSQL max_connections）。
+		db, err := postgresdrv.Open(dsn,
+			gormx.WithLogger(logger.Default.LogMode(logger.Warn)),
+			gormx.WithConnectionPool(100, 2, time.Hour),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("storage: 打开 postgres 失败: %w", err)
 		}
 		sqlDB, _ := db.DB()
-		sqlDB.SetConnMaxLifetime(time.Hour)
 		s.db, s.dialect = db, DialectPostgres
 		// R3 收编：PG 形态租约切 oagentkit/queue/pglease（DB 时钟 + fencing
 		// token 单调代际，agentkit_lease 表）；装配期建表失败 fail-fast——
@@ -43,14 +47,15 @@ func Open(dsn string) (*Store, error) {
 		if len(dsn) >= 8 && strings.EqualFold(dsn[:8], "mysql://") {
 			dsn = dsn[8:]
 		}
-		db, err := gorm.Open(mysqlOpen(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Warn),
-		})
+		// gormx v0.18+ OpenMySQLDSN：构造期 DSN fail-fast（空 host/非法 port 不拨号）
+		// + 有界 Ping 探活与失败回收连接池；池参数显式覆盖为 100/2/1h。
+		db, err := gormx.OpenMySQLDSN(dsn,
+			gormx.WithLogger(logger.Default.LogMode(logger.Warn)),
+			gormx.WithConnectionPool(100, 2, time.Hour),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("storage: 打开 mysql 失败: %w", err)
 		}
-		sqlDB, _ := db.DB()
-		sqlDB.SetConnMaxLifetime(time.Hour)
 		s.db, s.dialect = db, DialectMySQL
 	} else {
 		// glebarez/sqlite 纯 Go 驱动；缺省注入 busy_timeout + WAL + synchronous=NORMAL
@@ -65,20 +70,18 @@ func Open(dsn string) (*Store, error) {
 		} else {
 			dsn += "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 		}
-		db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Warn),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("storage: 打开 sqlite 失败: %w", err)
-		}
-		sqlDB, _ := db.DB()
 		// WAL 下读写可并发（单写多读），连接数 1 会让大查询/大 DELETE 队头阻塞
 		// 心跳读，错过 stale 判定窗口触发误重置双跑（深挖修复）。写-写竞争由
 		// 进程内 writeMu + busy_timeout(10s) 兜底；幂等/去重正确性来自唯一索引
-		// 与事务，不依赖连接数=1。
-		sqlDB.SetMaxOpenConns(4)
-		sqlDB.SetMaxIdleConns(4) // idle=max-open 避免连接反复开关的 WAL 开销
-		// SQLite 不设 ConnMaxLifetime：单文件单连接，文件替换由 OS 语义保证一致性
+		// 与事务，不依赖连接数=1。池走 gormx.Open 统一配置面（4/4，不设连接
+		// 寿命——单文件单连接，文件替换由 OS 语义保证一致性）。
+		db, err := gormx.Open(sqlite.Open(dsn),
+			gormx.WithLogger(logger.Default.LogMode(logger.Warn)),
+			gormx.WithConnectionPool(4, 4, 0),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("storage: 打开 sqlite 失败: %w", err)
+		}
 		s.db, s.dialect = db, DialectSQLite
 	}
 	// OTel 追踪插件（可选）：挂在 AutoMigrate 之前——迁移查询也留 span。

@@ -157,7 +157,7 @@ func (h harnessRunner) runSampled(ctx context.Context, o *Outcome, reg *Registra
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
-		async.GoSafe(func() {
+		async.GoSafeLabeled("argus.dispatch.harness_sample", func() {
 			defer wg.Done()
 			res, err := h.execute(ctx, hr,
 				harnessExecID(task, reg, fmt.Sprintf("s%d", i)), task, timeout)
@@ -234,7 +234,7 @@ func (h harnessRunner) execute(ctx context.Context, hr harness.Harness, execID s
 		return harness.Result{}, err
 	}
 	done := make(chan struct{})
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.dispatch.harness_cancel", func() {
 		select {
 		case <-ctx.Done():
 			_, _ = hr.Cancel(context.Background(), execID)

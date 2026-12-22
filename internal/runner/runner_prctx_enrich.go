@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/oagentkit/textx/textutil"
+	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/go-git-platform/model"
@@ -39,7 +40,8 @@ func fetchPRCommits(r *Runner, ctx context.Context, platform, owner, repo, numbe
 	defer func() {
 		if rec := recover(); rec != nil {
 			if r.Log != nil {
-				r.Log.Warn("argus.prctx.commits_panic", "error", fmt.Sprint(rec))
+				perr := pkgerrors.Recovered(rec).(*pkgerrors.PanicError)
+				r.Log.Warn("argus.prctx.commits_panic", "error", perr.Error(), "panic_type", perr.ValueType())
 			}
 			out = nil
 		}
@@ -96,7 +98,8 @@ func fetchPRDiscussions(r *Runner, ctx context.Context, platform, owner, repo, n
 	defer func() {
 		if rec := recover(); rec != nil {
 			if r.Log != nil {
-				r.Log.Warn("argus.prctx.discussions_panic", "error", fmt.Sprint(rec))
+				perr := pkgerrors.Recovered(rec).(*pkgerrors.PanicError)
+				r.Log.Warn("argus.prctx.discussions_panic", "error", perr.Error(), "panic_type", perr.ValueType())
 			}
 			out, omitted = nil, 0
 		}

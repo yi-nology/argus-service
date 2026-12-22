@@ -110,7 +110,7 @@ func addPruneTickers(ctx context.Context, wm *oekitbootstrap.WorkerManager, stor
 			}
 		}
 		// 异步执行首轮清理：绝不在 StartSubsystems 主线同步全表扫库阻塞 startHTTP 就绪。
-		async.GoSafe(func() { pruneOnce(ctx) })
+		async.GoSafeLabeled("argus.ticker.task_prune", func() { pruneOnce(ctx) })
 		addTicker(wm, log, "task-prune", 24*time.Hour, pruneOnce)
 	} else {
 		log.Warn("argus.boot.retention_disabled", "hint",
@@ -189,7 +189,7 @@ func addAuxPruneTicker(ctx context.Context, wm *oekitbootstrap.WorkerManager, st
 			log.Info("argus.boot.pattern_pruned", "removed", n)
 		}
 	}
-	async.GoSafe(func() { pruneAuxOnce(ctx) })
+	async.GoSafeLabeled("argus.ticker.session_print_prune", func() { pruneAuxOnce(ctx) })
 	addTicker(wm, log, "session-print-prune", 24*time.Hour, pruneAuxOnce)
 }
 
@@ -212,7 +212,7 @@ func addOpsTickers(ctx context.Context, wm *oekitbootstrap.WorkerManager, sys *S
 				"hint", "任务终态与回帖副作用不一致（P2-03 对账面）——按 task_id 排查 summary_comment_id 与任务终态时序")
 		}
 	}
-	async.GoSafe(func() { reconcileOnce(ctx) })
+	async.GoSafeLabeled("argus.ticker.side_effect_reconcile", func() { reconcileOnce(ctx) })
 	addTicker(wm, log, "side-effect-reconcile", time.Hour, reconcileOnce)
 	// failed 任务到期重试（v3.8.0 ARGUS_TASK_MAX_RETRIES，默认 2；0=禁用）：
 	// 指数退避到期后重置 pending；多副本同时执行幂等（RowsAffected 至多一方非零）。
