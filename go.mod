@@ -16,10 +16,10 @@ require (
 	github.com/oagentkit/agent v0.18.3
 	github.com/oagentkit/guardx v0.34.0
 	github.com/oagentkit/llm v0.27.4
-	github.com/oagentkit/mcpkit v0.16.1
+	github.com/oagentkit/mcpkit v0.16.2
 	github.com/oagentkit/obs v0.12.0
-	github.com/oagentkit/queue v0.13.2
-	github.com/oagentkit/rag v0.13.4
+	github.com/oagentkit/queue v0.13.3
+	github.com/oagentkit/rag v0.13.5
 	github.com/oagentkit/runtime v0.15.0
 	github.com/oagentkit/skillkit v0.10.10
 	github.com/oagentkit/textx v0.16.0
@@ -27,15 +27,15 @@ require (
 	github.com/oagentkit/toolgate v0.19.0
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.21.0
-	github.com/oekit/authx v0.20.0
+	github.com/oekit/authx v0.21.0
 	github.com/oekit/bootstrap v0.9.2
 	github.com/oekit/concurrency v0.52.0
 	github.com/oekit/core v0.23.1
 	github.com/oekit/data v0.29.0
 	github.com/oekit/gormx v0.19.0
-	github.com/oekit/hertz v0.19.3
+	github.com/oekit/hertz v0.20.0
 	github.com/oekit/hertz/validatorh v0.1.2
-	github.com/oekit/logx v0.16.0
+	github.com/oekit/logx v0.17.0
 	github.com/oekit/metrics v0.5.0
 	github.com/oekit/middleware v0.32.0
 	github.com/oekit/pkg v0.85.0
@@ -46,7 +46,7 @@ require (
 	github.com/prometheus/client_model v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/yi-nology/agent-memory v0.16.0
-	github.com/yi-nology/go-git-platform v1.13.2
+	github.com/yi-nology/go-git-platform v1.18.1
 	github.com/yi-nology/go-gitcode v0.18.0
 	github.com/yi-nology/goagent-kernel v0.101.0
 	github.com/yi-nology/goagent-runtime v0.21.3
@@ -80,7 +80,7 @@ require (
 	github.com/bytedance/sonic v1.16.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.3 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
-	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+	github.com/cenkalti/backoff/v7 v7.1.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cilium/ebpf v0.22.0 // indirect
 	github.com/cloudwego/base64x v0.1.7 // indirect
@@ -99,10 +99,10 @@ require (
 	github.com/cpuguy83/dockercfg v0.3.2 // indirect
 	github.com/davidmz/go-pageant v1.1.0 // indirect
 	github.com/distribution/reference v0.6.0 // indirect
-	github.com/dlclark/regexp2/v2 v2.15.0 // indirect
+	github.com/dlclark/regexp2/v2 v2.15.1 // indirect
 	github.com/docker/go-connections v0.8.2 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
-	github.com/dop251/goja v0.0.0-20261218234239-9cb56fad7b37 // indirect
+	github.com/dop251/goja v0.0.0-20261220122146-9812e7653544 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/evanphx/json-patch v0.5.2 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -117,7 +117,7 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-openapi/core/json v0.0.5 // indirect
 	github.com/go-openapi/errors v0.22.9 // indirect
-	github.com/go-openapi/go-yaml v0.0.7 // indirect
+	github.com/go-openapi/go-yaml v0.0.8 // indirect
 	github.com/go-openapi/jsonpointer v1.0.4 // indirect
 	github.com/go-openapi/strfmt v0.28.1 // indirect
 	github.com/go-openapi/swag v0.31.0 // indirect
@@ -136,7 +136,7 @@ require (
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect
 	github.com/go-sourcemap/sourcemap v2.1.4+incompatible // indirect
-	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/go-github/v93 v93.0.0 // indirect
@@ -212,11 +212,11 @@ require (
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/slongfield/pyfmt v0.0.0-20220222012616-ea85ff4c361f // indirect
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
-	github.com/spf13/cast v1.10.0 // indirect
+	github.com/spf13/cast v1.11.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
-	github.com/tidwall/gjson v1.21.3 // indirect
+	github.com/tidwall/gjson v1.22.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/pretty v1.3.2 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
@@ -225,7 +225,7 @@ require (
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yargevad/filepathx v1.0.0 // indirect
-	github.com/yi-nology/go-gongfeng v0.6.0 // indirect
+	github.com/yi-nology/go-gongfeng v0.7.3 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	gitlab.com/gitlab-org/api/client-go/v3 v3.70.0 // indirect
@@ -252,15 +252,15 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.34.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
-	golang.org/x/exp v0.0.0-20261218190411-d2ce13eaf1d9 // indirect
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	google.golang.org/genproto v0.0.0-20261214173527-5f09e1c32006 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
+	google.golang.org/genproto v0.0.0-20261221170044-6871568f69e5 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20261221170044-6871568f69e5 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
