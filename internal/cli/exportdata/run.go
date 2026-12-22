@@ -88,9 +88,11 @@ func Run(args []string) int {
 		return 2
 	}
 	log := logx.NewSlogLogger("argus-export")
+	logx.SetDefault(log) // storage/gormx 的 Delegating 日志与导出日志同后端
 	store, err := storage.Open(dsn)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "exportdata: 打开 %s 失败: %v\n", dsn, err)
+		// 不回显 DSN：MySQL/PG DSN 含口令，stderr 也会进容器日志/采集面。
+		fmt.Fprintf(os.Stderr, "exportdata: 打开数据库失败: %v\n", err)
 		return 1
 	}
 	defer func() { _ = store.Close() }()

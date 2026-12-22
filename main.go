@@ -100,6 +100,10 @@ func runServe() int {
 	// 在装配口统一兜底（含派生 logger），命中键值替换为 ***。
 	log := logx.WithFilter(logx.NewSlogLogger("argus"), logx.FilterKey(
 		"token", "secret", "authorization", "api_key", "apikey", "password", "access_token"))
+	// 全局默认 logger 与主进程装配同一实例：所有 logx.Delegating 消费方
+	// （gormx SQL 日志、httpjson/平台 SDK 组件日志、ocrshim 等）统一走带
+	// FilterKey 脱敏的 structlog/JSON 出口，不再落回 stdlib 默认后端。
+	logx.SetDefault(log)
 	obs.Init()
 	// 版本元数据单源：/version 端点（oekit core/version）与报告头/AgentCard
 	// 共用同一 ldflags 注入值（BuildCommit/BuildTime/BuildBranch 由 Makefile

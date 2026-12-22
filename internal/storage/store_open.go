@@ -13,8 +13,23 @@ import (
 	"github.com/oagentkit/queue/pglease"
 	"github.com/oekit/gormx"
 	"github.com/oekit/gormx/postgresdrv"
-	"gorm.io/gorm/logger"
+	gormLogger "gorm.io/gorm/logger"
 )
+
+// storageDBLogger 主库 GORM 日志适配：走 gormx v0.20 结构化 Logger（logx 桥）
+// + 敏感列脱敏 + 忽略 record-not-found 噪声（gormx.NewDefaultLogger 缺省
+// IgnoreRecordNotFoundError=true），日志级别保持 Warn（慢查询/错误才出）。
+//
+// 脱敏列覆盖 Argus 模型里的凭据/密钥/载荷列（platform_accounts.token/
+// write_token/secret、webhook_subscriptions.secret、users.password_hash/salt、
+// invites/sessions.token_hash、sso_ephemerals.key_hash/payload、
+// webhook_out_deliveries.payload 等）——避免慢 SQL/冲突错误日志把绑定值带出。
+func storageDBLogger() gormLogger.Interface {
+	return gormx.NewDefaultLogger(gormx.WithRedactColumns(
+		"password_hash", "salt", "token_hash", "token", "write_token", "secret",
+		"key_hash", "payload",
+	)).LogMode(gormLogger.Warn)
+}
 
 // Open 打开数据库并自动迁移。DSN 路由（v5.4.8 三态）：postgres://|postgresql://
 // 前缀 → PostgreSQL；"mysql://" 前缀或含 "@tcp("（go-sql-driver 形态）→ MySQL；
@@ -26,7 +41,7 @@ func Open(dsn string) (*Store, error) {
 		// + 有界 Ping 探活与失败回收连接池；池参数显式覆盖为 100/2/1h（保持单库
 		// idle 上限 2，避免多测试库并存打满 CI PostgreSQL max_connections）。
 		db, err := postgresdrv.Open(dsn,
-			gormx.WithLogger(logger.Default.LogMode(logger.Warn)),
+			gormx.WithLogger(storageDBLogger()),
 			gormx.WithConnectionPool(100, 2, time.Hour),
 		)
 		if err != nil {
@@ -50,7 +65,7 @@ func Open(dsn string) (*Store, error) {
 		// gormx v0.18+ OpenMySQLDSN：构造期 DSN fail-fast（空 host/非法 port 不拨号）
 		// + 有界 Ping 探活与失败回收连接池；池参数显式覆盖为 100/2/1h。
 		db, err := gormx.OpenMySQLDSN(dsn,
-			gormx.WithLogger(logger.Default.LogMode(logger.Warn)),
+			gormx.WithLogger(storageDBLogger()),
 			gormx.WithConnectionPool(100, 2, time.Hour),
 		)
 		if err != nil {
@@ -76,7 +91,7 @@ func Open(dsn string) (*Store, error) {
 		// 与事务，不依赖连接数=1。池走 gormx.Open 统一配置面（4/4，不设连接
 		// 寿命——单文件单连接，文件替换由 OS 语义保证一致性）。
 		db, err := gormx.Open(sqlite.Open(dsn),
-			gormx.WithLogger(logger.Default.LogMode(logger.Warn)),
+			gormx.WithLogger(storageDBLogger()),
 			gormx.WithConnectionPool(4, 4, 0),
 		)
 		if err != nil {
