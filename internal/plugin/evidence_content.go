@@ -61,7 +61,19 @@ func reconcileRefAssessment(ref EvidenceRef, a refAssessment, exp evidenceConten
 		return a, false, ""
 	}
 	ok, why := evidenceContentMatches(a.Line, exp)
-	if !ok && relocateEvidenceLine(ref.File, a.Lines, ref.Line, exp, evidenceRelocateWindow) > 0 {
+	if !ok && ref.EndLine > ref.Line && len(a.Lines) > 0 {
+		end := ref.EndLine
+		if end > len(a.Lines) {
+			end = len(a.Lines)
+		}
+		for ln := ref.Line; ln <= end; ln++ {
+			if ok, _ = evidenceContentMatches(a.Lines[ln-1], exp); ok {
+				break
+			}
+		}
+	}
+	if !ok && ref.EndLine <= ref.Line &&
+		relocateEvidenceLine(ref.File, a.Lines, ref.Line, exp, evidenceRelocateWindow) > 0 {
 		// P2-1（43 MR!23 实测）：模型偶发引用行号偏移数行但片段真实准确——
 		// 仅在 ±30 行窗口内存在唯一非空非注释精确匹配时判内容对账通过，多行歧义不放行。
 		ok = true
@@ -87,22 +99,6 @@ func applyFinalContentVerdict(worst domain.EvidenceStatus, refs []EvidenceRef, e
 		reasons = append(reasons, mismatchReason)
 	}
 	return worst, badRefs, reasons
-}
-
-func formatEvidenceWarnNote(badRefs []EvidenceRef, reasons []string) string {
-	var b strings.Builder
-	b.WriteString(" " + evidenceWarnMark + "（")
-	for i, r := range badRefs {
-		if i > 0 {
-			b.WriteString("、")
-		}
-		b.WriteString(r.File + ":" + strconv.Itoa(r.Line))
-	}
-	if len(reasons) > 0 {
-		b.WriteString(" " + strings.Join(dedupeStrings(reasons), "；"))
-	}
-	b.WriteString("）")
-	return b.String()
 }
 
 func assessEvidenceStatus(s string, changed, touched []string, r SourceReader, exp evidenceContent, budget *evidenceBudget) (domain.EvidenceStatus, []EvidenceRef, string) {
@@ -232,9 +228,32 @@ func assessRef(ref EvidenceRef, inSet map[string]bool, r SourceReader) refAssess
 	if ref.Line > len(lines) {
 		return refAssessment{Status: domain.EvidenceUnverified, Reason: "行号超出文件范围", Lines: lines}
 	}
+	end := ref.Line
+	if ref.EndLine > ref.Line {
+		end = ref.EndLine
+		if end > len(lines) {
+			end = len(lines) // 范围终点越界按文件尾收敛；仅起点越界才判超范围
+		}
+	}
 	line := lines[ref.Line-1]
-	if !isCodeEvidenceLine(ref.File, line) {
-		return refAssessment{Status: domain.EvidenceUnverified, Reason: "引用行为空行或纯注释行", Lines: lines}
+	if end == ref.Line {
+		if !isCodeEvidenceLine(ref.File, line) {
+			return refAssessment{Status: domain.EvidenceUnverified, Reason: "引用行为空行或纯注释行", Lines: lines}
+		}
+	} else {
+		// 行范围：范围内至少存在一行代码即可定位（起始行可能是声明/注释，
+		// 片段落在范围内后段仍应通过内容对账）。
+		found := ""
+		for ln := ref.Line; ln <= end; ln++ {
+			if isCodeEvidenceLine(ref.File, lines[ln-1]) {
+				found = lines[ln-1]
+				break
+			}
+		}
+		if found == "" {
+			return refAssessment{Status: domain.EvidenceUnverified, Reason: "引用行为空行或纯注释行", Lines: lines}
+		}
+		line = found
 	}
 	if r.HeadSHA() == "" {
 		return refAssessment{Status: domain.EvidenceStructuralValid, Line: line, Read: true, Lines: lines}
