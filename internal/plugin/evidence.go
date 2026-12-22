@@ -21,86 +21,11 @@ package plugin
 
 import (
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yi-nology/argus/internal/domain"
 )
-
-// EvidenceRef 从 Claim.Evidence 文本解析的 file:line 代码证据引用。
-type EvidenceRef struct {
-	File string // 仓库相对路径（改动集内/触达集内可校验）
-	Line int    // 行号（1-based；0 = 解析失败）
-}
-
-// evidenceRefRe file:line 引用正则：支持 `path/to/file.go:123` 及含中文路径
-// （如 `cluster/ENV-CHECK-测试方案.md:70`、`文档/测试.md:3`、“ `测试方案.md:70` “），
-// 同时不把紧贴 ASCII 路径前的中文叙述词粘连进来（如「改动侧src/foo.go:12」仍只取 src/foo.go:12）。
-var evidenceRefRe = regexp.MustCompile(
-	"`" + `([\w\p{Han}./-]+\.[A-Za-z0-9]{1,8}:\d{1,6})` + "`" +
-		`|([\w.][\w./-]*(?:[\p{Han}][\w\p{Han}./-]*)?\.[A-Za-z0-9]{1,8}:\d{1,6})` +
-		`|(?:^|[\s"'(\[（【、，；：])([\p{Han}][\p{Han}0-9._-]*/[\w\p{Han}./-]+\.[A-Za-z0-9]{1,8}:\d{1,6})`,
-)
-
-// evidenceAnchorRangeRe / evidenceAnchorRe 归一 GitHub 风格行号锚点
-// （src/a.go#L12、src/a.go:L12、src/a.go#L12-L15）为 :12 / :12-15。
-var (
-	evidenceAnchorRangeRe = regexp.MustCompile(`(?i)(?:#|:)L(\d+)-L(\d+)`)
-	evidenceAnchorRe      = regexp.MustCompile(`(?i)(?:#|:)L(\d+)`)
-)
-
-func normalizeEvidenceLineAnchors(s string) string {
-	s = evidenceAnchorRangeRe.ReplaceAllString(s, ":$1-$2")
-	s = evidenceAnchorRe.ReplaceAllString(s, ":$1")
-	return s
-}
-
-// ParseEvidenceRefs 从 Claim.Evidence 自由文本解析全部 file:line 引用。
-// 自由文本里可含叙述（"改动侧 file.go:12 与消费侧 x.go:34 不一致"）。
-// 返回空切片 = 无 file:line 形态引用（可能是纯文字差距说明）。
-func ParseEvidenceRefs(s string) []EvidenceRef {
-	if s == "" {
-		return nil
-	}
-	s = normalizeEvidenceLineAnchors(s)
-	matches := evidenceRefRe.FindAllStringSubmatch(s, -1)
-	seen := map[string]bool{}
-	var refs []EvidenceRef
-	for _, m := range matches {
-		raw := ""
-		for _, g := range m[1:] {
-			if g != "" {
-				raw = g
-				break
-			}
-		}
-		if raw == "" {
-			continue
-		}
-		ref := parseOneRef(raw)
-		if ref == nil || seen[raw] {
-			continue
-		}
-		seen[raw] = true
-		refs = append(refs, *ref)
-	}
-	return refs
-}
-
-// parseOneRef "path/to/file.go:123" → EvidenceRef。
-func parseOneRef(s string) *EvidenceRef {
-	idx := strings.LastIndexByte(s, ':')
-	if idx <= 0 {
-		return nil
-	}
-	file := s[:idx]
-	line, err := strconv.Atoi(s[idx+1:])
-	if err != nil || line <= 0 {
-		return nil
-	}
-	return &EvidenceRef{File: file, Line: line}
-}
 
 // EvidenceResult 单条 Claim/domain.Finding 的证据校验结论。
 // SourceReader 证据核验的文件读取注入面（Phase 2 Evidence v2，spec §3）：

@@ -42,6 +42,37 @@ func TestParseEvidenceRefs(t *testing.T) {
 	}
 }
 
+// TestParseEvidenceRefs_RangeAndExtensionless 钉生产评审记录两类漏解析：
+// 行范围 file:28-29（旧正则只取 28 丢终点）与无扩展名/Dockerfile.* 路径
+// （dockerfile-pipeline / bpf_makefile / Dockerfile.kylin-delivery-copilot）。
+func TestParseEvidenceRefs_RangeAndExtensionless(t *testing.T) {
+	ev := "kylin-insights/agent/docker/dockerfile-pipeline:28-29 credential.helper store 与内联 token 并存；" +
+		"dockerfiles/Dockerfile.kylin-delivery-copilot:51 仍写 sp3_2400；" +
+		"bpf_makefile:74 目标依赖缺 skbparse.h；见 `scripts/run.sh:7-9`；" +
+		"时间 12:30 与 http://host:8080/x 不是证据"
+	refs := ParseEvidenceRefs(ev)
+	if len(refs) != 4 {
+		t.Fatalf("应解析 4 条引用（含扩展名/无扩展名/范围），got %d: %+v", len(refs), refs)
+	}
+	want := []EvidenceRef{
+		{File: "kylin-insights/agent/docker/dockerfile-pipeline", Line: 28, EndLine: 29},
+		{File: "dockerfiles/Dockerfile.kylin-delivery-copilot", Line: 51},
+		{File: "bpf_makefile", Line: 74},
+		{File: "scripts/run.sh", Line: 7, EndLine: 9},
+	}
+	for i, w := range want {
+		if refs[i] != w {
+			t.Fatalf("refs[%d]=%+v want %+v", i, refs[i], w)
+		}
+	}
+	// 伪 token 不得成为引用
+	for _, s := range []string{"note:12", "12:30", "http://host:8080/x", "localhost:8080"} {
+		if got := ParseEvidenceRefs(s); len(got) != 0 {
+			t.Errorf("%q 不应解析出证据引用: %+v", s, got)
+		}
+	}
+}
+
 // TestVerifyClaimEvidence 交叉校验：改动集内可验证/集外标 ⚠️/纯文字不标。
 func TestVerifyClaimEvidence(t *testing.T) {
 	changed := []string{"src/foo.go", "src/bar.go"}

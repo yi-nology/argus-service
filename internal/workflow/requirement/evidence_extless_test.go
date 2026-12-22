@@ -15,6 +15,11 @@ func TestEnforceEvidenceScoped_ExtensionlessFiles(t *testing.T) {
 		{"vendor/shellkit/VERSION:1", "vendor/shellkit/VERSION"},
 		{"NOTICE:12-14", "NOTICE"},
 		{"docs/OWNERS:3", "docs/OWNERS"},
+		// 生产评审记录常见：嵌套无扩展名工程文件（dockerfile-pipeline / bpf_makefile）
+		{"kylin-insights/agent/docker/dockerfile-pipeline:28-29", "kylin-insights/agent/docker/dockerfile-pipeline"},
+		{"kylin-insights/agent/src/ebpf/bpf_makefile:74", "kylin-insights/agent/src/ebpf/bpf_makefile"},
+		// Dockerfile 带长后缀（Dockerfile.kylin-delivery-copilot）
+		{"dockerfiles/Dockerfile.kylin-delivery-copilot:51", "dockerfiles/Dockerfile.kylin-delivery-copilot"},
 	}
 	for _, tc := range cases {
 		if !ValidEvidence(tc.ev) {

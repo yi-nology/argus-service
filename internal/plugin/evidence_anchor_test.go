@@ -8,7 +8,7 @@ func TestParseEvidenceRefs_LineAnchors(t *testing.T) {
 	if len(refs) != 3 {
 		t.Fatalf("应解析 3 条引用，got %d: %+v", len(refs), refs)
 	}
-	want := []EvidenceRef{{File: "src/foo.go", Line: 12}, {File: "src/bar.go", Line: 34}, {File: "src/baz.go", Line: 56}}
+	want := []EvidenceRef{{File: "src/foo.go", Line: 12}, {File: "src/bar.go", Line: 34}, {File: "src/baz.go", Line: 56, EndLine: 60}}
 	for i, w := range want {
 		if refs[i] != w {
 			t.Fatalf("refs[%d]=%+v want %+v", i, refs[i], w)
