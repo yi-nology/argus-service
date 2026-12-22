@@ -41,7 +41,8 @@ func TestContextRoundTrip(t *testing.T) {
 	if FromContext(context.Background()) != Default {
 		t.Fatal("未写入 ctx 应取 Default")
 	}
-	if FromContext(nil) != Default {
+	var nilCtx context.Context
+	if FromContext(nilCtx) != Default {
 		t.Fatal("nil ctx 应取 Default（防内部路径 panic）")
 	}
 }
