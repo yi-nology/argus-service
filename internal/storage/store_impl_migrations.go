@@ -157,7 +157,7 @@ func ensureMigrationApplied(s *Store, ctx context.Context, version string, fn fu
 	fctx, fcancel := context.WithCancel(ctx)
 	defer fcancel()
 	var leaseLost atomic.Bool
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.storage.migration_lease_renew", func() {
 		t := time.NewTicker(time.Duration(migrationRenewalInterval.Load()))
 		defer t.Stop()
 		for {

@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/llm"
+	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/gakloop"
@@ -100,8 +100,9 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 		// 复位兜底，但确定性 panic 已从「无限复位重炸」变为 failed-retry 退避）
 		defer func() {
 			if rec := recover(); rec != nil {
+				perr := pkgerrors.Recovered(rec).(*pkgerrors.PanicError)
 				r.Log.Error("argus.runner.finalize_panic", "task", task.ID,
-					"panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+					"error", perr.Error(), "panic_type", perr.ValueType(), "stack", string(perr.Stack))
 			}
 		}()
 		r.handleRunFailure(ctx, task, budget, err)

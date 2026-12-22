@@ -56,7 +56,7 @@ func Run(args []string) int {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	// async.GoSafe（B3）：与 internal 同口径，panic 转留痕不进程死。
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.copilot.signal", func() {
 		<-sig
 		os.Exit(130)
 	})

@@ -88,7 +88,7 @@ func Events(ctx context.Context, c *app.RequestContext) {
 	// 订阅已先于回放建立（上方 Subscribe）：缝隙归零，重叠帧由 Cursor 幂等跳帧。
 	cur := pkgsse.NewCursor(after)
 	if replay {
-		backlog, replayCur := pkgsse.ReplaySince(ctx, after, sseReplayOutbox(ctx, Svc.Store, Svc.AuthorizeEvent))
+		backlog, replayCur := pkgsse.ReplaySince(ctx, after, sseReplayOutbox(Svc.Store, Svc.AuthorizeEvent))
 		cur = replayCur
 		for _, e := range backlog {
 			if err := s.SendRaw(strconv.FormatUint(e.ID, 10), e.Type, []byte(e.Data)); err != nil {
@@ -174,10 +174,14 @@ func sseReplayStart(ctx context.Context, store *storage.Store, cursor uint64) (u
 // sseReplayOutbox 游标回放取数面：按 outbox ID 升序分页，过滤 agent.delta
 // （流式增量无回放价值）与当前 token 无权可见的事件；每事件转 pkgsse.Event
 // （ID=行号、Data=事件 JSON），去重/乱序防守交给 ReplaySince。
-func sseReplayOutbox(reqCtx context.Context, store *storage.Store,
+//
+// pkg v0.86 起 ReplaySince 的 ReplayFunc 统一为 ctx 感知签名：这里直接用
+// 回调收到的 ctx 做 DB 取消与 authz 判定（不再闭包捕获请求 ctx），客户端
+// 断开后分页回放会随 ctx 取消及时收手。
+func sseReplayOutbox(store *storage.Store,
 	authz func(context.Context, string, string, string, string) bool) pkgsse.ReplayFunc {
 	return func(ctx context.Context, after uint64) []pkgsse.Event {
-		if store == nil {
+		if store == nil || ctx.Err() != nil {
 			return nil
 		}
 		// 回放是跨租户取数面（SSE 客户端可能属于任何租户），按消费者过滤在
@@ -186,6 +190,9 @@ func sseReplayOutbox(reqCtx context.Context, store *storage.Store,
 		out := make([]pkgsse.Event, 0, sseReplayPageSize)
 		afterID := int64(after)
 		for pages := 0; pages < sseReplayMaxEvents/sseReplayPageSize+1; pages++ {
+			if ctx.Err() != nil {
+				break
+			}
 			rows, err := store.ListOutboxEvents(readCtx, afterID, sseReplayPageSize)
 			if err != nil {
 				break
@@ -195,7 +202,7 @@ func sseReplayOutbox(reqCtx context.Context, store *storage.Store,
 				if r.Event.Type == progress.EventAgentDelta {
 					continue
 				}
-				if !authz(reqCtx, r.Event.Platform, r.Event.Owner, r.Event.Repo, r.Event.Tenant) {
+				if !authz(ctx, r.Event.Platform, r.Event.Owner, r.Event.Repo, r.Event.Tenant) {
 					continue
 				}
 				payload, merr := json.Marshal(r.Event)

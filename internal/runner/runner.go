@@ -7,8 +7,6 @@ package runner
 import (
 	"context"
 	"fmt"
-	"github.com/yi-nology/argus/internal/platformcheck"
-	"runtime/debug"
 	"sync"
 	"time"
 
@@ -17,6 +15,7 @@ import (
 	"github.com/oagentkit/obs/audit"
 	"github.com/oekit/concurrency/ratelimit"
 	"github.com/oekit/logx"
+	pkgerrors "github.com/oekit/pkg/errors"
 
 	"github.com/oagentkit/llm"
 	"github.com/oagentkit/rag"
@@ -29,6 +28,7 @@ import (
 	"github.com/yi-nology/argus/internal/learning"
 	"github.com/yi-nology/argus/internal/memorykernel"
 	"github.com/yi-nology/argus/internal/notify"
+	"github.com/yi-nology/argus/internal/platformcheck"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/poster"
 	"github.com/yi-nology/argus/internal/progress"
@@ -154,9 +154,10 @@ func (r *Runner) Execute(ctx context.Context, taskID string) error {
 func guardPanic(log logx.Logger, taskID string, body func() error) (err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = fmt.Errorf("任务执行 panic: %v", rec)
+			perr := pkgerrors.Recovered(rec).(*pkgerrors.PanicError)
+			err = fmt.Errorf("任务执行 panic: %w", perr)
 			log.Error("argus.runner.task_panic", "task", taskID,
-				"panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				"error", perr.Error(), "panic_type", perr.ValueType(), "stack", string(perr.Stack))
 		}
 	}()
 	return body()

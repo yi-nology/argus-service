@@ -61,13 +61,19 @@ func TestSSEReplayStartAndWindow(t *testing.T) {
 	}
 
 	// 游标窗口：delta 过滤 + 授权面过滤。
-	fn := sseReplayOutbox(ctx, store, allowAllEvents)
+	fn := sseReplayOutbox(store, allowAllEvents)
 	evs := fn(ctx, id1)
 	if len(evs) != 1 || evs[0].ID != id3 || evs[0].Type != progress.EventTaskFinished {
 		t.Fatalf("回放窗口应只含 id3 状态事件: %+v", evs)
 	}
 	denyAll := func(context.Context, string, string, string, string) bool { return false }
-	if evs := sseReplayOutbox(ctx, store, denyAll)(ctx, id1); len(evs) != 0 {
+	if evs := sseReplayOutbox(store, denyAll)(ctx, id1); len(evs) != 0 {
 		t.Fatalf("无权事件不得回放: %+v", evs)
+	}
+	// ctx 已取消（客户端已断开）时回放不得再查库/产出事件。
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if evs := sseReplayOutbox(store, allowAllEvents)(cancelCtx, id1); len(evs) != 0 {
+		t.Fatalf("取消 ctx 不应回放任何事件: %+v", evs)
 	}
 }

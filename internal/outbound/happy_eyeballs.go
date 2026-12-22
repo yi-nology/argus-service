@@ -36,7 +36,7 @@ func raceDial(ctx context.Context, network, port string, ips []netip.Addr,
 	results := make(chan dialOutcome, len(ips))
 	for _, ip := range ips {
 		addr := net.JoinHostPort(ip.String(), port)
-		async.GoSafe(func() {
+		async.GoSafeLabeled("argus.outbound.race_dial", func() {
 			// 每个参与者必须写一次结果（panic 也一样）：否则调用方按人数收口时
 			// 会少一份而挂住。panic 由 GoSafe 收编，这里只需给出可归因的失败。
 			outcome := dialOutcome{err: fmt.Errorf("可信拨号协程异常退出（%s）", addr)}
@@ -85,7 +85,7 @@ func closeLateConns(results <-chan dialOutcome, n int) {
 	if n <= 0 {
 		return
 	}
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.outbound.close_late", func() {
 		for range n {
 			if r := <-results; r.conn != nil {
 				_ = r.conn.Close()

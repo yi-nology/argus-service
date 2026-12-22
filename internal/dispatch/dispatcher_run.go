@@ -14,6 +14,7 @@ import (
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/concurrency/breaker"
 	"github.com/oekit/concurrency/syncx"
+	pkgerrors "github.com/oekit/pkg/errors"
 
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -133,7 +134,7 @@ func (d *Dispatcher) runSelections(ctx context.Context, task plugin.Task, sel []
 		}
 
 		wg.Add(1)
-		async.GoSafe(func() {
+		async.GoSafeLabeled("argus.dispatch.exec", func() {
 			defer wg.Done()
 			exec(ctx, o, reg, task, brk, gen, gate, hook)
 		})
@@ -260,7 +261,7 @@ func (d *Dispatcher) runSampled(ctx context.Context, p plugin.AgentPlugin, task 
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
-		async.GoSafe(func() {
+		async.GoSafeLabeled("argus.dispatch.sample", func() {
 			defer wg.Done()
 			sctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
@@ -300,7 +301,7 @@ func (d *Dispatcher) runSampled(ctx context.Context, p plugin.AgentPlugin, task 
 func safeInvoke(ctx context.Context, p plugin.AgentPlugin, task plugin.Task) (res plugin.Result, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("插件 panic: %v", r)
+			err = fmt.Errorf("插件 panic: %w", pkgerrors.Recovered(r))
 		}
 	}()
 	return p.Invoke(ctx, task)

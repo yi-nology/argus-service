@@ -70,7 +70,7 @@ func startOutboxFanout(s *Service, ctx context.Context) {
 	}
 
 	// async.GoSafe（B3）：panic 转留痕不进程死；闭包捕获 ctx，取消语义不变。
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.service.eventfanout", func() {
 		prune := time.NewTicker(time.Hour)
 		defer prune.Stop()
 		t := time.NewTicker(outboxFanoutInterval)

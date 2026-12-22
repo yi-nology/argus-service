@@ -32,6 +32,7 @@ import (
 	ekitmetrics "github.com/oekit/metrics"
 	mw "github.com/oekit/middleware"
 	"github.com/oekit/middleware/hmw"
+	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/oekit/pkg/stringx"
 	oekittracing "github.com/oekit/tracing"
 	gormotel "github.com/oekit/tracing/gormotel"
@@ -104,10 +105,15 @@ func runServe() int {
 	// 共用同一 ldflags 注入值（BuildCommit/BuildTime/BuildBranch 由 Makefile
 	// 直接注入 core/version 包变量）。
 	oekitversion.Version = version
-	// oekit/concurrency async 的 panic 恢复日志注入 logx（服务面裸 goroutine 已全部收编为 async.GoSafe；copilot CLI 信号转发 1 处按进程形态豁免）
+	// oekit/concurrency async 的 panic 恢复日志注入 logx（服务面裸 goroutine 已全部收编为 async.GoSafe*；copilot CLI 信号转发 1 处按进程形态豁免）
 	// v5.7.2：PanicHandler 签名扩为 (ctx, r, stack)——panic 值原样进日志，ctx 供上层串联。
+	// pkg v0.86 / concurrency v0.53 起 PanicError 全矩阵单一载体（ValueType/Task/栈）：
+	// 统一经该载体渲染，GoSafeLabeled 的任务标签从 ctx 取（TaskFromContext），
+	// 日志字段 panic_type/task 与 error 文本同源，不再各自 fmt.Sprint。
 	async.SetPanicHandler(func(ctx context.Context, r any, stack []byte) {
-		log.Error("argus.goroutine_panic", "error", r, "stack", string(stack))
+		perr := &pkgerrors.PanicError{Value: r, Stack: stack, Task: async.TaskFromContext(ctx)}
+		log.Error("argus.goroutine_panic", "error", perr.Error(), "panic_type", perr.ValueType(),
+			"task", perr.Task, "stack", string(stack))
 	})
 
 	if err := cfg.Validate(); err != nil {

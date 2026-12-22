@@ -57,7 +57,7 @@ func submitComment(s *Service, requestCtx context.Context, ev *model.NormalizedE
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), timeout)
 	s.commentWG.Add(1)
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.service.comment", func() {
 		defer cancel()
 		defer s.commentWG.Done()
 		defer release()
@@ -70,7 +70,7 @@ func submitComment(s *Service, requestCtx context.Context, ev *model.NormalizedE
 func drainComments(s *Service, timeout time.Duration) {
 	s.initCommentGate()
 	done := make(chan struct{})
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.service.comment_drain", func() {
 		s.commentWG.Wait()
 		close(done)
 	})

@@ -24,6 +24,12 @@ var Normalize = gtenant.Normalize
 // NewContext 把租户写入 ctx（写入前归一）。
 var NewContext = gtenant.NewContext
 
+// Lookup 从 ctx 取租户 ID 而不回落 Default（gormx v0.20.0 fail-closed 原语）。
+var Lookup = gtenant.Lookup
+
+// ErrNoTenant 租户列在场但 ctx 未声明租户时上游回调返回的哨兵。
+var ErrNoTenant = gtenant.ErrNoTenant
+
 // FromContext 从 ctx 取租户 ID；未写入 → Default（argus 门面保留历史语义；
 // 上游 gormx v0.20.0 起原生 FromContext 改返回 (string, bool) fail-closed，
 // 存储层回调在 storage/tenant_callbacks.go 对缺失声明显式补 Default 桶）。

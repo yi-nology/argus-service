@@ -23,7 +23,7 @@ func startSupersedeWatch(stageCtx context.Context, cancel context.CancelFunc, r 
 	task *storage.Task, superseded *atomic.Bool) func() {
 	stopCh := make(chan struct{})
 	doneCh := make(chan struct{})
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.runner.supersede_watch", func() {
 		defer close(doneCh)
 		ticker := time.NewTicker(supersedeWatchInterval)
 		defer ticker.Stop()

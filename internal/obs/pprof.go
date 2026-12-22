@@ -75,7 +75,7 @@ func StartPprof(log logx.Logger, cfg PprofConfig) (shutdown func(context.Context
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	// 服务面裸 goroutine 已全部收编 async.GoSafe（架构门禁 argus-no-bare-goroutine）。
-	async.GoSafe(func() {
+	async.GoSafeLabeled("argus.obs.pprof", func() {
 		if log == nil {
 			// nil logger 会让 log.Info 在 GoSafe 里被恢复吞掉、监听静默不启——
 			// 那是「以为开了 pprof 其实没开」的排障陷阱。要么有日志要么明确跳过。
