@@ -24,8 +24,15 @@ var Normalize = gtenant.Normalize
 // NewContext 把租户写入 ctx（写入前归一）。
 var NewContext = gtenant.NewContext
 
-// FromContext 从 ctx 取租户 ID；未写入 → Default。
-var FromContext = gtenant.FromContext
+// FromContext 从 ctx 取租户 ID；未写入 → Default（argus 门面保留历史语义；
+// 上游 gormx v0.20.0 起原生 FromContext 改返回 (string, bool) fail-closed，
+// 存储层回调在 storage/tenant_callbacks.go 对缺失声明显式补 Default 桶）。
+func FromContext(ctx context.Context) string {
+	if id, ok := gtenant.FromContext(ctx); ok {
+		return id
+	}
+	return Default
+}
 
 // WithoutScope 标记 ctx 跳过租户谓词注入（跨租户运维逃生门）。
 var WithoutScope = gtenant.WithoutScope

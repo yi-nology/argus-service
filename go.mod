@@ -27,26 +27,26 @@ require (
 	github.com/oagentkit/toolgate v0.19.0
 	github.com/oagentkit/toolname v0.2.1
 	github.com/oagentkit/tools v0.21.0
-	github.com/oekit/authx v0.21.0
+	github.com/oekit/authx v0.22.0
 	github.com/oekit/bootstrap v0.9.2
-	github.com/oekit/concurrency v0.52.0
-	github.com/oekit/core v0.23.1
-	github.com/oekit/data v0.29.0
-	github.com/oekit/gormx v0.19.0
-	github.com/oekit/hertz v0.20.0
+	github.com/oekit/concurrency v0.53.0
+	github.com/oekit/core v0.24.0
+	github.com/oekit/data v0.30.0
+	github.com/oekit/gormx v0.20.0
+	github.com/oekit/hertz v0.21.0
 	github.com/oekit/hertz/validatorh v0.1.2
 	github.com/oekit/logx v0.17.0
-	github.com/oekit/metrics v0.5.0
-	github.com/oekit/middleware v0.32.0
-	github.com/oekit/pkg v0.85.0
+	github.com/oekit/metrics v0.6.0
+	github.com/oekit/middleware v0.33.0
+	github.com/oekit/pkg v0.86.0
 	github.com/oekit/timertask v0.6.4
-	github.com/oekit/tracing v0.8.0
+	github.com/oekit/tracing v0.9.0
 	github.com/oekit/tracing/gormotel v0.1.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/yi-nology/agent-memory v0.16.0
-	github.com/yi-nology/go-git-platform v1.18.1
+	github.com/yi-nology/go-git-platform v1.19.0
 	github.com/yi-nology/go-gitcode v0.18.0
 	github.com/yi-nology/goagent-kernel v0.101.0
 	github.com/yi-nology/goagent-runtime v0.21.3
@@ -189,8 +189,8 @@ require (
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
 	github.com/oagentkit/promptx v0.12.1 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
-	github.com/oekit/registry v0.11.5 // indirect
-	github.com/oekit/workflow v0.12.0 // indirect
+	github.com/oekit/registry v0.12.0 // indirect
+	github.com/oekit/workflow v0.13.0 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
@@ -215,7 +215,7 @@ require (
 	github.com/spf13/cast v1.11.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
 	github.com/tidwall/gjson v1.22.0 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
+	github.com/tidwall/match v1.2.2 // indirect
 	github.com/tidwall/pretty v1.3.2 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
@@ -225,15 +225,14 @@ require (
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yargevad/filepathx v1.0.0 // indirect
-	github.com/yi-nology/go-gongfeng v0.7.3 // indirect
+	github.com/yi-nology/go-gongfeng v0.7.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	gitlab.com/gitlab-org/api/client-go/v3 v3.70.0 // indirect
+	gitlab.com/gitlab-org/api/client-go/v3 v3.70.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0 // indirect
 	go.opentelemetry.io/contrib/propagators/b3 v1.48.0 // indirect
-	go.opentelemetry.io/contrib/propagators/ot v1.48.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.48.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.48.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0 // indirect
