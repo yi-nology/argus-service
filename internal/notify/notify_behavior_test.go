@@ -375,4 +375,3 @@ func TestClientForTenantRoute(t *testing.T) {
 		t.Fatal("无路由形态仍应有全局客户端")
 	}
 }
-

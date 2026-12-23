@@ -145,7 +145,6 @@ func TestRoutesHandlers(t *testing.T) {
 	}
 }
 
-
 // TestNormalizeEventTypes 空白事件类型回落 "*"（通配全部），不落空串导致订阅
 // 永不匹配。
 func TestNormalizeEventTypes(t *testing.T) {
@@ -161,7 +160,7 @@ func TestNormalizeEventTypes(t *testing.T) {
 }
 
 // TestDeliveryStatusFilterValidation status 过滤值校验：拼错的 status 返回 400
-//（而不是静默返回空列表误导排查）。
+// （而不是静默返回空列表误导排查）。
 func TestDeliveryStatusFilterValidation(t *testing.T) {
 	for _, s := range []string{"pending", "delivered", "failed"} {
 		if !validDeliveryStatus(s) {
