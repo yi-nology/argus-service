@@ -29,7 +29,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
       - name: argus
-        image: ghcr.io/yi-nology/argus:sha-9ffcde4
+        image: ghcr.io/yi-nology/argus:sha-778da08
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -45,6 +45,9 @@ spec:
         # Phase1④：迁移 Job（50-migration-job.yaml）先行后业务 Pod 只校验不执行 DDL
         - name: ARGUS_MIGRATE_MODE
           value: "verify"
+        # Zeus OIDC 入口为集群自签 HTTPS：挂载组合 CA（系统根 + 内部 CA）并指定 Go 信任包
+        - name: SSL_CERT_FILE
+          value: /etc/argus-ca/ca.crt
         ports:
         - containerPort: 8899
         volumeMounts:
@@ -58,6 +61,9 @@ spec:
         - name: plugins
           mountPath: /app/plugins.yaml
           subPath: plugins.yaml
+        - name: argus-ca
+          mountPath: /etc/argus-ca
+          readOnly: true
         resources:
           requests:
             cpu: 500m
@@ -89,3 +95,6 @@ spec:
       - name: plugins
         configMap:
           name: argus-plugins
+      - name: argus-ca
+        configMap:
+          name: argus-ca

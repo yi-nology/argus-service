@@ -126,6 +126,93 @@ func TestAuthorizeURLValidation(t *testing.T) {
 	}
 }
 
+func TestRevokeTokenFlows(t *testing.T) {
+	ctx := context.Background()
+
+	// Basic 认证成功并携带 token/hint。
+	op := newFakeOP(t, nil)
+	cli := op.client(t)
+	if err := cli.RevokeToken(ctx, "  ", "refresh_token"); err != nil {
+		t.Fatalf("空 token 应为 no-op: %v", err)
+	}
+	if err := cli.RevokeToken(ctx, "refresh-1", "refresh_token"); err != nil {
+		t.Fatalf("RevokeToken: %v", err)
+	}
+	op.mu.Lock()
+	got := []any{op.revokeCalls, op.lastAuthMethod, op.revokeToken, op.revokeHint}
+	op.mu.Unlock()
+	if got[0].(int) != 1 || got[1] != "basic" || got[2] != "refresh-1" || got[3] != "refresh_token" {
+		t.Fatalf("Basic 撤销请求异常: %v", got)
+	}
+
+	// 仅声明 client_secret_post 时走表单认证。
+	opPost := newFakeOP(t, func(op *fakeOP) { op.authMethods = []string{"client_secret_post"} })
+	if err := opPost.client(t).RevokeToken(ctx, "refresh-2", "refresh_token"); err != nil {
+		t.Fatalf("post 撤销失败: %v", err)
+	}
+	opPost.mu.Lock()
+	postMethod, postForm := opPost.lastAuthMethod, opPost.lastForm
+	opPost.mu.Unlock()
+	if postMethod != "post" || postForm.Get("token") != "refresh-2" || postForm.Get("client_secret") != "argus-secret" {
+		t.Fatalf("post 撤销参数异常: method=%s form=%v", postMethod, postForm)
+	}
+
+	// 端点 5xx 返回错误。
+	opErr := newFakeOP(t, func(op *fakeOP) { op.revokeStatus = 503 })
+	if err := opErr.client(t).RevokeToken(ctx, "refresh-3", ""); err == nil {
+		t.Fatal("撤销端点 503 应返回错误")
+	}
+
+	// 错误客户端凭据返回错误。
+	opAuth := newFakeOP(t, nil)
+	badCli, err := New(Config{
+		IssuerURL: opAuth.issuer, ClientID: "argus-client", ClientSecret: "wrong",
+		RedirectURL: opAuth.redirectURI,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := badCli.RevokeToken(ctx, "refresh-4", ""); err == nil {
+		t.Fatal("401 应返回错误")
+	}
+
+	// discovery 未声明 revocation_endpoint：静默跳过（兼容旧 OP）。
+	opNoRevoke := newFakeOP(t, func(op *fakeOP) { op.disableRevocation = true })
+	if err := opNoRevoke.client(t).RevokeToken(ctx, "refresh-5", "refresh_token"); err != nil {
+		t.Fatalf("无撤销端点应返回 nil: %v", err)
+	}
+	opNoRevoke.mu.Lock()
+	calls := opNoRevoke.revokeCalls
+	opNoRevoke.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("无撤销端点不应发请求: calls=%d", calls)
+	}
+
+	// 非 HTTPS 的 revocation_endpoint 被丢弃。
+	opBad := newFakeOP(t, func(op *fakeOP) {
+		op.discoveryMutate = func(doc map[string]any) { doc["revocation_endpoint"] = "http://evil.example/revoke" }
+	})
+	if err := opBad.client(t).RevokeToken(ctx, "refresh-6", ""); err != nil {
+		t.Fatalf("非 HTTPS 撤销端点应被忽略: %v", err)
+	}
+}
+
+func TestEndpointSchemeValidationMore(t *testing.T) {
+	bad := []Config{
+		{IssuerURL: "http://idp.example", ClientID: "c", RedirectURL: "https://rp/cb"},
+		{IssuerURL: "https://", ClientID: "c", RedirectURL: "https://rp/cb"},
+		{IssuerURL: "https://user:pass@idp.example", ClientID: "c", RedirectURL: "https://rp/cb"},
+		{IssuerURL: "https://idp.example", ClientID: "c", RedirectURL: "https://rp/cb", AuthURL: "http://idp.example/authorize"},
+		{IssuerURL: "https://idp.example", ClientID: "c", RedirectURL: "https://rp/cb", TokenURL: "http://idp.example/token"},
+		{IssuerURL: "https://idp.example", ClientID: "c", RedirectURL: "https://rp/cb", UserInfoURL: "http://idp.example/userinfo"},
+	}
+	for i, cfg := range bad {
+		if _, err := New(cfg); err == nil {
+			t.Fatalf("case %d 应被拒绝: %+v", i, cfg)
+		}
+	}
+}
+
 func TestJWKSRefreshOnUnknownKid(t *testing.T) {
 	op := newFakeOP(t, nil)
 	cli := op.client(t)

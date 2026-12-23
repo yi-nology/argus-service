@@ -39,17 +39,22 @@ type fakeOP struct {
 	tokenCalls       int
 	jwksCalls        int
 	// 可选覆盖（请求前设置）
-	authMethods      []string
-	discoveryMutate  func(map[string]any)
-	tokenClaimMutate func(map[string]any)
-	tokenRespMutate  func(map[string]any)
-	userinfoMutate   func(map[string]any)
-	tokenStatus      int
-	tokenErrBody     string
-	headerAlg        string
-	headerKid        string
-	omitKid          bool
-	omitIDToken      bool
+	authMethods       []string
+	discoveryMutate   func(map[string]any)
+	tokenClaimMutate  func(map[string]any)
+	tokenRespMutate   func(map[string]any)
+	userinfoMutate    func(map[string]any)
+	tokenStatus       int
+	tokenErrBody      string
+	revokeCalls       int
+	revokeToken       string
+	revokeHint        string
+	revokeStatus      int
+	disableRevocation bool
+	headerAlg         string
+	headerKid         string
+	omitKid           bool
+	omitIDToken       bool
 }
 
 func newFakeOP(t *testing.T, mutate func(*fakeOP)) *fakeOP {
@@ -75,6 +80,7 @@ func newFakeOP(t *testing.T, mutate func(*fakeOP)) *fakeOP {
 	mux.HandleFunc("/.well-known/jwks.json", op.handleJWKS)
 	mux.HandleFunc("/token", op.handleToken)
 	mux.HandleFunc("/userinfo", op.handleUserInfo)
+	mux.HandleFunc("/revoke", op.handleRevoke)
 	op.srv = httptest.NewUnstartedServer(mux)
 	op.srv.Start()
 	op.mu.Lock()
@@ -122,6 +128,7 @@ func (op *fakeOP) handleDiscovery(w http.ResponseWriter, _ *http.Request) {
 	op.mu.Lock()
 	issuer := op.issuer
 	methods := op.authMethods
+	disableRevocation := op.disableRevocation
 	op.mu.Unlock()
 	if methods == nil {
 		methods = []string{"client_secret_basic", "client_secret_post"}
@@ -137,10 +144,40 @@ func (op *fakeOP) handleDiscovery(w http.ResponseWriter, _ *http.Request) {
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": methods,
 	}
+	if !disableRevocation {
+		doc["revocation_endpoint"] = issuer + "/revoke"
+	}
 	if op.discoveryMutate != nil {
 		op.discoveryMutate(doc)
 	}
 	_ = json.NewEncoder(w).Encode(doc)
+}
+
+func (op *fakeOP) handleRevoke(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	method, id, secret, okCred := op.readClientCred(r)
+	op.mu.Lock()
+	op.revokeCalls++
+	op.lastAuthMethod = method
+	op.lastForm = r.PostForm
+	op.revokeToken = r.PostForm.Get("token")
+	op.revokeHint = r.PostForm.Get("token_type_hint")
+	status := op.revokeStatus
+	clientID, clientSecret := op.clientID, op.clientSecret
+	op.mu.Unlock()
+	if !okCred || id != clientID || secret != clientSecret {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+		return
+	}
+	if status != 0 {
+		w.WriteHeader(status)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 func (op *fakeOP) handleJWKS(w http.ResponseWriter, _ *http.Request) {

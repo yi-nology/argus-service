@@ -20,9 +20,17 @@
 
 ## 关键口径
 
-- **镜像（2026-12-08 起）**：后端 `ghcr.io/yi-nology/argus:sha-9ffcde4`、前端
-  `ghcr.io/yi-nology/argus-frontend:sha-89f0f89`（公开包，节点 kubelet 可直拉；
+- **镜像（2026-12-23 起）**：后端 `ghcr.io/yi-nology/argus:sha-778da08`、前端
+  `ghcr.io/yi-nology/argus-frontend:sha-e841bad`（公开包，节点 kubelet 可直拉；
   `argus-service` 仓的 sha tag 是私有包 403，勿混用）
+- **Zeus OIDC SSO（2026-12-23 启用）**：`argus-config` 配 `ARGUS_SSO_PROVIDER=oidc`、
+  issuer `https://zeus.10.10.10.20.nip.io:30743`、回调
+  `http://10.10.10.20:30897/api/auth/sso/callback`；`argus-secret` 存
+  `ARGUS_SSO_CLIENT_SECRET`（与 Zeus `zeus_user.sso_client` 的 `argus` 行一致）。
+  Zeus 为自签 HTTPS：同命名空间需有 `argus-ca` ConfigMap（`ca.crt` = 系统根 +
+  内部 CA 组合包，可从 `fuxi/fuxi-ca` 复制），Deployment 挂到 `/etc/argus-ca` 并设
+  `SSL_CERT_FILE=/etc/argus-ca/ca.crt`。存量本地特权账号需显式绑定：
+  `kubectl -n argus-rpi5 exec deploy/argus -- /app/argus admin bind-sso --user admin --issuer https://zeus.10.10.10.20.nip.io:30743 --subject 1`
 - **⚠️ 禁止 hostPath 换芯覆盖 `/app/argus`**：历史 live 部署曾用
   hostPath `bin` 挂载 `/app/argus` 实现热换芯；该挂载会覆盖镜像内二进制，
   导致升级镜像后 `/version` 仍报旧版本（2026-12-08 V12 升级踩坑已移除）。

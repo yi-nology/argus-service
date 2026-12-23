@@ -22,6 +22,13 @@ data:
   ARGUS_REGRET_MIN_SAMPLES: '2'
   ARGUS_REPO_ALLOWLIST: gitea:zhangyi/argus-pilot
   ARGUS_SKIP_DRAFT: 'true'
+  ARGUS_SSO_PROVIDER: oidc
+  ARGUS_SSO_ISSUER_URL: https://zeus.10.10.10.20.nip.io:30743
+  ARGUS_SSO_CLIENT_ID: argus
+  ARGUS_SSO_REDIRECT_URL: http://10.10.10.20:30897/api/auth/sso/callback
+  ARGUS_SSO_SCOPES: openid profile email
+  ARGUS_SSO_DISPLAY_NAME: Zeus 统一登录
+  ARGUS_SSO_DEFAULT_ROLE: viewer
   ARGUS_TASK_RETENTION_DAYS: '30'
   ARGUS_TASK_TOKEN_BUDGET: '0'
   ARGUS_WORK_ROOT: /data/work
