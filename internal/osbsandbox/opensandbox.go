@@ -51,6 +51,8 @@ import (
 
 	"github.com/oagentkit/guardx/backend"
 	"github.com/oagentkit/guardx/sandbox"
+
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // 缺省端点、TTL 与就绪轮询参数。
@@ -250,7 +252,7 @@ func (o *OpenSandbox) Exec(ctx context.Context, j backend.Job) (backend.Result, 
 		return backend.Result{}, err
 	}
 	defer func() {
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		cctx, cancel := async.DetachedWithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		_ = o.deleteSandbox(cctx, sandboxID) // 清理失败不掩盖主结果
 	}()
@@ -282,12 +284,8 @@ func (o *OpenSandbox) Exec(ctx context.Context, j backend.Job) (backend.Result, 
 		// 本方法 defer 里，销毁即命令终止——不另设中断调用。
 		async.GoSafeLabeled("argus.sandbox.watchdog", func() {
 			defer close(watcherDone)
-			t := time.NewTimer(deadline)
-			defer t.Stop()
-			select {
-			case <-t.C:
+			if waitctx.Sleep(runCtx, deadline) == nil {
 				cancel(errWallClock)
-			case <-runCtx.Done():
 			}
 		})
 		defer func() { cancel(errWallClock); <-watcherDone }() // 收口：确保 watcher 停下

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
+	"github.com/oekit/concurrency/async"
 
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/effect"
@@ -31,7 +32,7 @@ import (
 func pushPrecheck(r *Runner, ctx context.Context, task *storage.Task, mode string) bool {
 	if ctx.Err() != nil {
 		// 原 ctx 已取消，用脱离取消信号的有界上下文落 skipped_stale，避免 DB 写入被立即取消丢状态。
-		statusCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		statusCtx, cancel := async.DetachedWithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		r.setFixStatus(statusCtx, task, "skipped_stale", "ctx 取消")
 		return false

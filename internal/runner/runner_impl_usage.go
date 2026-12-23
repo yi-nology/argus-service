@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oagentkit/llm"
+	"github.com/oekit/concurrency/async"
 	"github.com/oekit/pkg/stringx"
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/plugin"
@@ -97,7 +98,7 @@ func recordUsageEvent(r *Runner, ctx context.Context, task *storage.Task, rec ll
 		return
 	}
 	// 独立超时上下文：不随任务取消（账已发生），停机路径 5s 上界。
-	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	ictx, cancel := async.DetachedWithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	inv := "u-" + stringx.UUIDv4()
 	if rec.Iteration > 0 {

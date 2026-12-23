@@ -11,6 +11,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/oagentkit/llm"
 	"github.com/oagentkit/llm/obsx"
+	"github.com/oekit/concurrency/async"
 
 	"github.com/yi-nology/goagent-runtime/agentloop"
 	"github.com/yi-nology/goagent-runtime/pipeline"
@@ -35,7 +36,7 @@ func (r *Reviewer) ensureSkillText(ctx context.Context) {
 	if fresh {
 		return
 	}
-	ioCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	ioCtx, cancel := async.DetachedWithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var parts []string
 	for _, ref := range r.skillRefs {

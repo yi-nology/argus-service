@@ -20,6 +20,7 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/sastscan"
 	"github.com/yi-nology/argus/internal/semsearch"
+	"github.com/yi-nology/argus/internal/waitctx"
 	"github.com/yi-nology/argus/internal/workflow/requirement"
 )
 
@@ -334,12 +335,8 @@ func ensureWorkcopyWithRetry(ctx context.Context, log interface{ Warn(string, ..
 			log.Warn("argus.workcopy.retry", "caller", caller, "attempt", attempt,
 				"delay_ms", delay.Milliseconds(), "error", logredact.Redact(err.Error()))
 		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return "", ctx.Err()
-		case <-timer.C:
+		if err := waitctx.Sleep(ctx, delay); err != nil {
+			return "", err
 		}
 	}
 	gate.markFailed(lastErr)
