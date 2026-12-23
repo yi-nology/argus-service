@@ -84,6 +84,21 @@ type osbEndpoint struct {
 	Headers  map[string]string `json:"headers"`
 }
 
+// osbMaxResponseBytes lifecycle/egress JSON 应答单次读取上限（4 MiB）。
+const osbMaxResponseBytes = 4 << 20
+
+// osbDecodeJSON 限容读体 + 解码：超上限明确报错，不把半截 JSON 当完整应答。
+func osbDecodeJSON(resp *http.Response, out any) error {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, osbMaxResponseBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(body) > osbMaxResponseBytes {
+		return fmt.Errorf("应答超过 %d 字节上限", osbMaxResponseBytes)
+	}
+	return json.Unmarshal(body, out)
+}
+
 // osbRequest 一次 lifecycle 调用的骨架：拼 /v1 URL、编码请求体、带鉴权头。
 func (o *OpenSandbox) osbRequest(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	u := o.endpoint + "/" + openSandboxAPIVersion + path
@@ -144,7 +159,7 @@ func (o *OpenSandbox) createSandbox(ctx context.Context, j backend.Job, env map[
 			fmt.Sprintf("osbsandbox: 创建结果不确定（%s，沙箱可能已建成，对账兜底）", resp.Status))
 	}
 	var created osbSandboxRef
-	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+	if err := osbDecodeJSON(resp, &created); err != nil {
 		return "", errors.Wrap(ErrOpenSandboxCall, "osbsandbox: 解析创建应答失败: "+err.Error())
 	}
 	if created.ID == "" {
@@ -226,7 +241,7 @@ func (o *OpenSandbox) findLiveByExecutionID(ctx context.Context, executionID str
 		return "", false, err
 	}
 	var list osbListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+	if err := osbDecodeJSON(resp, &list); err != nil {
 		return "", false, errors.Wrap(ErrOpenSandboxCall, "osbsandbox: 解析列表应答失败: "+err.Error())
 	}
 	for _, it := range list.Items {
@@ -296,7 +311,7 @@ func (o *OpenSandbox) resolveExecd(ctx context.Context, sandboxID string) (*osbE
 		return nil, err
 	}
 	var ep osbEndpoint
-	if err := json.NewDecoder(resp.Body).Decode(&ep); err != nil {
+	if err := osbDecodeJSON(resp, &ep); err != nil {
 		return nil, errors.Wrap(ErrOpenSandboxCall, "osbsandbox: 解析端点应答失败: "+err.Error())
 	}
 	if ep.Endpoint == "" {

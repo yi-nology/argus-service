@@ -240,7 +240,7 @@ modules:
     managed: true
   - id: octopus
     roots: [internal/notify/octopus]
-    requires: []
+    requires: [ext:github.com/oekit/pkg]
     owner: argus
     managed: true
   - id: errcode
@@ -262,7 +262,7 @@ modules:
     managed: true
   - id: platformcheck
     roots: [internal/platformcheck]
-    requires: [domain, effect, ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, plugin, tenant]
+    requires: [domain, effect, ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, plugin, tenant]
     owner: argus
     managed: true
     notes: G2 审查意见注解化（Checks API）：check run + annotations 三级降级（checks → commit status → 仅保留评论回帖）
@@ -422,7 +422,7 @@ modules:
     managed: true
   - id: webhookout
     roots: [internal/webhookout]
-    requires: [domain, outbound, service, storage, tenant, ext:github.com/cloudwego/hertz, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/middleware]
+    requires: [domain, outbound, service, storage, tenant, ext:github.com/cloudwego/hertz, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/middleware, ext:github.com/oekit/pkg]
     owner: argus
     managed: true
     notes: G4 出站 webhook——订阅管理/事件发布/签名投递/重试死信；SSRF 复用 outbound 半可信档，裸 goroutine 走 async.GoSafe

@@ -1,23 +1,25 @@
 package argusctx
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/oekit/pkg/httpjson"
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
 	gitcode "github.com/yi-nology/go-gitcode"
 
 	"github.com/yi-nology/argus/internal/waitctx"
 )
+
+// gitcodeMaxResponseBytes GitCode 裸 HTTP 补面（评论列表/注释端点）应答上限。
+const gitcodeMaxResponseBytes = 1 << 20
 
 // ---------- CR / diff / issue / file ----------
 
@@ -149,19 +151,16 @@ func gitcodeCommentID(s *SDKCtx, ctx context.Context, owner, repo, number, discu
 		for page := 1; page <= 10; page++ {
 			u := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/comments?per_page=100&page=%d",
 				strings.TrimRight(base, "/"), owner, repo, n, page)
-			req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-			if rerr != nil {
-				return 0
-			}
-			req.Header.Set("Authorization", "Bearer "+tok)
-			resp, derr := hc.Do(req)
-			if derr != nil {
+			raw, derr := httpjson.DoRaw(ctx, hc, httpjson.Request{
+				Method: http.MethodGet,
+				URL:    u,
+				Header: func(h http.Header) { h.Set("Authorization", "Bearer "+tok) },
+			}, gitcodeMaxResponseBytes)
+			if derr != nil || raw.StatusCode != http.StatusOK || raw.Truncated {
 				break
 			}
 			var comments []gcComment
-			derr = json.NewDecoder(resp.Body).Decode(&comments)
-			resp.Body.Close()
-			if derr != nil || resp.StatusCode != http.StatusOK {
+			if derr := json.Unmarshal(raw.Body, &comments); derr != nil {
 				break
 			}
 			for _, c := range comments {
@@ -199,27 +198,26 @@ func gitcodeNoteRequest(s *SDKCtx, ctx context.Context, method, owner, repo, com
 	if skipTLS {
 		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // 平台显式要求
 	}
-	var rdr io.Reader
+	var payload []byte
 	if body != "" {
-		payload, _ := json.Marshal(map[string]string{"body": body})
-		rdr = bytes.NewReader(payload)
+		payload, _ = json.Marshal(map[string]string{"body": body})
 	}
 	u := fmt.Sprintf("%s/repos/%s/%s/pulls/comments/%s", strings.TrimRight(base, "/"), owner, repo, commentID)
-	req, err := http.NewRequestWithContext(ctx, method, u, rdr)
+	raw, err := httpjson.DoRaw(ctx, hc, httpjson.Request{
+		Method: method,
+		URL:    u,
+		Body:   payload,
+		Header: func(h http.Header) {
+			h.Set("Authorization", "Bearer "+tok)
+			if body != "" {
+				h.Set("Content-Type", "application/json")
+			}
+		},
+	}, gitcodeMaxResponseBytes)
 	if err != nil {
 		return 0
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return 0
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return resp.StatusCode
+	return raw.StatusCode
 }
 
 // CreateCR 创建 PR/MR（v7.0 Verified Fix Loop 阶段 2：修复分支开 PR）。

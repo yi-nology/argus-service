@@ -9,15 +9,18 @@
 package octopus
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/oekit/pkg/httpjson"
 )
+
+// octopusMaxResponseBytes 推送应答读取上限（结果只看状态码，64 KiB 足够）。
+const octopusMaxResponseBytes = 64 << 10
 
 // Client octopus 推送客户端（零值不可用；经 New 构建）。
 type Client struct {
@@ -56,26 +59,25 @@ func (c *Client) send(ctx context.Context, msgType, content string) (int, error)
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimRight(c.BaseURL, "/")+"/api/v2/send/quick", bytes.NewReader(payload))
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", "application/json")
 	// X-User-Id 是 octopus AuthMiddleware 的建账号语义，必带；空账号显式报错
 	// 而非匿名发送（匿名推送在审计面上不可归因）。
 	if c.User == "" {
 		return 0, fmt.Errorf("octopus: 缺少机器账号（User 必填）")
 	}
-	req.Header.Set("X-User-Id", c.User)
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	resp, err := c.hc.Do(req)
+	resp, err := httpjson.DoRaw(ctx, c.hc, httpjson.Request{
+		Method: http.MethodPost,
+		URL:    strings.TrimRight(c.BaseURL, "/") + "/api/v2/send/quick",
+		Body:   payload,
+		Header: func(h http.Header) {
+			h.Set("Content-Type", "application/json")
+			h.Set("X-User-Id", c.User)
+			if c.Token != "" {
+				h.Set("Authorization", "Bearer "+c.Token)
+			}
+		},
+	}, octopusMaxResponseBytes)
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	return resp.StatusCode, nil
 }

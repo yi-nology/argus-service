@@ -7,11 +7,12 @@
 package webhookout
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/oekit/pkg/httpjson"
 
 	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/storage"
@@ -19,6 +20,9 @@ import (
 
 // sendTimeout 单次投递的 HTTP 上界（订阅方是外部服务，慢就是故障）。
 const sendTimeout = 10 * time.Second
+
+// webhookMaxResponseBytes 接收方应答读取上限（判定只看状态码，64 KiB 足够）。
+const webhookMaxResponseBytes = 64 << 10
 
 // attemptDelivery 发一次（body=账本里的载荷原文，签名对同一串字节）。
 // err == nil 即目标回 2xx。
@@ -30,29 +34,31 @@ func attemptDelivery(ctx context.Context, sub *storage.WebhookSubscription, row 
 		return fmt.Errorf("目标 URL 被出站守卫拒绝: %w", err)
 	}
 	body := []byte(row.Payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.URL, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("构造请求失败: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "argus-webhook/1.0")
-	req.Header.Set(HeaderEvent, row.EventType)
-	req.Header.Set(HeaderDelivery, row.ID)
-	req.Header.Set(HeaderSubscription, row.SubscriptionID)
-	// 签名对原始 body；空 secret 照签（Sign 的文档已说明后果）——订阅面
-	// 创建时允许空 secret（接收端不验签的内网场景），这里不越权替订阅方决定。
-	req.Header.Set(HeaderSignature, Sign(sub.Secret, body))
+	sig := Sign(sub.Secret, body)
 
 	// SSRF 双层之②：半可信客户端（enforce 挂拨号层守卫闭 DNS rebinding；
 	// 每跳重定向复验同一判据）。每投递新建客户端：治理设置是原子快照，
 	// 复用旧客户端会粘住旧模式。
 	client := outbound.SemiTrustedClient(&http.Client{Timeout: sendTimeout})
 	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
+	resp, err := httpjson.DoRaw(ctx, client, httpjson.Request{
+		Method: http.MethodPost,
+		URL:    sub.URL,
+		Body:   body,
+		Header: func(h http.Header) {
+			h.Set("Content-Type", "application/json")
+			h.Set("User-Agent", "argus-webhook/1.0")
+			h.Set(HeaderEvent, row.EventType)
+			h.Set(HeaderDelivery, row.ID)
+			h.Set(HeaderSubscription, row.SubscriptionID)
+			// 签名对原始 body；空 secret 照签（Sign 的文档已说明后果）——订阅面
+			// 创建时允许空 secret（接收端不验签的内网场景），这里不越权替订阅方决定。
+			h.Set(HeaderSignature, sig)
+		},
+	}, webhookMaxResponseBytes)
 	if err != nil {
 		return fmt.Errorf("请求失败: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("目标返回 %d", resp.StatusCode)
 	}

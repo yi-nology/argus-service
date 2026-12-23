@@ -18,7 +18,6 @@ package osbsandbox
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -86,7 +85,7 @@ func (o *OpenSandbox) verifyEgressPolicy(ctx context.Context, sandboxID string) 
 		return errors.Wrap(ErrOpenSandboxEgress, "osbsandbox: 策略读回失败（fail-closed）: "+err.Error())
 	}
 	var st osbPolicyStatus
-	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+	if err := osbDecodeJSON(resp, &st); err != nil {
 		return errors.Wrap(ErrOpenSandboxEgress, "osbsandbox: 策略读回应答不可解析（fail-closed）: "+err.Error())
 	}
 	if st.Policy.DefaultAction != "deny" {

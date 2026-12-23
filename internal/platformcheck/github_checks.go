@@ -7,16 +7,16 @@
 package platformcheck
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/httpjson"
 )
 
 // defaultGitHubAPI GitHub REST 根（测试经 APIBase 指到 httptest）。
@@ -27,6 +27,13 @@ const ghAPIVersion = "2022-11-28"
 
 // annotationsPerRequest GitHub 单次请求 annotations 上限（官方硬限 50）。
 const annotationsPerRequest = 50
+
+// checksMaxResponseBytes check run 应答体上限（正常应答仅 id/状态，1 MiB 足够）。
+const checksMaxResponseBytes = 1 << 20
+
+// defaultChecksHTTPClient 未注入 Client 时的缺省客户端：带总超时（不再用
+// 无超时的 http.DefaultClient——外部 API 卡住会挂住审查主链路）。
+var defaultChecksHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 // GitHubChecks 实现 CheckPoster：POST /repos/{o}/{r}/check-runs 创建 check run，
 // annotations 超一批时 PATCH 分批补挂（平台按批**追加**注解，分批顺序即最终顺序）。
@@ -165,32 +172,34 @@ func (g *GitHubChecks) call(ctx context.Context, method, url string, body, out a
 	if err != nil {
 		return fmt.Errorf("platformcheck: check run 请求编码失败: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(raw))
-	if err != nil {
-		return fmt.Errorf("platformcheck: check run 请求构造失败: %w", err)
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", ghAPIVersion)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "argus-review") // GitHub 强制要求 User-Agent
-	req.Header.Set("Authorization", "Bearer "+g.Token(ctx))
-
 	hc := g.Client
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultChecksHTTPClient
 	}
-	resp, err := hc.Do(req)
+	resp, err := httpjson.DoRaw(ctx, hc, httpjson.Request{
+		Method: method,
+		URL:    url,
+		Body:   raw,
+		Header: func(h http.Header) {
+			h.Set("Accept", "application/vnd.github+json")
+			h.Set("X-GitHub-Api-Version", ghAPIVersion)
+			h.Set("Content-Type", "application/json")
+			h.Set("User-Agent", "argus-review") // GitHub 强制要求 User-Agent
+			h.Set("Authorization", "Bearer "+g.Token(ctx))
+		},
+	}, checksMaxResponseBytes)
 	if err != nil {
 		return fmt.Errorf("platformcheck: check run 请求失败: %w", err)
 	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// 错误体可能回显请求细节——logredact 脱敏后再进 error（日志/告警面可见）。
-		return fmt.Errorf("platformcheck: check run http %d: %s", resp.StatusCode, clampRunes(logredact.Redact(string(data)), 400))
+		return fmt.Errorf("platformcheck: check run http %d: %s", resp.StatusCode, clampRunes(logredact.Redact(string(resp.Body)), 400))
 	}
-	if out != nil && len(data) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
+	if resp.Truncated {
+		return fmt.Errorf("platformcheck: check run 响应超过 %d 字节上限", checksMaxResponseBytes)
+	}
+	if out != nil && len(resp.Body) > 0 {
+		if err := json.Unmarshal(resp.Body, out); err != nil {
 			return fmt.Errorf("platformcheck: check run 响应解码失败: %w", err)
 		}
 	}
