@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/oekit/pkg/stringx"
 )
 
 // 缺省上限（工具侧不再二次钳制；调整阈值须过评测）。
@@ -268,9 +270,9 @@ func matchGlob(globs []string, rel, base string) bool {
 }
 
 func truncRunes(s string, max int) string {
-	rs := []rune(s)
-	if len(rs) <= max {
+	out, truncated := stringx.TruncRunes(s, max)
+	if !truncated {
 		return s
 	}
-	return string(rs[:max]) + "…"
+	return out + "…"
 }

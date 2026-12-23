@@ -20,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -243,19 +242,13 @@ func truncateBytesUTF8(s string, maxBytes int) string {
 		return s
 	}
 	const suffix = "…(truncated)"
-	cut := maxBytes - len(suffix)
-	withSuffix := cut >= 0
-	if !withSuffix {
-		cut = maxBytes
+	if maxBytes <= len(suffix) {
+		out, _ := stringx.TruncBytes(s, maxBytes)
+		return out
 	}
-	for cut > 0 && cut < len(s) && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	out := s[:cut]
-	if withSuffix {
-		out += suffix
-	}
-	return out
+	// 预算让给后缀；stringx.TruncBytes 负责 rune 边界对齐（不腰斩 UTF-8）。
+	out, _ := stringx.TruncBytes(s, maxBytes-len(suffix))
+	return out + suffix
 }
 
 // truncateRunes 展示截断（rune 安全 + 专属后缀；stringx 做切割）。

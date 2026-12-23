@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/oekit/pkg/stringx"
+
 	"github.com/yi-nology/argus/internal/plugin"
 )
 
@@ -39,9 +41,9 @@ func Render(ctx context.Context, res Result) string {
 }
 
 func truncateRunes(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
+	out, truncated := stringx.TruncRunes(s, max)
+	if !truncated {
 		return s
 	}
-	return string(r[:max]) + "…"
+	return out + "…"
 }

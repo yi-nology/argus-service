@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/oekit/pkg/jsonrepair"
+	"github.com/oekit/pkg/stringx"
 
 	"github.com/yi-nology/argus/internal/domain"
 )
@@ -185,11 +186,10 @@ func clampStrList(in []string) []string {
 // truncItem 单条 runes 钳制（超长在词界截断 + 省略号）。
 func truncItem(s string) string {
 	const max = analystMaxItemRunes
-	r := []rune(strings.TrimSpace(s))
-	if len(r) <= max {
+	cut, truncated := stringx.TruncRunes(strings.TrimSpace(s), max)
+	if !truncated {
 		return s
 	}
-	cut := string(r[:max])
 	if i := strings.LastIndexAny(cut, " ，。；、,.;"); i > max/2 {
 		cut = cut[:i]
 	}

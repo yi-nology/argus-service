@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/oekit/pkg/stringx"
+
 	"github.com/yi-nology/argus/internal/domain"
 )
 
@@ -160,11 +162,12 @@ func archifyTruncateRunes(s string, max int) string {
 	if utf8.RuneCountInString(s) <= max {
 		return s
 	}
-	r := []rune(s)
 	if max == 1 {
-		return string(r[:1])
+		out, _ := stringx.TruncRunes(s, 1)
+		return out
 	}
-	return string(r[:max-1]) + "…"
+	out, _ := stringx.TruncRunes(s, max-1)
+	return out + "…"
 }
 
 func archifyOneLine(s string) string {

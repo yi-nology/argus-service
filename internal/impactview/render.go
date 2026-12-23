@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/oekit/pkg/stringx"
 )
 
 // runeLen 字符数（mermaid 上限按源字符数，与 Gitea/Forgejo 校验口径一致）。
@@ -20,14 +23,14 @@ func truncateRunes(s string, max int) string {
 	if max <= 0 {
 		return ""
 	}
-	r := []rune(s)
-	if len(r) <= max {
+	if utf8.RuneCountInString(s) <= max {
 		return s
 	}
 	if max == 1 {
 		return "…"
 	}
-	return string(r[:max-1]) + "…"
+	out, _ := stringx.TruncRunes(s, max-1)
+	return out + "…"
 }
 
 // RenderList markdown 缩进列表（mermaid 不可用时的降级形态；分组合读）。
