@@ -57,3 +57,25 @@ func TestCheckSemiTrustedForTenantWarnLogsAddressViolation(t *testing.T) {
 		t.Fatalf("warn 模式应记录 argus.outbound.denied 告警: %v", log.warns)
 	}
 }
+
+// TestCheckSemiTrustedForTenantEnforceRejectsAllowlistedPrivateHost enforce 下
+// 租户白名单 host 解析到回环/私网仍拒绝（白名单只豁免名字层）。
+func TestCheckSemiTrustedForTenantEnforceRejectsAllowlistedPrivateHost(t *testing.T) {
+	Configure(ModeEnforce, nil, nil)
+	t.Cleanup(func() { Configure(ModeWarn, nil, nil) })
+	RegisterTenantAllow("tenant-priv", []string{"127.0.0.1"})
+	if err := CheckSemiTrustedFor("tenant-priv", "http://127.0.0.1/x"); err == nil {
+		t.Fatal("enforce 下租户白名单 host 解析到回环应拒绝")
+	}
+}
+
+// TestCheckSemiTrustedForTenantWarnNilLogger warn + nil logger 下地址族告警
+// 不可 panic（无 logger 时静默放行）。
+func TestCheckSemiTrustedForTenantWarnNilLogger(t *testing.T) {
+	Configure(ModeWarn, nil, nil)
+	t.Cleanup(func() { Configure(ModeWarn, nil, nil) })
+	RegisterTenantAllow("tenant-nil", []string{"127.0.0.1"})
+	if err := CheckSemiTrustedFor("tenant-nil", "http://127.0.0.1/x"); err != nil {
+		t.Fatalf("warn+nil logger 应放行: %v", err)
+	}
+}
