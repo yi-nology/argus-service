@@ -7,19 +7,16 @@ package waitctx
 import (
 	"context"
 	"time"
+
+	"github.com/oekit/pkg/timex"
 )
 
 // Sleep 等待 d 或 ctx 结束，先到者返回。
 //
 // 与 time.After 的差别：timer 停止后立即释放（长轮询循环不再按迭代堆 timer）。
 // 返回 ctx.Err()（非 nil = 被取消/超时），nil = 正常到期。
+// 实现委托 oekit/pkg/timex.SleepContext（timer+Stop+select 单源；d<=0 直接
+// 返回 nil，ctx 为 nil 按 Background 处理）。
 func Sleep(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return timex.SleepContext(ctx, d)
 }

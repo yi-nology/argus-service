@@ -15,7 +15,7 @@ modules:
     notes: acpx 执行沙箱（#37）——五项 backend/gatecheck/preset/cmdpolicy/egress 的装配面（backend 归位 guardx，gatecheck/preset 归位 toolgate，cmdpolicy/acpx 归位 tools）；IsolationProcess + EgressUnrestricted 自报，不冒充容器/禁网
   - id: osbsandbox
     roots: [internal/osbsandbox]
-    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg]
+    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg, waitctx]
     owner: argus
     managed: true
     notes: OpenSandbox 远端沙箱执行面（#37 C2 补格）——任务式后端照抄（宿主抄它）+ pkgprocx.Executor 沙箱实现（agent 整链进沙箱）；隔离/出站自报随部署形态走
@@ -63,12 +63,12 @@ modules:
     notes: ReviewPolicy 审查策略契约（#16 后半 / V13.4）——schema v1 严格解析，词表复用 severity 单源；发布/绑定编排与信任锚在 service/存储层
   - id: argusctx
     roots: [internal/argusctx]
-    requires: [config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress]
+    requires: [config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress, waitctx]
     owner: argus
     managed: true
   - id: bootstrap
     roots: [internal/bootstrap]
-    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, archifyclient, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox]
+    requires: [ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, archifyclient, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox, waitctx]
     owner: argus
     managed: true
   - id: bot
@@ -428,7 +428,7 @@ modules:
     notes: G4 出站 webhook——订阅管理/事件发布/签名投递/重试死信；SSRF 复用 outbound 半可信档，裸 goroutine 走 async.GoSafe
   - id: waitctx
     roots: [internal/waitctx]
-    requires: []
+    requires: [ext:github.com/oekit/pkg]
     owner: argus
     managed: true
     notes: 轮询等待单源（select ctx/interval）——copilot poll/A2A/迁移租约等 4 处收敛

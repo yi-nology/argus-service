@@ -55,7 +55,8 @@ func submitComment(s *Service, requestCtx context.Context, ev *model.NormalizedE
 	if timeout <= 0 {
 		timeout = 10 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), timeout)
+	// 收场脱钩 + 明确截止上界单源（保留 values/trace 富化，不随请求取消）。
+	ctx, cancel := async.DetachedWithTimeout(requestCtx, timeout)
 	s.commentWG.Add(1)
 	async.GoSafeLabeled("argus.service.comment", func() {
 		defer cancel()
@@ -74,9 +75,11 @@ func drainComments(s *Service, timeout time.Duration) {
 		s.commentWG.Wait()
 		close(done)
 	})
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	select {
 	case <-done:
-	case <-time.After(timeout):
+	case <-timer.C:
 		s.log().Warn("argus.comment.drain_timeout", "timeout", timeout.String())
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
 	gitcode "github.com/yi-nology/go-gitcode"
+
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // ---------- CR / diff / issue / file ----------
@@ -171,10 +173,8 @@ func gitcodeCommentID(s *SDKCtx, ctx context.Context, owner, repo, number, discu
 				break
 			}
 		}
-		select {
-		case <-ctx.Done():
+		if waitctx.Sleep(ctx, 300*time.Millisecond) != nil {
 			return 0
-		case <-time.After(300 * time.Millisecond):
 		}
 	}
 	return 0

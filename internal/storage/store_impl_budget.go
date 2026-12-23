@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // reserveRepoBudget 的包级实现（转发壳见原文件）。
@@ -159,10 +161,8 @@ func acquireReservationLease(s *Store, ctx context.Context, key, holder string) 
 		if !time.Now().Before(deadline) {
 			return nil, fmt.Errorf("storage: 等待预算预留租约超时（他副本判定中）: %s", key)
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(20 * time.Millisecond):
+		if err := waitctx.Sleep(ctx, 20*time.Millisecond); err != nil {
+			return nil, err
 		}
 	}
 }

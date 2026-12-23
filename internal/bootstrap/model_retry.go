@@ -22,6 +22,8 @@ import (
 	"github.com/oagentkit/llm"
 	"github.com/oagentkit/llm/obsx"
 	"github.com/oekit/logx"
+
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // retryChatModel 包一层 BaseChatModel：可重试错误按退避重发至 attempts 次。
@@ -127,10 +129,5 @@ func (m *retryChatModel) wait(ctx context.Context, attempt int, err error) error
 		m.log.Warn("argus.llm.react_retry", "stage", st, "attempt", attempt,
 			"delay_ms", delay.Milliseconds(), "error", err.Error())
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(delay):
-		return nil
-	}
+	return waitctx.Sleep(ctx, delay)
 }

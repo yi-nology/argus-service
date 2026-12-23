@@ -21,6 +21,8 @@ import (
 	"github.com/oekit/pkg/errors"
 
 	"github.com/oagentkit/guardx/backend"
+
+	"github.com/yi-nology/argus/internal/waitctx"
 )
 
 // openSandboxAPIVersion lifecycle API 版本前缀（线上契约取值，SDK constants 同值）。
@@ -275,11 +277,9 @@ func (o *OpenSandbox) waitReady(ctx context.Context, sandboxID string) (string, 
 			return "", nil, errors.Wrap(ErrOpenSandboxCall,
 				"osbsandbox: 执行面就绪等待超时: "+lastErr.Error())
 		}
-		select {
-		case <-ctx.Done():
+		if err := waitctx.Sleep(ctx, o.pollEvery); err != nil {
 			return "", nil, errors.Wrap(ErrOpenSandboxCall,
-				"osbsandbox: 等待执行面就绪被取消: "+ctx.Err().Error())
-		case <-time.After(o.pollEvery):
+				"osbsandbox: 等待执行面就绪被取消: "+err.Error())
 		}
 	}
 }
