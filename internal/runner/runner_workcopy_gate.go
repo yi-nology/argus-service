@@ -10,9 +10,10 @@ import (
 	"sync"
 
 	"github.com/oagentkit/guardx/logredact"
+	"github.com/oekit/pkg/ctxscope"
 )
 
-type workcopyGateKey struct{}
+var workcopyGateKey = ctxscope.NewKey[*workcopyGate]("argus/runner.workcopy_gate")
 
 type workcopyGate struct {
 	mu     sync.Mutex
@@ -21,14 +22,14 @@ type workcopyGate struct {
 }
 
 func withWorkcopyGate(ctx context.Context) context.Context {
-	return context.WithValue(ctx, workcopyGateKey{}, &workcopyGate{})
+	return ctxscope.With(ctx, workcopyGateKey, &workcopyGate{})
 }
 
 func workcopyGateFrom(ctx context.Context) *workcopyGate {
 	if ctx == nil {
 		return nil
 	}
-	g, _ := ctx.Value(workcopyGateKey{}).(*workcopyGate)
+	g, _ := ctxscope.From(ctx, workcopyGateKey)
 	return g
 }
 

@@ -13,6 +13,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/oekit/pkg/ctxscope"
+
 	"github.com/yi-nology/argus/internal/gakloop"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -27,16 +29,16 @@ var ErrTaskCancelled = errors.New("runner: 任务已被操作员终止")
 var ErrTaskSuperseded = errors.New("runner: 任务已被同 PR 更晚任务接管")
 
 // steerFireKey 协作中止触发器的 ctx 键（execute 注入）。
-type steerFireKey struct{}
+var steerFireKey = ctxscope.NewKey[context.CancelFunc]("argus/runner.steer_fire")
 
 // withSteerFire 注入协作中止触发器。
 func withSteerFire(ctx context.Context, fire context.CancelFunc) context.Context {
-	return context.WithValue(ctx, steerFireKey{}, fire)
+	return ctxscope.With(ctx, steerFireKey, fire)
 }
 
 // fireSteer 触发协作中止信号（未注入时 no-op）。
 func fireSteer(ctx context.Context) {
-	if f, ok := ctx.Value(steerFireKey{}).(context.CancelFunc); ok && f != nil {
+	if f, ok := ctxscope.From(ctx, steerFireKey); ok && f != nil {
 		f()
 	}
 }

@@ -57,14 +57,14 @@ func (h harnessRunner) harnessFor(reg *Registration) harness.Harness {
 		}
 	}
 	if v, ok := h.d.lazyHarness.Load(name); ok {
-		return v.(harness.Harness)
+		return v
 	}
 	hr := harness.FromPlugin(reg.Plugin)
 	if hr == nil {
 		return nil
 	}
 	actual, _ := h.d.lazyHarness.LoadOrStore(name, hr)
-	return actual.(harness.Harness)
+	return actual
 }
 
 // executeSelection 与 native 执行体同构：并发名额 → 超时 → best-of-N 或单次。

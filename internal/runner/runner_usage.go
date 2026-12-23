@@ -8,24 +8,25 @@ import (
 	"context"
 
 	"github.com/oagentkit/llm"
+	"github.com/oekit/pkg/ctxscope"
 	"github.com/oekit/pkg/stringx"
 
 	"github.com/yi-nology/argus/internal/storage"
 )
 
 // execNonceKey 执行实例 nonce 的 ctx 键（未导出：仅 runner 包内装配/读取）。
-type execNonceKey struct{}
+var execNonceKey = ctxscope.NewKey[string]("argus/runner.exec_nonce")
 
 // withExecNonce 把执行实例 nonce 注入 ctx。每次 Execute 装配期（execContext）
 // 注入一个新 nonce，同 task+attempt 的 stale 重跑（ResetRunningToPending 不
 // bump attempt）靠它区分执行实例，防稳定 invocation_id 跨执行撞唯一索引。
 func withExecNonce(ctx context.Context, nonce string) context.Context {
-	return context.WithValue(ctx, execNonceKey{}, nonce)
+	return ctxscope.With(ctx, execNonceKey, nonce)
 }
 
 // execNonceFrom 读执行实例 nonce；缺席（直接测试调用等）返回空串。
 func execNonceFrom(ctx context.Context) string {
-	v, _ := ctx.Value(execNonceKey{}).(string)
+	v, _ := ctxscope.From(ctx, execNonceKey)
 	return v
 }
 

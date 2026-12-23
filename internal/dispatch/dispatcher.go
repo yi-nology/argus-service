@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/llm"
 	"github.com/oekit/concurrency/breaker"
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/container"
 
 	"github.com/yi-nology/argus/internal/harness"
 	"github.com/yi-nology/argus/internal/obs"
@@ -109,7 +109,7 @@ type Dispatcher struct {
 	reg    *Registry
 	// breakers 为本 Dispatcher 独享的插件熔断器表（key = 插件名）：
 	// 同 Dispatcher 同名共享状态，跨 Dispatcher 互相隔离，且退出即可回收。
-	breakers sync.Map
+	breakers container.Map[string, breaker.GenBreaker]
 	brkOpts  []breaker.BreakerOption
 	log      logx.Logger
 	// Now 注入时钟（测试用假时钟确定性推进熔断冷却/探测状态机；生产 nil = time.Now）。
@@ -130,7 +130,7 @@ type Dispatcher struct {
 	// （FromPlugin 兼容层），保证未装配登记簿的测试/嵌入式调用仍可执行。
 	harnesses *harness.Registry
 	// lazyHarness 惰性兼容包装缓存（key = 插件名；与 harnesses 未命中时兜底）。
-	lazyHarness sync.Map
+	lazyHarness container.Map[string, harness.Harness]
 }
 
 // WithHarnesses 注入 Harness 登记簿（bootstrap 装配；不影响 native 链路）。
@@ -188,11 +188,11 @@ func newDispatcher(reg *Registry, log logx.Logger, clock func() time.Time) *Disp
 // breakerFor 返回某插件的熔断器。
 func (d *Dispatcher) breakerFor(name string) breaker.GenBreaker {
 	if v, ok := d.breakers.Load(name); ok {
-		return v.(breaker.GenBreaker)
+		return v
 	}
 	gb := newGenBreaker(name, d.brkOpts...)
 	actual, _ := d.breakers.LoadOrStore(name, gb)
-	return actual.(breaker.GenBreaker)
+	return actual
 }
 
 // Registry 暴露注册表（workflow 加载仓库配置后做信任边界解析用）。

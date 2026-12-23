@@ -2,9 +2,11 @@ package obs
 
 import (
 	"context"
-	"github.com/prometheus/client_golang/prometheus"
-	"sync"
 	"sync/atomic"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/oekit/pkg/container"
 
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/tenant"
@@ -54,7 +56,7 @@ func AddSSEConnections(delta int) {
 
 // tenantDepths 已置数的租户集合（gauge 消零用：租户消失须归零，否则陈旧序列
 // 在 Prometheus 里永续滞留，per-tenant 告警永不清除）。
-var tenantDepths sync.Map // tenant -> struct{}
+var tenantDepths container.Map[string, struct{}] // tenant -> 已置数标记
 
 // SetTenantQueueDepths 按租户全量刷新队列深度 gauge：map 外的已见租户归零。
 // depths[tenant] = [pending, running]。采样器每轮调一次。
@@ -66,8 +68,7 @@ func SetTenantQueueDepths(depths map[string][2]int64) {
 		tasksPending.WithLabelValues(t).Set(float64(d[0]))
 		tasksRunning.WithLabelValues(t).Set(float64(d[1]))
 	}
-	tenantDepths.Range(func(k, _ any) bool {
-		t := k.(string)
+	tenantDepths.Range(func(t string, _ struct{}) bool {
 		if !seen[t] {
 			tenantDepths.Delete(t)
 			tasksPending.WithLabelValues(t).Set(0)

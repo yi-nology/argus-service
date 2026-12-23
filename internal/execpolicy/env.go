@@ -3,7 +3,8 @@ package execpolicy
 
 import (
 	"strings"
-	"sync"
+
+	"github.com/oekit/pkg/container"
 )
 
 // dangerousEnvKeys 子进程不得继承的环境变量：加载器/解释器/git 的注入面。
@@ -32,7 +33,7 @@ var dangerousEnvSet = func() map[string]struct{} {
 
 // envStrippedOnce 记录已告警过的危险键：进程内每个键只告警一次，
 // 避免长期设置 LD_LIBRARY_PATH 之类的部署按每次子进程刷屏。
-var envStrippedOnce sync.Map // key -> struct{}
+var envStrippedOnce container.Map[string, struct{}] // key -> 已告警标记
 
 // SanitizeEnv 剥离危险环境变量，保留其余 KEY=VALUE 项与原顺序。
 //

@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oekit/pkg/slicex"
+
 	"github.com/yi-nology/argus/internal/domain"
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -62,8 +64,7 @@ func (d *Dispatcher) ApplyMutex(sel []Selection) (keep []Selection, notes []stri
 		groups[g] = append(groups[g], s)
 	}
 	// 组名典序遍历：注记输出稳定（同输入必同输出）。
-	names := mapsKeys(groups)
-	slices.Sort(names)
+	names := slicex.SortedKeys(groups)
 	for _, g := range names {
 		members := groups[g]
 		// 注册表里同组未入选者（配置排除/停用/未触发）：对比面不完整注记。
@@ -148,8 +149,7 @@ func BuildABCompare(findings []domain.Finding, sel []Selection) *plugin.ABCompar
 		}
 	}
 	var rep *plugin.ABCompareReport
-	groupNames := mapsKeys(groups)
-	slices.Sort(groupNames)
+	groupNames := slicex.SortedKeys(groups)
 	for _, g := range groupNames {
 		members := groups[g]
 		slices.Sort(members)
@@ -198,15 +198,6 @@ func mutexMemberNames(members []Selection) []string {
 	out := make([]string, 0, len(members))
 	for _, m := range members {
 		out = append(out, m.Reg.Manifest.Name)
-	}
-	return out
-}
-
-// mapsKeys map 键升序快照（Go 泛型小件；避免每个调用点 import maps）。
-func mapsKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
 	}
 	return out
 }

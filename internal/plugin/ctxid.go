@@ -5,20 +5,25 @@
 // 时生成一次，随之进入每条日志字段与每个阶段 span，成为排障时的唯一主线。
 package plugin
 
-import "context"
+import (
+	"context"
 
-type ctxKeyTraceID struct{}
+	"github.com/oekit/pkg/ctxscope"
+)
+
+// taskTraceIDKey 任务 trace 根的类型化 ctx 键（命名空间防跨包碰撞）。
+var taskTraceIDKey = ctxscope.NewKey[string]("argus/plugin.task_trace_id")
 
 // WithTaskTraceID 把任务 trace 根注入 ctx（runner 在任务开跑时调用一次）。
 func WithTaskTraceID(ctx context.Context, id string) context.Context {
 	if id == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, ctxKeyTraceID{}, id)
+	return ctxscope.With(ctx, taskTraceIDKey, id)
 }
 
 // TaskTraceIDFromContext 取任务 trace 根；没有则空串（调用方按「不可用」处理）。
 func TaskTraceIDFromContext(ctx context.Context) string {
-	v, _ := ctx.Value(ctxKeyTraceID{}).(string)
+	v, _ := ctxscope.From(ctx, taskTraceIDKey)
 	return v
 }

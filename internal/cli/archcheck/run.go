@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/oekit/pkg/slicex"
 	"time"
 
 	"github.com/yi-nology/goagent-kernel/archcheck"
@@ -88,13 +90,8 @@ func readThresholdBase(path string) map[string]int {
 }
 
 func writeThresholdBase(path string, cur map[string]int) error {
-	keys := make([]string, 0, len(cur))
-	for k := range cur {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 	var b strings.Builder
-	for _, k := range keys {
+	for _, k := range slicex.SortedKeys(cur) {
 		fmt.Fprintf(&b, "%s\t%d\n", k, cur[k])
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o644)

@@ -165,7 +165,7 @@ modules:
     managed: true
   - id: execpolicy
     roots: [internal/execpolicy]
-    requires: [ext:github.com/oagentkit/tools, ext:github.com/oagentkit/goagent-kernel, ext:mvdan.cc/sh, ext:github.com/oekit/logx]
+    requires: [ext:github.com/oagentkit/tools, ext:github.com/oagentkit/goagent-kernel, ext:mvdan.cc/sh, ext:github.com/oekit/logx, ext:github.com/oekit/pkg]
     owner: argus
     managed: true
     notes: 子进程执行策略（basename 归一 + cmdpolicy 危险命令拒绝 + 危险 env 剥离；warn/enforce/off）。不是沙箱。kernel v0.73 起 cmdpolicy 归位 oagentkit/tools
@@ -257,7 +257,7 @@ modules:
     notes: OpenAPI 生成工具（D7，离线跑）；不得被 internal/** 反向 import
   - id: obs
     roots: [internal/obs]
-    requires: [ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/metrics, ext:github.com/prometheus/client_golang, ext:github.com/prometheus/client_model, plugin, storage, tenant]
+    requires: [ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/metrics, ext:github.com/oekit/pkg, ext:github.com/prometheus/client_golang, ext:github.com/prometheus/client_model, plugin, storage, tenant]
     owner: argus
     managed: true
   - id: platformcheck
