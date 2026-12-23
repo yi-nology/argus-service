@@ -24,17 +24,11 @@ func recordControlPlaneAudit(s *Store, ctx context.Context, action, detail, oper
 
 // listControlPlaneAudits 的包级实现：按 id DESC 确定性倒序，支持游标分页与关键字检索。
 func listControlPlaneAudits(s *Store, ctx context.Context, f ControlPlaneAuditFilter) ([]ControlPlaneAudit, error) {
-	maxLimit := 200
+	policy := auditListLimit
 	if f.ForExport {
-		maxLimit = 2000
+		policy = auditExportListLimit
 	}
-	limit := f.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	if limit > maxLimit {
-		limit = maxLimit
-	}
+	limit := policy.NormalizeLimit(f.Limit)
 	q := s.db.WithContext(ctx).Model(&ControlPlaneAudit{})
 	if f.Action != "" {
 		q = q.Where("action = ?", f.Action)

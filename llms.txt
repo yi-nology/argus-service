@@ -37,7 +37,7 @@
 |---|---|---|
 | internal/acpxsandbox | execpolicy, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/toolgate, ext:github.com/oagentkit/tools, osbsandbox | acpx 执行沙箱（#37）——五项 backend/gatecheck/preset/cmdpolicy/egress 的装配面（backend 归位 guardx，gatecheck/preset 归位 toolgate，cmdpolicy/acpx 归位 tools）；IsolationProcess + EgressUnrestricted 自报，不冒充容器/禁网 |
 | internal/agentstream | ext:github.com/oagentkit/runtime | agentrun 原生流式事件 → oagentkit/runtime/delta.Pacer 节流增量（纯适配层，无 internal 依赖） |
-| internal/archanalysis | execx, plugin | Archify 静态架构诊断适配（#229）——可选外置 code-analysis 前置，JS/TS/Python/Java 增量结构事实经 DataFence 注入 R4；不替代 Go AST 影响面与 R5 裁决 |
+| internal/archanalysis | execx, plugin, ext:github.com/oekit/pkg | Archify 静态架构诊断适配（#229）——可选外置 code-analysis 前置，JS/TS/Python/Java 增量结构事实经 DataFence 注入 R4；不替代 Go AST 影响面与 R5 裁决 |
 | internal/archifyclient | （无） | argus-archify 无状态渲染容器 HTTP 客户端 + SHA-256 LRU 缓存（#238）——纯 stdlib 零 internal 依赖，调用失败 fail-open 降级静态列表页 |
 | internal/argusctx | config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress | - |
 | internal/bootstrap | ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, archifyclient, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox | - |
@@ -46,7 +46,7 @@
 | internal/chaos | （无） | - |
 | internal/cli | config, egress, execx, learning, ocrshim, qconsole, storage, waitctx, ext:github.com/glebarez/sqlite, ext:github.com/mark3labs/mcp-go, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/tools/cover, ext:gorm.io/driver, ext:gorm.io/gorm, ext:gopkg.in/yaml.v3 | 单二进制子命令入口（服务启动仍在仓根 main.go） |
 | internal/codeowners | （无） | G12 CODEOWNERS 解析与路径归属（git 语义：最后匹配行胜出）——runner 侧平台 blob 读取 + 任务 artifacts 回填 |
-| internal/codesearch | （无） | - |
+| internal/codesearch | ext:github.com/oekit/pkg | - |
 | internal/commentcmd | ext:github.com/yi-nology/go-git-platform | - |
 | internal/config | ext:github.com/oagentkit/llm, ext:github.com/oekit/core, learning, reportmode, reporttmpl | - |
 | internal/dispatch | domain, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, harness, learning, plugin, obs | - |

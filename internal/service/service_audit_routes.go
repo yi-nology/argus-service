@@ -15,6 +15,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	mw "github.com/oekit/middleware"
+	"github.com/oekit/pkg/pagination"
 
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -111,13 +112,8 @@ func queryConsoleAudits(s *Service, ctx context.Context, f storage.ControlPlaneA
 	if s.Store == nil {
 		return nil, http.StatusServiceUnavailable
 	}
-	pageSize := f.Limit
-	if pageSize <= 0 {
-		pageSize = 50
-	}
-	if pageSize > 199 {
-		pageSize = 199 // 留 1 条探针位用于准确判定 has_more
-	}
+	// 留 1 条探针位用于准确判定 has_more：缺省 50 / 上限 199 / 超限钳到上限。
+	pageSize := pagination.Policy{DefaultPageSize: 50, MaxPageSize: 199}.NormalizeLimit(f.Limit)
 	f.Limit = pageSize + 1
 	rows, err := s.Store.ListControlPlaneAudits(ctx, f)
 	if err != nil {

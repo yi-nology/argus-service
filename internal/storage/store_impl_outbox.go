@@ -112,9 +112,7 @@ func appendOutboxEvent(s *Store, ctx context.Context, ev progress.Event) (uint64
 
 // listOutboxEvents 的包级实现（转发壳见原文件）。
 func listOutboxEvents(s *Store, ctx context.Context, afterID int64, limit int) ([]OutboxRow, error) {
-	if limit <= 0 {
-		limit = 200
-	}
+	limit = listPageDefault200Unbounded.NormalizeLimit(limit)
 	var rows []OutboxEvent
 	err := s.quietDB().WithContext(ctx).
 		Where("id > ?", afterID).Order("id ASC").Limit(limit).Find(&rows).Error

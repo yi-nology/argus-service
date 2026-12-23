@@ -150,12 +150,7 @@ func taskCountsByTenant(s *Store, ctx context.Context) (map[string][2]int64, err
 
 // listTasks 的包级实现（转发壳见原文件）。
 func listTasks(s *Store, ctx context.Context, status string, limit int) ([]Task, error) {
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 100 {
-		limit = 100
-	}
+	limit = listPage20Max100Clamp.NormalizeLimit(limit)
 	q := s.quietDB().WithContext(ctx).
 		Select("id", "kind", "platform", "owner", "repo", "number", "head_sha", "event_type",
 			"status", "verdict", "runner_id", "summary_comment_id", "tokens_used", "artifacts_json",
@@ -205,13 +200,7 @@ func applyTaskListFilter(q *gorm.DB, f TaskListFilter) *gorm.DB {
 
 // clampTaskListLimit 清单 limit 收口（0→20，>100→100）。
 func clampTaskListLimit(limit int) int {
-	if limit <= 0 {
-		return 20
-	}
-	if limit > 100 {
-		return 100
-	}
-	return limit
+	return listPage20Max100Clamp.NormalizeLimit(limit)
 }
 
 // listTasksFiltered 的包级实现（v8.8.2 控制台筛选面）。
@@ -226,12 +215,7 @@ func listTasksFiltered(s *Store, ctx context.Context, f TaskListFilter) ([]Task,
 
 // listTasksByPR 的包级实现（转发壳见原文件）。
 func listTasksByPR(s *Store, ctx context.Context, platform, owner, repo, number string, limit int) ([]Task, error) {
-	if limit <= 0 {
-		limit = 5
-	}
-	if limit > 50 {
-		limit = 50
-	}
+	limit = listPage5Max50Clamp.NormalizeLimit(limit)
 	var out []Task
 	err := s.quietDB().WithContext(ctx).
 		Select("id", "kind", "platform", "owner", "repo", "number", "head_sha", "event_type",
@@ -263,9 +247,7 @@ func findReportByHead(s *Store, ctx context.Context, headSHA, platform, owner, r
 
 // findReportsByHead 的包级实现（转发壳见原文件）。
 func findReportsByHead(s *Store, ctx context.Context, headSHA string, limit int) ([]Task, error) {
-	if limit <= 0 || limit > 20 {
-		limit = 10
-	}
+	limit = listPage10Max20Fallback.NormalizeLimit(limit)
 	var ts []Task
 	err := s.quietDB().WithContext(ctx).
 		Where("head_sha = ? AND status = ? AND report != ''", headSHA, StatusDone).

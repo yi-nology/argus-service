@@ -151,9 +151,7 @@ func requeueWebhookDelivery(s *Store, ctx context.Context, id string, now time.T
 }
 
 func listWebhookDeliveries(s *Store, ctx context.Context, status, subscriptionID string, limit int) ([]WebhookOutDelivery, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
+	limit = listPage50Max200Fallback.NormalizeLimit(limit)
 	q := s.db.WithContext(ctx).Order("created_at DESC").Limit(limit)
 	if status != "" {
 		q = q.Where("status = ?", status)

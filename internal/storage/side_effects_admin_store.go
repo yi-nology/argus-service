@@ -61,9 +61,7 @@ func (s *Store) SideEffectAdmin() *SideEffectAdminStore {
 // UTC 存储串混比会错位（CI TZ=UTC 与本地 UTC+8 结果曾相反，测试侥幸绿抓获）。
 func (a *SideEffectAdminStore) ListUncertain(ctx context.Context, olderThan time.Time, limit int) ([]UncertainSideEffect, error) {
 	s := a.core
-	if limit <= 0 {
-		limit = defaultUncertainListLimit
-	}
+	limit = uncertainListLimit.NormalizeLimit(limit)
 	var rows []UncertainSideEffect
 	err := s.db.WithContext(ctx).
 		Model(&sideEffectRow{}).
@@ -115,12 +113,7 @@ func (a *SideEffectAdminStore) ResolveUncertainKey(ctx context.Context, key stri
 // 按到期时间升序（最快过期的先被看见）。limit<=0 取 50，最大 200。只读。
 func (a *SideEffectAdminStore) ListActiveLeases(ctx context.Context, limit int) ([]SideEffectLease, error) {
 	s := a.core
-	if limit <= 0 {
-		limit = defaultActiveLeaseLimit
-	}
-	if limit > maxActiveLeaseLimit {
-		limit = maxActiveLeaseLimit
-	}
+	limit = activeLeaseListLimit.NormalizeLimit(limit)
 	now := s.now()
 	var rows []SideEffectLease
 	err := s.db.WithContext(ctx).

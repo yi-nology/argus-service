@@ -201,9 +201,7 @@ func findingHistoryByFiles(s *Store, ctx context.Context, platform, owner, repo 
 
 // searchFindingsHistory 的包级实现（转发壳见原文件）。
 func searchFindingsHistory(s *Store, ctx context.Context, platform, owner, repo, query string, limit int) ([]FindingHistoryItem, error) {
-	if limit <= 0 || limit > 50 {
-		limit = 10
-	}
+	limit = listPage10Max50Fallback.NormalizeLimit(limit)
 	q := s.db.WithContext(ctx).Where("platform = ? AND owner = ? AND repo = ?", platform, owner, repo)
 	if query != "" {
 		like := "%" + query + "%"

@@ -79,9 +79,7 @@ func updateWebhookInboundPayloadOutcome(s *Store, ctx context.Context, id, taskI
 }
 
 func listWebhookInboundPayloads(s *Store, ctx context.Context, platform string, since time.Time, limit int) ([]WebhookInboundPayload, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
+	limit = listPage50Max200Fallback.NormalizeLimit(limit)
 	q := s.db.WithContext(ctx).Order("received_at DESC").Limit(limit)
 	if platform != "" {
 		q = q.Where("platform = ?", platform)

@@ -21,7 +21,7 @@ modules:
     notes: OpenSandbox 远端沙箱执行面（#37 C2 补格）——任务式后端照抄（宿主抄它）+ pkgprocx.Executor 沙箱实现（agent 整链进沙箱）；隔离/出站自报随部署形态走
   - id: archanalysis
     roots: [internal/archanalysis]
-    requires: [execx, plugin]
+    requires: [execx, plugin, ext:github.com/oekit/pkg]
     owner: argus
     managed: true
     notes: Archify 静态架构诊断适配（#229）——可选外置 code-analysis 前置，JS/TS/Python/Java 增量结构事实经 DataFence 注入 R4；不替代 Go AST 影响面与 R5 裁决
@@ -112,7 +112,7 @@ modules:
     notes: rag.KnowledgeService 租户过滤装饰器（#84/#92）——装配单点在 bootstrap.buildKnowledge 出口
   - id: codesearch
     roots: [internal/codesearch]
-    requires: []
+    requires: [ext:github.com/oekit/pkg]
     owner: argus
     managed: true
   - id: codeowners

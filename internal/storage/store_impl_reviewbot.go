@@ -85,10 +85,7 @@ func listReviewBots(s *Store, ctx context.Context, f ListReviewBotsFilter) ([]Re
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	limit := f.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
+	limit := listPage50Max200Fallback.NormalizeLimit(f.Limit)
 	if f.Offset < 0 {
 		f.Offset = 0
 	}
@@ -235,9 +232,7 @@ func listReviewBotVersions(s *Store, ctx context.Context, botID string, limit, o
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
+	limit = listPage50Max200Fallback.NormalizeLimit(limit)
 	if offset < 0 {
 		offset = 0
 	}
