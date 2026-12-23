@@ -121,13 +121,15 @@ func TestHealthVersionWrapSmoke(t *testing.T) {
 		mw.WithSkipPaths("/mcp"),
 	))
 	okCheck := func(context.Context) error { return nil }
-	h.GET("/healthz", health.PingHandler)
-	h.GET("/readyz", health.NewHealthHandler(health.WithCheckers(
-		health.NamedChecker("db", okCheck), health.NamedChecker("llm", okCheck))))
-	h.GET("/readyz-bad", health.NewHealthHandler(health.WithCheckers(
+	// 与 main.go 同构：oekit middleware v0.34 起取消响应体 sniffing，health 自写信封
+	// 必须显式声明跳过包壳（skipResponseEnvelope 调 mw.SkipResponseWrap）。
+	h.GET("/healthz", skipResponseEnvelope(health.PingHandler))
+	h.GET("/readyz", skipResponseEnvelope(health.NewHealthHandler(health.WithCheckers(
+		health.NamedChecker("db", okCheck), health.NamedChecker("llm", okCheck)))))
+	h.GET("/readyz-bad", skipResponseEnvelope(health.NewHealthHandler(health.WithCheckers(
 		health.NamedChecker("db", okCheck),
-		health.NamedChecker("llm", func(context.Context) error { return errors.New("llm unreachable") }))))
-	h.GET("/version", versionh.Handler)
+		health.NamedChecker("llm", func(context.Context) error { return errors.New("llm unreachable") })))))
+	h.GET("/version", skipResponseEnvelope(versionh.Handler))
 	h.GET("/bare", func(ctx context.Context, c *app.RequestContext) {
 		c.JSON(consts.StatusOK, map[string]any{"message": "pong"})
 	})

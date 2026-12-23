@@ -6,6 +6,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -127,6 +128,21 @@ func TestPurgeTenantCascade(t *testing.T) {
 	var n int64
 	if err := s.db.Model(&QASession{}).Where("tenant_id = ?", "acme").Count(&n).Error; err != nil || n != 0 {
 		t.Fatalf("acme 会话应已清除: n=%d err=%v", n, err)
+	}
+}
+
+// TestBareTableTenantFailClosed gormx v0.22 起裸 Table 查询/修改在 ctx 未声明
+// 租户且未显式 WithoutScope 时 fail-closed（ErrNoTenant）——防跨租户旁路；
+// PurgeTenant 自己拼 tenant_id 谓词，必须显式走 WithoutScope 逃生门。
+func TestBareTableTenantFailClosed(t *testing.T) {
+	s := openTestStore(t)
+	var n int64
+	err := s.db.WithContext(context.Background()).Table("tasks").Count(&n).Error
+	if err == nil || !errors.Is(err, tenant.ErrNoTenant) {
+		t.Fatalf("裸 Table + 无租户声明应 ErrNoTenant，got %v", err)
+	}
+	if err := s.db.WithContext(tenant.WithoutScope(context.Background())).Table("tasks").Count(&n).Error; err != nil {
+		t.Fatalf("显式 WithoutScope 应放行: %v", err)
 	}
 }
 

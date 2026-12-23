@@ -5,8 +5,9 @@
 // 级联只能逐表清（审计票 #109 的现状列），本工具把「逐表手写」收敛为单一入口
 // + 表清单与 tenantBackfillTables 同源（加列即自动纳入清理面）。
 //
-// 谓词口径：Table 裸表形态——租户/软删回调只认 Model schema，裸 Table 天然
-// 绕过（Where 只认本函数的 tenant_id 条件，软删行一并物理清除，正是退约语义）。
+// 谓词口径：Table 裸表形态 + 显式 tenant.WithoutScope(ctx)。gormx v0.22 起
+// 租户回调对无 schema/裸 Table 语句 fail-closed（ErrNoTenant），必须显式声明
+// 逃生门；本函数自己拼 tenant_id 条件，且刻意连同软删行一起物理清除（退约语义）。
 //
 // 事务形态：逐表单 DELETE（不跨表事务）——退约清理是低频运维操作，单表语句
 // 失败留已清表计数供人工续跑；跨表大事务反而长锁写通道（SQLite 队头阻塞）。
@@ -16,6 +17,8 @@ package storage
 import (
 	"context"
 	"fmt"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // purgeTargets 租户业务表清单（裸表名，逐条单 DELETE）。
@@ -61,6 +64,11 @@ var purgeExcluded = map[string]string{
 
 // purgeTenant 的包级实现（转发壳见原文件）。
 func purgeTenant(s *Store, ctx context.Context, tenantID string, dryRun bool) (map[string]int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// 跨租户运维逃生门：本函数显式拼 tenant_id 谓词，无需回调再注入。
+	ctx = tenant.WithoutScope(ctx)
 	out := map[string]int64{}
 	err := s.withWrite(func() error {
 		for _, table := range purgeTargets {

@@ -393,17 +393,28 @@ func startHTTP(app *oekitbootstrap.App, cfg *config.Config, log logx.Logger,
 	log.Info("argus.boot.http_ready", "addr", cfg.Addr, "version", version)
 }
 
+// skipResponseEnvelope 包装自写统一信封的 handler，显式声明跳过 ResponseMiddleware 包壳
+// （oekit middleware v0.34 起仅认显式标记，不再嗅探响应体是否含 code 字段）。
+func skipResponseEnvelope(next app.HandlerFunc) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		mw.SkipResponseWrap(c)
+		next(ctx, c)
+	}
+}
+
 // register 自定义路由：健康检查 / 指标 / MCP+A2A 占位（§5 路由表 v3.0 部分 + §9.2 方向 B 占位）。
 func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, svc *service.Service) {
 	register(h) // hz 生成路由（idl/argus.thrift 声明的全部业务面，v3.188.0 起含收编路由）
 
 	// 存活（v3.147.0：oekit hertz/health PingHandler，统一信封；进程级存活，零依赖检查）
-	h.GET("/healthz", health.PingHandler)
+	// oekit middleware v0.34 起取消「含 code 字段即不包装」的嗅探，健康端点自写信封
+	// 需显式声明跳过包装（否则被 ResponseMiddleware 二次包壳）。
+	h.GET("/healthz", skipResponseEnvelope(health.PingHandler))
 
 	// 就绪（/readyz）：仅校验本进程核心硬依赖（db 连通性 + 严格模式下在飞唯一防线）。
 	// 外部 LLM 端点可达性已解耦到 /health/deps 与 argus_llm_reachable Gauge，
 	// 避免上游 LLM 短暂抖动触发 K8s 摘除所有 Pod 导致控制台与 Webhook 全站 503。
-	h.GET("/readyz", health.NewHealthHandler(
+	h.GET("/readyz", skipResponseEnvelope(health.NewHealthHandler(
 		health.WithCheckers(
 			health.NamedChecker("db", func(ctx context.Context) error { return store.Ping(ctx) }),
 			// v6.12 P1：严格模式下复核在飞唯一防线存在性（评估「约束缺失不应
@@ -419,7 +430,7 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 			}),
 		),
 		health.WithCheckTimeout(5*time.Second),
-	))
+	)))
 
 	// 依赖诊断面（只读，不阻断 Pod Readiness，不回显 URL/凭据）。
 	h.GET("/health/deps", func(ctx context.Context, c *app.RequestContext) {
@@ -447,7 +458,7 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 
 	// 版本端点（v3.147.0，oekit versionh）：core/version 的 ldflags 注入值 + 运行时
 	// uptime；自带 code/trace_id 信封，不会被 ResponseMiddleware 重复包裹。
-	h.GET("/version", versionh.Handler)
+	h.GET("/version", skipResponseEnvelope(versionh.Handler))
 
 	// Prometheus（ekit：挂 metrics.Registry——obs.Init 已补齐 go/process 收集器；
 	// MetricsHandlerFor 内部完成 RequestContext→http.ResponseWriter 适配）。
