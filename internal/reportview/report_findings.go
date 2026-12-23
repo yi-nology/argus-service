@@ -55,7 +55,7 @@ func renderFindingItem(b *strings.Builder, r Report, f domain.Finding) {
 	if fp == "" {
 		fp = plugin.Fingerprint(f.File, f.Comment, f.Line)
 	}
-	fp = fp[:8]
+	fp = shortFingerprint(fp)
 	fpnote := fmt.Sprintf("（fp:%s）", fp)
 	if r.FixHint {
 		fpnote = fmt.Sprintf("（fp:%s，修复：`@argus fix fp:%s`）", fp, fp)
@@ -78,6 +78,16 @@ func renderFindingItem(b *strings.Builder, r Report, f domain.Finding) {
 		fence.EscapeUntrusted(by), fpnote)
 	b.WriteString(evidenceLine(f, "  "))
 	renderSuggestedFix(b, f)
+}
+
+// shortFingerprint 指纹展示短码（前 8 rune）：直接 fp[:8] 在短指纹（历史/
+// 异常数据）上会 panic，非 ASCII 指纹还会劈裂 UTF-8——按 rune 安全截断。
+func shortFingerprint(fp string) string {
+	rs := []rune(fp)
+	if len(rs) <= 8 {
+		return fp
+	}
+	return string(rs[:8])
 }
 
 func renderSuggestedFix(b *strings.Builder, f domain.Finding) {

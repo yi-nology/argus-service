@@ -82,6 +82,13 @@ func (f *AuditForwarder) run() {
 				}
 			}
 		}
+		if url == "" {
+			// 该租户未命中路由且无全局端点：明确告警后丢弃（不再构造空 URL 请求）。
+			if f.log != nil {
+				f.log.Warn("argus.audit.forward_dropped_no_endpoint", "tenant", ev["tenant"])
+			}
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 		if err != nil {

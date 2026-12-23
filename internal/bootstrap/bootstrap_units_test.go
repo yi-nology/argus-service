@@ -343,3 +343,20 @@ func TestNewBuiltinAgentModelPaths(t *testing.T) {
 		t.Fatal("有模型不应返回 unavailablePlugin")
 	}
 }
+
+// TestHasTenantAuditRoute 租户审计覆盖判定：无 profile/仅全局空/有覆盖分别验证。
+func TestHasTenantAuditRoute(t *testing.T) {
+	if hasTenantAuditRoute(&config.Config{}) {
+		t.Fatal("空配置应为 false")
+	}
+	cfg := &config.Config{TenantProfiles: map[string]config.TenantProfile{
+		"t1": {},
+	}}
+	if hasTenantAuditRoute(cfg) {
+		t.Fatal("profile 无 audit_webhook 应为 false")
+	}
+	cfg.TenantProfiles["t2"] = config.TenantProfile{AuditWebhook: config.TenantEndpoint{URL: "https://siem.example/hook"}}
+	if !hasTenantAuditRoute(cfg) {
+		t.Fatal("存在租户审计覆盖应为 true")
+	}
+}

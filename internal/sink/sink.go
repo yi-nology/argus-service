@@ -98,8 +98,23 @@ type Finding struct {
 	By           string `json:"by,omitempty"`
 }
 
-// Enabled 是否已配置上报端点。
-func (r *Reporter) Enabled() bool { return r != nil && r.URL != "" }
+// Enabled 是否已配置上报端点：全局 URL 或任一租户路由 URL 非空即启用。
+// 此前只看全局 URL——「全局空 + 只有租户路由」（buildSinkReporter 允许的
+// 形态）会被 runner 整段跳过，租户上报静默丢失。
+func (r *Reporter) Enabled() bool {
+	if r == nil {
+		return false
+	}
+	if r.URL != "" {
+		return true
+	}
+	for _, rt := range r.Routes {
+		if rt.URL != "" {
+			return true
+		}
+	}
+	return false
+}
 
 // BuildPayload 从审查输出组装上报契约。
 // findings 取合并且带规范指纹的条目（Merger 写定 FP；无 FP 的旧数据照报，对端兜底）。
@@ -140,6 +155,9 @@ func (r *Reporter) Report(ctx context.Context, payload *Payload) {
 		if rt, ok := r.Routes[tid]; ok && rt.URL != "" {
 			url, token = rt.URL, rt.Token
 		}
+	}
+	if url == "" {
+		return // 该租户未命中路由且无全局端点：静默跳过（不发空 URL 请求）
 	}
 	async.GoSafeLabeled("argus.sink.report", func() { r.report(payload, url, token) }) // GoSafe：panic 转留痕不进程死（v5.4.2）
 }

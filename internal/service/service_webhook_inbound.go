@@ -106,8 +106,11 @@ func encodeInboundHeaders(h http.Header) string {
 		trimmed[k] = vals
 		probe, perr := json.Marshal(trimmed)
 		if perr != nil || len(probe) > inboundHeadersCap {
+			// 该 key 放不下就跳过它继续尝试后面的 key（continue 而非 break）：
+			// 字典序靠前的大头（如 X-Big）不能连累排在后面的签名/事件头，
+			// 否则重放时缺 X-Hub-Signature-256 无法复验。
 			delete(trimmed, k)
-			break
+			continue
 		}
 	}
 	b, err = json.Marshal(trimmed)

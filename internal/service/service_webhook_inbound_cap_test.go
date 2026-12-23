@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -65,5 +66,28 @@ func TestRecordInboundPayloadByteCap(t *testing.T) {
 	}
 	if len(row.Payload) > 200 || !utf8.ValidString(row.Payload) {
 		t.Fatalf("payload 字节上限/UTF-8 破坏: len=%d valid=%v", len(row.Payload), utf8.ValidString(row.Payload))
+	}
+}
+
+// TestEncodeInboundHeadersKeepsSignatureAfterOversizedKey 字典序靠前的大头
+// 放不下时只跳过该头，不能放弃后续头（keep X-Hub-Signature-256 供重放复验）。
+func TestEncodeInboundHeadersKeepsSignatureAfterOversizedKey(t *testing.T) {
+	h := http.Header{}
+	// 填充足够多大头把预算顶满（每值 1024，上限 64KiB）。
+	for i := range 80 {
+		k := fmt.Sprintf("X-Fill-%03d", i)
+		h.Set(k, strings.Repeat("v", 1024))
+	}
+	// 字典序在签名头之前的极大头：截到单值上限 8KiB 后仍可能放不下。
+	h.Set("X-Zz-Big", strings.Repeat("b", 200*1024))
+	// 签名头字典序靠后且很小：continue 策略应保留它。
+	h.Set("X-Hub-Signature-256", "sha256=deadbeef")
+	js := encodeInboundHeaders(h)
+	if len(js) > inboundHeadersCap {
+		t.Fatalf("headers_json 超上限: %d > %d", len(js), inboundHeadersCap)
+	}
+	got := decodeInboundHeaders(js)
+	if got.Get("X-Hub-Signature-256") != "sha256=deadbeef" {
+		t.Fatalf("裁剪后应保留签名头，got=%q (keys=%d)", got.Get("X-Hub-Signature-256"), len(got))
 	}
 }

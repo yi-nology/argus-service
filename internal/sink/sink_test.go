@@ -296,3 +296,36 @@ func TestReportRouteTokenAuthorization(t *testing.T) {
 		t.Fatalf("路由 token 形态 Authorization = %v, want Bearer route-secret", got)
 	}
 }
+
+// TestReporterTenantRouteOnlyEnabledAndReports 仅租户路由（全局 URL 空）形态：
+// Enabled 必须为 true（否则 runner 整段跳过），Report 命中路由正常送达；
+// 未命中路由且无全局端点时静默跳过不 panic。
+func TestReporterTenantRouteOnlyEnabledAndReports(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+	r := &Reporter{Log: logx.Nop(), Routes: map[string]Route{
+		"tenant-a": {URL: srv.URL + "/tenant"},
+	}}
+	if !r.Enabled() {
+		t.Fatal("仅租户路由形态 Enabled 应为 true")
+	}
+	r.Report(tenant.NewContext(context.Background(), "tenant-a"), &Payload{ArgusTaskID: "t1"})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && hits.Load() == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("租户路由应收到 1 次上报, got %d", hits.Load())
+	}
+	// 未命中路由且全局空：跳过（不发请求）。
+	r.Report(context.Background(), &Payload{ArgusTaskID: "t2"})
+	time.Sleep(100 * time.Millisecond)
+	if hits.Load() != 1 {
+		t.Fatalf("无可用端点不应发请求, got %d", hits.Load())
+	}
+}

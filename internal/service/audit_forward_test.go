@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,5 +77,43 @@ func TestAuditForwarderStatusNon2xxWarns(t *testing.T) {
 	defer lg.mu.Unlock()
 	if len(lg.warns) == 0 || !strings.Contains(lg.warns[0], "forward_failed") {
 		t.Fatalf("告警消息名不符：%v", lg.warns)
+	}
+}
+
+// TestAuditForwarderTenantRouteOnly 仅租户路由形态（全局 URL 空）仍能外送；
+// 未命中路由时明确告警后丢弃，不构造空 URL 请求。
+func TestAuditForwarderTenantRouteOnly(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	lg := &captureLogger{}
+	f := NewAuditForwarder("", "", lg)
+	f.Routes = map[string]TenantRoute{"tenant-a": {URL: srv.URL}}
+	f.send("tenant", "tenant-a", "k", "v")
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && hits.Load() == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("租户路由应收到 1 次外送, got %d", hits.Load())
+	}
+	f.send("tenant", "other", "k", "v")
+	for time.Now().Before(time.Now().Add(2*time.Second)) && len(f.ch) > 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(150 * time.Millisecond)
+	lg.mu.Lock()
+	defer lg.mu.Unlock()
+	found := false
+	for _, w := range lg.warns {
+		if strings.Contains(w, "forward_dropped_no_endpoint") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("无端点租户事件应记 forward_dropped_no_endpoint 告警: %v", lg.warns)
 	}
 }

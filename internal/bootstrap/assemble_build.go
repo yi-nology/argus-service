@@ -182,7 +182,9 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 	// 审计外送（v3.137.0，SIEM 对接旁路）：URL 配置时包一层转发 logger，
 	// audit.event 本地留痕之外再 POST JSON 一份；未配置 = 原样。
 	auditLoggerIn := log
-	if cfg.AuditWebhookURL != "" {
+	// 触发条件：全局 URL 或任一租户 profile 配了 audit_webhook 覆盖。
+	// 此前只看全局 URL——仅配租户审计端点时从未包装 logger，租户外送静默失效。
+	if cfg.AuditWebhookURL != "" || hasTenantAuditRoute(cfg) {
 		fwd := service.NewAuditForwarder(cfg.AuditWebhookURL, cfg.AuditWebhookToken, log)
 		// 租户路由（#97）：profile 配了 audit_webhook 覆盖的租户逐条登记。
 		for tid, prof := range cfg.TenantProfiles {
@@ -191,9 +193,20 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 			}
 		}
 		auditLoggerIn = fwd.Wrap(log)
-		log.Info("argus.boot.audit_forward_enabled", "endpoint_set", true)
+		log.Info("argus.boot.audit_forward_enabled", "endpoint_set", cfg.AuditWebhookURL != "",
+			"tenant_routes", len(fwd.Routes))
 	}
 	return audit.New(auditLoggerIn, "argus-audit")
+}
+
+// hasTenantAuditRoute 是否存在任一配置了 audit_webhook 覆盖的租户 profile。
+func hasTenantAuditRoute(cfg *config.Config) bool {
+	for _, prof := range cfg.TenantProfiles {
+		if prof.AuditWebhook.URL != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // buildHarnessRegistry 把装配期插件登记为 Harness（V13.1）：delegated/外部
