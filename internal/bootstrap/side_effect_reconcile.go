@@ -12,6 +12,7 @@ import (
 
 	oekitbootstrap "github.com/oekit/bootstrap"
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/envx"
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/effect"
@@ -25,10 +26,7 @@ const envSideEffectReconcile = "ARGUS_SIDEEFFECT_RECONCILE"
 // 回落 1m；显式 0/负值原样返回（供调用方关闭）。
 func sideEffectReconcileInterval(log logx.Logger) time.Duration {
 	raw := strings.TrimSpace(os.Getenv(envSideEffectReconcile))
-	if raw == "" {
-		return effect.DefaultReconcileInterval
-	}
-	d, err := time.ParseDuration(raw)
+	d, err := envx.Duration(envSideEffectReconcile, effect.DefaultReconcileInterval)
 	if err != nil {
 		if log != nil {
 			log.Warn("argus.boot.sideeffect_reconcile_interval_invalid",

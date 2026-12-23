@@ -4,14 +4,14 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	mw "github.com/oekit/middleware"
+	"github.com/oekit/pkg/ctxscope"
+	"github.com/oekit/pkg/encoding"
 )
 
 // BearerMiddleware 🔒 路由的 Bearer 静态 token 校验（§5；webhook 不挂，靠平台签名）。
@@ -132,30 +132,30 @@ func requiredScope(method, path string) string {
 }
 
 // scopeKey 请求鉴权 scope 的 ctx 键（BearerMiddleware 写入，工具级二次判定读取）。
-type scopeKey struct{}
+var scopeKey = ctxscope.NewKey[string]("argus/service.scope")
 
 // ContextWithScope 把鉴权授予的 scope 写入 ctx（v3.128.0 scope 透传）。
 func ContextWithScope(ctx context.Context, scope string) context.Context {
-	return context.WithValue(ctx, scopeKey{}, scope)
+	return ctxscope.With(ctx, scopeKey, scope)
 }
 
 // ScopeFromContext 取请求的鉴权 scope；未鉴权路径返回空串（fail-closed 判据）。
 func ScopeFromContext(ctx context.Context) string {
-	s, _ := ctx.Value(scopeKey{}).(string)
+	s, _ := ctxscope.From(ctx, scopeKey)
 	return s
 }
 
 // tokenFPKey 请求 token 指纹的 ctx 键（v3.137.0 取证面）。
-type tokenFPKey struct{}
+var tokenFPKey = ctxscope.NewKey[string]("argus/service.token_fp")
 
 // ContextWithTokenFP 写入请求 token 指纹（sha256 前 8 字节 hex，非原 token）。
 func ContextWithTokenFP(ctx context.Context, fp string) context.Context {
-	return context.WithValue(ctx, tokenFPKey{}, fp)
+	return ctxscope.With(ctx, tokenFPKey, fp)
 }
 
 // TokenFPFromContext 取请求 token 指纹（内部路径无 token = 空串）。
 func TokenFPFromContext(ctx context.Context) string {
-	s, _ := ctx.Value(tokenFPKey{}).(string)
+	s, _ := ctxscope.From(ctx, tokenFPKey)
 	return s
 }
 
@@ -175,8 +175,7 @@ func (s *Service) tokenRateOK(ctx context.Context, rawToken string) bool {
 
 // tokenHash 限速键指纹（不把原始 token 放 map 键）。
 func tokenHash(tok string) string {
-	sum := sha256.Sum256([]byte(tok))
-	return hex.EncodeToString(sum[:8])
+	return encoding.Sha256(tok)[:16] // 前 8 字节 hex = 16 字符
 }
 
 // ---------- TaskAPI ----------

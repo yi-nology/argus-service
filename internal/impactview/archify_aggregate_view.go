@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oekit/pkg/slicex"
+
 	"github.com/yi-nology/argus/internal/domain"
 )
 
@@ -212,12 +214,7 @@ func archifyGroupLabel(key string, used map[string]int) string {
 }
 
 func sortedKeysOf(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slicex.SortedKeys(m)
 }
 
 func archifyAggregatedConnections(edges []Edge, cmp *ImpactCompare, nodeComp map[string]string,

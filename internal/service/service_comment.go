@@ -4,6 +4,7 @@ import (
 	"context"
 
 	datacache "github.com/oekit/data/cache"
+	"github.com/oekit/pkg/ctxscope"
 
 	"github.com/yi-nology/go-git-platform/model"
 
@@ -45,14 +46,14 @@ func (s *Service) answerComment(ctx context.Context, ev *model.NormalizedEvent,
 
 // deliveryIDKey 回帖出口回填投递账本的 ctx 关联键（P2-03 #14）：HandleComment
 // 准入后写入，postCommentReply/postQAError 读取——避免给全部指令分派链路穿参。
-type deliveryIDKey struct{}
+var deliveryIDKey = ctxscope.NewKey[string]("argus/service.delivery_id")
 
 func contextWithDeliveryID(ctx context.Context, delivery string) context.Context {
-	return context.WithValue(ctx, deliveryIDKey{}, delivery)
+	return ctxscope.With(ctx, deliveryIDKey, delivery)
 }
 
 func deliveryIDFromContext(ctx context.Context) string {
-	s, _ := ctx.Value(deliveryIDKey{}).(string)
+	s, _ := ctxscope.From(ctx, deliveryIDKey)
 	return s
 }
 

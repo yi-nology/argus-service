@@ -24,6 +24,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	mw "github.com/oekit/middleware"
+	"github.com/oekit/pkg/ctxscope"
 	"github.com/oekit/pkg/stringx"
 
 	"github.com/yi-nology/argus/internal/storage"
@@ -137,20 +138,20 @@ func decodeInboundHeaders(s string) http.Header {
 	return h
 }
 
-type inboundRecordKey struct{}
+var inboundRecordKey = ctxscope.NewKey[string]("argus/service.inbound_record_id")
 
 func withInboundRecordID(ctx context.Context, id string) context.Context {
 	if id == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, inboundRecordKey{}, id)
+	return ctxscope.With(ctx, inboundRecordKey, id)
 }
 
 func inboundRecordIDFromContext(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
-	id, _ := ctx.Value(inboundRecordKey{}).(string)
+	id, _ := ctxscope.From(ctx, inboundRecordKey)
 	return id
 }
 

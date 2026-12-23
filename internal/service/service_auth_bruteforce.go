@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oekit/pkg/ctxscope"
+
 	"github.com/yi-nology/argus/internal/storage"
 )
 
@@ -16,11 +18,11 @@ type ClientMeta struct {
 	UserAgent string
 }
 
-type clientMetaKey struct{}
+var clientMetaKey = ctxscope.NewKey[ClientMeta]("argus/service.client_meta")
 
 // ContextWithClientMeta 注入客户端 IP 与 User-Agent。
 func ContextWithClientMeta(ctx context.Context, m ClientMeta) context.Context {
-	return context.WithValue(ctx, clientMetaKey{}, m)
+	return ctxscope.With(ctx, clientMetaKey, m)
 }
 
 // ClientMetaFromContext 提取客户端元信息（缺失返回零值）。
@@ -28,7 +30,7 @@ func ClientMetaFromContext(ctx context.Context) ClientMeta {
 	if ctx == nil {
 		return ClientMeta{}
 	}
-	m, _ := ctx.Value(clientMetaKey{}).(ClientMeta)
+	m, _ := ctxscope.From(ctx, clientMetaKey)
 	return m
 }
 

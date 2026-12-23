@@ -2,10 +2,10 @@
 package harness
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
+
+	"github.com/oekit/pkg/encoding"
 
 	"github.com/yi-nology/argus/internal/plugin"
 )
@@ -89,8 +89,7 @@ func requestDigest(req Request) string {
 		return fmt.Sprintf("%s|%s|%s/%s/%s#%s|%s", id.TaskID, id.Kind,
 			id.Platform, id.Owner, id.Repo, id.Number, id.HeadSHA)
 	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
+	return encoding.Sha256Hex(raw)
 }
 
 func stableArtifacts(arts map[string]string) map[string]string {
@@ -110,6 +109,5 @@ func stableArtifacts(arts map[string]string) map[string]string {
 }
 
 func sha256Hex(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
+	return encoding.Sha256(s)
 }

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oekit/pkg/slicex"
+
 	"github.com/yi-nology/argus/internal/domain"
 )
 
@@ -137,11 +139,7 @@ func archifyCards(s *Snapshot, opts ViewOpts, fs []domain.Finding) []ArchifyCard
 		cards = append(cards, ArchifyCard{Dot: "cyan", Title: "历史共变 Top", Items: archifyCapItems(items)})
 	}
 	if len(opts.History) > 0 {
-		files := make([]string, 0, len(opts.History))
-		for f := range opts.History {
-			files = append(files, f)
-		}
-		sort.Strings(files)
+		files := slicex.SortedKeys(opts.History)
 		items := make([]string, 0, len(files))
 		for _, f := range files {
 			h := opts.History[f]

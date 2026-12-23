@@ -15,8 +15,6 @@
 package egress
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"math"
 	"net"
 	"net/url"
@@ -28,6 +26,7 @@ import (
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/encoding"
 )
 
 // ConsentMode 同意门模式词表。
@@ -224,11 +223,10 @@ func AuditLLM(log logx.Logger, stage string, payload []byte) {
 	if log == nil {
 		return
 	}
-	sum := sha256.Sum256(payload)
 	log.Info("argus.egress.llm",
 		"stage", stage,
 		"bytes", len(payload),
-		"sha256_16", hex.EncodeToString(sum[:8]),
+		"sha256_16", encoding.Sha256Hex(payload)[:16], // 前 8 字节 hex = 16 字符
 	)
 }
 

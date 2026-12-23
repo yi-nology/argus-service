@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oekit/pkg/ctxscope"
+
 	argus "github.com/yi-nology/argus/biz/model/argus"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/tenant"
@@ -106,16 +108,16 @@ func authLogout(s *Service, ctx context.Context) (any, int) {
 }
 
 // tokenRawKey raw bearer 的 ctx 键（logout 用；登录响应 token 不回读）。
-type tokenRawKey struct{}
+var tokenRawKey = ctxscope.NewKey[string]("argus/service.token_raw")
 
 // ContextWithTokenRaw 写入原始 Bearer token（handler 在 logout 前注入）。
 func ContextWithTokenRaw(ctx context.Context, raw string) context.Context {
-	return context.WithValue(ctx, tokenRawKey{}, raw)
+	return ctxscope.With(ctx, tokenRawKey, raw)
 }
 
 // TokenRawFromContext 取原始 Bearer token。
 func TokenRawFromContext(ctx context.Context) string {
-	s, _ := ctx.Value(tokenRawKey{}).(string)
+	s, _ := ctxscope.From(ctx, tokenRawKey)
 	return s
 }
 

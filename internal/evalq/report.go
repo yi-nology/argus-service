@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"sort"
 	"strings"
 	"time"
+
+	"github.com/oekit/pkg/slicex"
 )
 
 // Options 评测跑批配置。
@@ -78,11 +79,7 @@ func Evaluate(ctx context.Context, cases []Case, rev Reviewer, opts Options) (*R
 	for _, r := range firstPass {
 		byLang[r.Language] = append(byLang[r.Language], r)
 	}
-	langs := make([]string, 0, len(byLang))
-	for lang := range byLang {
-		langs = append(langs, lang)
-	}
-	sort.Strings(langs)
+	langs := slicex.SortedKeys(byLang)
 	for _, lang := range langs {
 		rep.ByLanguage = append(rep.ByLanguage, LanguageReport{Language: lang, Metrics: Score(byLang[lang])})
 	}

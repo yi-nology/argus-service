@@ -48,7 +48,7 @@
 | internal/acpxsandbox | execpolicy, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/toolgate, ext:github.com/oagentkit/tools, osbsandbox | acpx 执行沙箱（#37）——五项 backend/gatecheck/preset/cmdpolicy/egress 的装配面（backend 归位 guardx，gatecheck/preset 归位 toolgate，cmdpolicy/acpx 归位 tools）；IsolationProcess + EgressUnrestricted 自报，不冒充容器/禁网 |
 | internal/agentstream | ext:github.com/oagentkit/runtime | agentrun 原生流式事件 → oagentkit/runtime/delta.Pacer 节流增量（纯适配层，无 internal 依赖） |
 | internal/archanalysis | execx, plugin, ext:github.com/oekit/pkg | Archify 静态架构诊断适配（#229）——可选外置 code-analysis 前置，JS/TS/Python/Java 增量结构事实经 DataFence 注入 R4；不替代 Go AST 影响面与 R5 裁决 |
-| internal/archifyclient | （无） | argus-archify 无状态渲染容器 HTTP 客户端 + SHA-256 LRU 缓存（#238）——纯 stdlib 零 internal 依赖，调用失败 fail-open 降级静态列表页 |
+| internal/archifyclient | ext:github.com/oekit/pkg | argus-archify 无状态渲染容器 HTTP 客户端 + SHA-256 LRU 缓存（#238）——纯 stdlib 零 internal 依赖，调用失败 fail-open 降级静态列表页 |
 | internal/argusctx | config, ext:github.com/oagentkit/textx, ext:github.com/oekit/data, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, plugin, tenant, egress, waitctx | - |
 | internal/bootstrap | ext:github.com/cloudwego/eino, ext:github.com/cloudwego/eino-ext, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/tools, ext:github.com/oekit/bootstrap, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oekit/timertask, ext:github.com/oekit/tracing, ext:github.com/yi-nology/agent-memory, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, acpxsandbox, adapter_acpx, adapter_builtin, adapter_cli, adapter_remote, archifyclient, argusctx, config, dispatch, dream, effect, egress, execpolicy, execx, goedges, harness, health, knowledgefilter, llmnoop, memorykernel, notify, obs, outbound, platformcheck, plugin, pollertask, poster, progress, runner, semsearch, service, sink, storage, tenant, toolpool, worker, osbsandbox, waitctx | - |
 | internal/bot | （无） | ReviewBot 配置契约（V12-a）——schema/词表/纯规则校验零 internal 依赖；harness 信任锚点校验在 service |
@@ -58,14 +58,14 @@
 | internal/codeowners | （无） | G12 CODEOWNERS 解析与路径归属（git 语义：最后匹配行胜出）——runner 侧平台 blob 读取 + 任务 artifacts 回填 |
 | internal/codesearch | ext:github.com/oekit/pkg | - |
 | internal/commentcmd | ext:github.com/yi-nology/go-git-platform | - |
-| internal/config | ext:github.com/oagentkit/llm, ext:github.com/oekit/core, learning, reportmode, reporttmpl | - |
+| internal/config | ext:github.com/oagentkit/llm, ext:github.com/oekit/core, ext:github.com/oekit/pkg, learning, reportmode, reporttmpl | - |
 | internal/dispatch | domain, ext:github.com/oagentkit/agent, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, harness, learning, plugin, obs | - |
 | internal/domain | ext:github.com/oagentkit/textx, learning | - |
 | internal/dream | ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/textx, ext:github.com/oekit/logx, learning, memorykernel, plugin, storage, tenant | - |
 | internal/effect | ext:github.com/oekit/logx, ext:github.com/yi-nology/go-git-platform, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/goagent-runtime, obs, storage, tenant | 副作用至多一次宿主包装（kernel sideeffect：幂等键+租约+栅栏+未知态，fail-soft 边界） |
-| internal/egress | ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx | LLM 出站治理（同意门/凭据双通道掩码/哈希审计） |
+| internal/egress | ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, ext:github.com/oekit/pkg | LLM 出站治理（同意门/凭据双通道掩码/哈希审计） |
 | internal/errcode | ext:github.com/oekit/pkg | API 错误码表（D3）：名字↔整数码双轨，只增不改不删；信封 code 用整数码 |
-| internal/evalq | ext:gopkg.in/yaml.v3 | - |
+| internal/evalq | ext:github.com/oekit/pkg, ext:gopkg.in/yaml.v3 | - |
 | internal/execpolicy | ext:github.com/oagentkit/tools, ext:github.com/oagentkit/goagent-kernel, ext:mvdan.cc/sh, ext:github.com/oekit/logx, ext:github.com/oekit/pkg | 子进程执行策略（basename 归一 + cmdpolicy 危险命令拒绝 + 危险 env 剥离；warn/enforce/off）。不是沙箱。kernel v0.73 起 cmdpolicy 归位 oagentkit/tools |
 | internal/execx | execpolicy, ext:github.com/oagentkit/runtime | 唯一子进程执行出口（Run/LookPath；procx 托管纪律经同包门面；入口过 execpolicy） |
 | internal/fixverifier | domain, execx, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, plugin | - |
@@ -87,7 +87,7 @@
 | internal/obs | ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oekit/metrics, ext:github.com/oekit/pkg, ext:github.com/prometheus/client_golang, ext:github.com/prometheus/client_model, plugin, storage, tenant | - |
 | internal/ocrdeleg | execx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, gitdeepen, plugin | - |
 | internal/ocrshim | adapter_cli, domain, execx, ext:github.com/mark3labs/mcp-go, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/textx, ext:github.com/oekit/logx, gitdeepen, plugin | - |
-| internal/oidc | （无） | 标准 OIDC RP 协议面（Discovery/JWKS/RS256 ID Token/PKCE/token/userinfo），纯标准库零 internal 依赖；service SSO oidc provider 消费 |
+| internal/oidc | ext:github.com/oekit/pkg | 标准 OIDC RP 协议面（Discovery/JWKS/RS256 ID Token/PKCE/token/userinfo），纯标准库零 internal 依赖；service SSO oidc provider 消费 |
 | internal/osbsandbox | ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/pkg, waitctx | OpenSandbox 远端沙箱执行面（#37 C2 补格）——任务式后端照抄（宿主抄它）+ pkgprocx.Executor 沙箱实现（agent 整链进沙箱）；隔离/出站自报随部署形态走 |
 | internal/outbound | ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oagentkit/goagent-kernel | 出站 SSRF 守卫（netguard 包装：可信/半可信两档 + warn/enforce/off；kernel v0.73 起 netguard 归位 guardx） |
 | internal/platformcheck | domain, effect, ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, plugin, tenant | G2 审查意见注解化（Checks API）：check run + annotations 三级降级（checks → commit status → 仅保留评论回帖） |

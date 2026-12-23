@@ -9,13 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/oekit/pkg/httpjson"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -271,25 +271,22 @@ func (c *Client) jwksKeys(ctx context.Context, jwksURL string, force bool) (map[
 }
 
 func (c *Client) fetchJWKs(ctx context.Context, jwksURL string, forced bool) (map[string]*rsa.PublicKey, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	res, err := c.http.Do(req)
+	resp, err := httpjson.DoRaw(ctx, c.http, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    jwksURL,
+		Header: func(h http.Header) { h.Set("Accept", "application/json") },
+	}, maxResponseBytes)
 	if err != nil {
 		return nil, fmt.Errorf("oidc: JWKS 请求失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("oidc: JWKS 响应读取失败: %w", err)
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("oidc: JWKS HTTP %d", resp.StatusCode)
 	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("oidc: JWKS HTTP %d", res.StatusCode)
+	if resp.Truncated {
+		return nil, fmt.Errorf("oidc: JWKS 响应超过 %d 字节上限", maxResponseBytes)
 	}
 	var set jwkSet
-	if err := json.Unmarshal(body, &set); err != nil {
+	if err := json.Unmarshal(resp.Body, &set); err != nil {
 		return nil, fmt.Errorf("oidc: JWKS JSON 解析失败: %w", err)
 	}
 	parsed := map[string]*rsa.PublicKey{}

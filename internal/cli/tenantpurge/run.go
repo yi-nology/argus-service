@@ -10,8 +10,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
+
+	"github.com/oekit/pkg/slicex"
 
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -60,11 +61,7 @@ func Run(args []string) int {
 		return 1
 	}
 	var total int64
-	tables := make([]string, 0, len(counts))
-	for t := range counts {
-		tables = append(tables, t)
-	}
-	sort.Strings(tables)
+	tables := slicex.SortedKeys(counts)
 	for _, t := range tables {
 		fmt.Printf("%-28s %d\n", t, counts[t])
 		total += counts[t]

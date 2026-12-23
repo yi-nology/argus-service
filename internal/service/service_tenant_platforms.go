@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oekit/pkg/slicex"
+
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/tenant"
@@ -124,11 +126,7 @@ func tenantPlatformMatrix(s *Service, ctx context.Context) (map[string]any, int)
 			"cells":             cells,
 		})
 	}
-	baseKeys := make([]string, 0, len(baseline))
-	for p := range baseline {
-		baseKeys = append(baseKeys, p)
-	}
-	sort.Strings(baseKeys)
+	baseKeys := slicex.SortedKeys(baseline)
 	return map[string]any{
 		"platforms":         platforms,
 		"baseline":          baseKeys,

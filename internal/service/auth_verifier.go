@@ -19,6 +19,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	mw "github.com/oekit/middleware"
+	"github.com/oekit/pkg/ctxscope"
 
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -122,19 +123,19 @@ func stripBearer(auth string) string {
 	return strings.TrimSpace(auth)
 }
 
-// sessionKey 会话身份 ctx 键（/auth/me 与审计用）。
-type sessionKey struct{}
-
 type sessionIdentity struct{ Username, Role string }
+
+// sessionKey 会话身份 ctx 键（/auth/me 与审计用）。
+var sessionKey = ctxscope.NewKey[sessionIdentity]("argus/service.session")
 
 // ContextWithSession 写入会话身份（用户名+角色）。
 func ContextWithSession(ctx context.Context, username, role string) context.Context {
-	return context.WithValue(ctx, sessionKey{}, sessionIdentity{Username: username, Role: role})
+	return ctxscope.With(ctx, sessionKey, sessionIdentity{Username: username, Role: role})
 }
 
 // SessionFromContext 取会话身份；静态 token 路径返回 ok=false。
 func SessionFromContext(ctx context.Context) (username, role string, ok bool) {
-	s, _ := ctx.Value(sessionKey{}).(sessionIdentity)
+	s, _ := ctxscope.From(ctx, sessionKey)
 	return s.Username, s.Role, s.Username != ""
 }
 

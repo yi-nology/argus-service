@@ -9,6 +9,7 @@ import (
 	"time"
 
 	oekitconfig "github.com/oekit/core/config"
+	"github.com/oekit/pkg/envx"
 )
 
 func envStr(key, def string) string {
@@ -97,11 +98,9 @@ func envInt(key string, def int) int {
 
 func envDuration(key string, def time.Duration) time.Duration {
 	v := os.Getenv(key)
-	if v == "" {
-		return def
-	}
-	d, err := time.ParseDuration(v)
+	d, err := envx.Duration(key, def)
 	if err != nil {
+		// envx 三态语义：未设/空串 → def；非法值 → 报错（此处告警并回落 def）。
 		warnBadEnv(key, v, def)
 		return def
 	}

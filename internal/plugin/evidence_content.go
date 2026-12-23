@@ -4,12 +4,12 @@ package plugin
 // 保持单文件在架构阈值（400 行）以内。
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"strconv"
 	"strings"
+
+	"github.com/oekit/pkg/encoding"
 
 	"github.com/yi-nology/argus/internal/domain"
 )
@@ -281,8 +281,7 @@ func evidenceContentMatches(line string, exp evidenceContent) (bool, string) {
 		if !ok {
 			return false, "证据哈希格式无效"
 		}
-		sum := sha256.Sum256([]byte(norm))
-		if hex.EncodeToString(sum[:]) != want {
+		if encoding.Sha256(norm) != want {
 			return false, "证据摘要与引用行不符"
 		}
 	}

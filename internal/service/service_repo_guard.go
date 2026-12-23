@@ -8,19 +8,21 @@ package service
 import (
 	"context"
 	"strings"
+
+	"github.com/oekit/pkg/ctxscope"
 )
 
 // tokenReposKey 请求 token 仓库约束的 ctx 键（BearerMiddleware 写入）。
-type tokenReposKey struct{}
+var tokenReposKey = ctxscope.NewKey[string]("argus/service.token_repos")
 
 // ContextWithTokenRepos 写入 token 的仓库约束（v3.135.0）。
 func ContextWithTokenRepos(ctx context.Context, repos string) context.Context {
-	return context.WithValue(ctx, tokenReposKey{}, repos)
+	return ctxscope.With(ctx, tokenReposKey, repos)
 }
 
 // TokenReposFromContext 取请求 token 的仓库约束（空 = 不限）。
 func TokenReposFromContext(ctx context.Context) string {
-	s, _ := ctx.Value(tokenReposKey{}).(string)
+	s, _ := ctxscope.From(ctx, tokenReposKey)
 	return s
 }
 

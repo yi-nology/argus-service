@@ -23,8 +23,9 @@ package evalq
 
 import (
 	"context"
-	"sort"
 	"strings"
+
+	"github.com/oekit/pkg/slicex"
 )
 
 // Verdict 裁决词表（与任务 verdict 同面）。
@@ -366,13 +367,7 @@ func ScoreSeverity(cases []Case, results []CaseResult) []SeverityReport {
 			listed[s] = true
 		}
 	}
-	rest := make([]string, 0, len(agg))
-	for k := range agg {
-		if !listed[k] {
-			rest = append(rest, k)
-		}
-	}
-	sort.Strings(rest)
+	rest := slicex.Filter(slicex.SortedKeys(agg), func(k string) bool { return !listed[k] })
 	keys = append(keys, rest...)
 	rows := make([]SeverityReport, 0, len(keys))
 	for _, k := range keys {

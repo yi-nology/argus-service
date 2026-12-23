@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oekit/pkg/slicex"
+
 	"github.com/yi-nology/argus/internal/domain"
 )
 
@@ -58,11 +60,7 @@ func buildArchifyAggregated(s *Snapshot, opts ViewOpts, nodes []Node,
 		}
 		a.members = append(a.members, n)
 	}
-	keys := make([]string, 0, len(accs))
-	for k := range accs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slicex.SortedKeys(accs)
 
 	usedIDs := map[string]int{}
 	groupID := make(map[string]string, len(keys))

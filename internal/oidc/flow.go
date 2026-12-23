@@ -4,14 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/oekit/pkg/encoding"
+	"github.com/oekit/pkg/httpjson"
 )
 
 // AuthRequest 一次授权跳转所需的一次性参数（state/nonce/PKCE verifier 由调用方持有）。
@@ -111,36 +112,40 @@ func (c *Client) Exchange(ctx context.Context, req ExchangeRequest) (*Tokens, er
 		form.Set("client_id", c.cfg.ClientID)
 		form.Set("client_secret", c.cfg.ClientSecret)
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.tokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	hreq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	hreq.Header.Set("Accept", "application/json")
+	var basicAuth string
 	if useBasic {
 		// RFC 6749 §2.3.1：client_id/client_secret 各自 form-urlencode 后冒号拼接再 Base64。
 		cred := url.QueryEscape(c.cfg.ClientID) + ":" + url.QueryEscape(c.cfg.ClientSecret)
-		hreq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(cred)))
+		basicAuth = "Basic " + base64.StdEncoding.EncodeToString([]byte(cred))
 	}
-	res, err := c.http.Do(hreq)
+	raw, err := httpjson.DoRaw(ctx, c.http, httpjson.Request{
+		Method: http.MethodPost,
+		URL:    ep.tokenURL,
+		Body:   []byte(form.Encode()),
+		Header: func(h http.Header) {
+			h.Set("Content-Type", "application/x-www-form-urlencoded")
+			h.Set("Accept", "application/json")
+			if basicAuth != "" {
+				h.Set("Authorization", basicAuth)
+			}
+		},
+	}, maxResponseBytes)
 	if err != nil {
 		return nil, fmt.Errorf("oidc: 令牌端点请求失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("oidc: 令牌响应读取失败: %w", err)
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
+	if raw.StatusCode < 200 || raw.StatusCode >= 300 {
 		var oerr struct {
 			Error            string `json:"error"`
 			ErrorDescription string `json:"error_description"`
 		}
-		_ = json.Unmarshal(body, &oerr)
+		_ = json.Unmarshal(raw.Body, &oerr)
 		if oerr.Error != "" {
-			return nil, fmt.Errorf("oidc: 令牌端点 HTTP %d: %s %s", res.StatusCode, oerr.Error, oerr.ErrorDescription)
+			return nil, fmt.Errorf("oidc: 令牌端点 HTTP %d: %s %s", raw.StatusCode, oerr.Error, oerr.ErrorDescription)
 		}
-		return nil, fmt.Errorf("oidc: 令牌端点 HTTP %d", res.StatusCode)
+		return nil, fmt.Errorf("oidc: 令牌端点 HTTP %d", raw.StatusCode)
+	}
+	if raw.Truncated {
+		return nil, fmt.Errorf("oidc: 令牌响应超过 %d 字节上限", maxResponseBytes)
 	}
 	var tr struct {
 		AccessToken  string `json:"access_token"`
@@ -150,7 +155,7 @@ func (c *Client) Exchange(ctx context.Context, req ExchangeRequest) (*Tokens, er
 		RefreshToken string `json:"refresh_token"`
 		IDToken      string `json:"id_token"`
 	}
-	if err := json.Unmarshal(body, &tr); err != nil {
+	if err := json.Unmarshal(raw.Body, &tr); err != nil {
 		return nil, fmt.Errorf("oidc: 令牌响应 JSON 解析失败: %w", err)
 	}
 	if strings.TrimSpace(tr.AccessToken) == "" {
@@ -186,23 +191,22 @@ func (c *Client) UserInfo(ctx context.Context, accessToken string) (UserInfo, er
 	if err != nil {
 		return UserInfo{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ep.userInfoURL, nil)
-	if err != nil {
-		return UserInfo{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Accept", "application/json")
-	res, err := c.http.Do(req)
+	resp, err := httpjson.DoRaw(ctx, c.http, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    ep.userInfoURL,
+		Header: func(h http.Header) {
+			h.Set("Authorization", "Bearer "+accessToken)
+			h.Set("Accept", "application/json")
+		},
+	}, maxResponseBytes)
 	if err != nil {
 		return UserInfo{}, fmt.Errorf("oidc: userinfo 请求失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
-	if err != nil {
-		return UserInfo{}, fmt.Errorf("oidc: userinfo 响应读取失败: %w", err)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return UserInfo{}, fmt.Errorf("oidc: userinfo HTTP %d", resp.StatusCode)
 	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return UserInfo{}, fmt.Errorf("oidc: userinfo HTTP %d", res.StatusCode)
+	if resp.Truncated {
+		return UserInfo{}, fmt.Errorf("oidc: userinfo 响应超过 %d 字节上限", maxResponseBytes)
 	}
 	var raw struct {
 		Sub               string `json:"sub"`
@@ -210,7 +214,7 @@ func (c *Client) UserInfo(ctx context.Context, accessToken string) (UserInfo, er
 		Nickname          string `json:"nickname"`
 		Email             string `json:"email"`
 	}
-	if err := json.Unmarshal(body, &raw); err != nil {
+	if err := json.Unmarshal(resp.Body, &raw); err != nil {
 		return UserInfo{}, fmt.Errorf("oidc: userinfo JSON 解析失败: %w", err)
 	}
 	if strings.TrimSpace(raw.Sub) == "" {
@@ -248,24 +252,28 @@ func (c *Client) RevokeToken(ctx context.Context, token, tokenTypeHint string) e
 		form.Set("client_id", c.cfg.ClientID)
 		form.Set("client_secret", c.cfg.ClientSecret)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.revocationURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
+	var basicAuth string
 	if useBasic {
 		cred := url.QueryEscape(c.cfg.ClientID) + ":" + url.QueryEscape(c.cfg.ClientSecret)
-		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(cred)))
+		basicAuth = "Basic " + base64.StdEncoding.EncodeToString([]byte(cred))
 	}
-	res, err := c.http.Do(req)
+	resp, err := httpjson.DoRaw(ctx, c.http, httpjson.Request{
+		Method: http.MethodPost,
+		URL:    ep.revocationURL,
+		Body:   []byte(form.Encode()),
+		Header: func(h http.Header) {
+			h.Set("Content-Type", "application/x-www-form-urlencoded")
+			h.Set("Accept", "application/json")
+			if basicAuth != "" {
+				h.Set("Authorization", basicAuth)
+			}
+		},
+	}, maxResponseBytes)
 	if err != nil {
 		return fmt.Errorf("oidc: 撤销端点请求失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxResponseBytes))
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("oidc: 撤销端点 HTTP %d", res.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("oidc: 撤销端点 HTTP %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -292,8 +300,7 @@ func (c *Client) ExchangeIdentity(ctx context.Context, req ExchangeRequest) (*To
 		ident.Username, _, _ = strings.Cut(ident.Email, "@")
 	}
 	if ident.Username == "" {
-		sum := sha256.Sum256([]byte(ident.Subject))
-		ident.Username = "sso-" + hex.EncodeToString(sum[:6])
+		ident.Username = "sso-" + encoding.Sha256(ident.Subject)[:12] // 前 6 字节 hex = 12 字符
 	}
 	return tok, ident, nil
 }

@@ -14,9 +14,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
+
+	"github.com/oekit/pkg/slicex"
 
 	"github.com/yi-nology/argus/internal/execx"
 )
@@ -127,11 +128,7 @@ func DetectLanguages(dir string, changed []string) []string {
 			}
 		}
 	}
-	langs := make([]string, 0, len(set))
-	for l := range set {
-		langs = append(langs, l)
-	}
-	sort.Strings(langs)
+	langs := slicex.SortedKeys(set)
 	return langs
 }
 

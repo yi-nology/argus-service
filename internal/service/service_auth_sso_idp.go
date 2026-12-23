@@ -4,15 +4,15 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/oekit/pkg/encoding"
+	"github.com/oekit/pkg/httpjson"
 
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/storage"
@@ -79,24 +79,28 @@ func exchangeOAuthToken(ctx context.Context, cli *http.Client, tokenURL string, 
 		form.Set("client_secret", cfg.ClientSecret)
 	}
 	form.Set("code_verifier", verifier)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	res, err := cli.Do(req)
+	res, err := httpjson.DoRaw(ctx, cli, httpjson.Request{
+		Method: http.MethodPost,
+		URL:    tokenURL,
+		Body:   []byte(form.Encode()),
+		Header: func(h http.Header) {
+			h.Set("Content-Type", "application/x-www-form-urlencoded")
+			h.Set("Accept", "application/json")
+		},
+	}, ssoMaxRespBytes)
 	if err != nil {
 		return "", fmt.Errorf("SSO 换取令牌失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", fmt.Errorf("SSO 令牌端点返回 HTTP %d", res.StatusCode)
+	}
+	if res.Truncated {
+		return "", fmt.Errorf("SSO 令牌响应超过 %d 字节上限", ssoMaxRespBytes)
 	}
 	var body struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, ssoMaxRespBytes)).Decode(&body); err != nil {
+	if err := json.Unmarshal(res.Body, &body); err != nil {
 		return "", fmt.Errorf("SSO 令牌响应解析失败: %w", err)
 	}
 	if strings.TrimSpace(body.AccessToken) == "" {
@@ -106,22 +110,25 @@ func exchangeOAuthToken(ctx context.Context, cli *http.Client, tokenURL string, 
 }
 
 func fetchSSOIdentity(ctx context.Context, cli *http.Client, userInfoURL, accessToken string) (ssoUserIdentity, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userInfoURL, nil)
-	if err != nil {
-		return ssoUserIdentity{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Accept", "application/json")
-	res, err := cli.Do(req)
+	res, err := httpjson.DoRaw(ctx, cli, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    userInfoURL,
+		Header: func(h http.Header) {
+			h.Set("Authorization", "Bearer "+accessToken)
+			h.Set("Accept", "application/json")
+		},
+	}, ssoMaxRespBytes)
 	if err != nil {
 		return ssoUserIdentity{}, fmt.Errorf("SSO 获取用户信息失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return ssoUserIdentity{}, fmt.Errorf("SSO 用户信息端点返回 HTTP %d", res.StatusCode)
 	}
+	if res.Truncated {
+		return ssoUserIdentity{}, fmt.Errorf("SSO 用户信息响应超过 %d 字节上限", ssoMaxRespBytes)
+	}
 	var raw map[string]any
-	if err := json.NewDecoder(io.LimitReader(res.Body, ssoMaxRespBytes)).Decode(&raw); err != nil {
+	if err := json.Unmarshal(res.Body, &raw); err != nil {
 		return ssoUserIdentity{}, fmt.Errorf("SSO 用户信息解析失败: %w", err)
 	}
 	strField := func(keys ...string) string {
@@ -139,8 +146,7 @@ func fetchSSOIdentity(ctx context.Context, cli *http.Client, userInfoURL, access
 	}
 	if uname == "" {
 		if sub := strField("sub"); sub != "" {
-			sum := sha256.Sum256([]byte(sub))
-			uname = "sso-" + hex.EncodeToString(sum[:6])
+			uname = "sso-" + encoding.Sha256(sub)[:12] // 前 6 字节 hex = 12 字符
 		}
 	}
 	if uname == "" {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oekit/pkg/httpjson"
 )
 
 const (
@@ -153,25 +154,22 @@ func (c *Client) endpoints(ctx context.Context) (resolvedEndpoints, error) {
 }
 
 func (c *Client) fetchDiscovery(ctx context.Context) (discoveryDocument, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.IssuerURL+discoveryPath, nil)
-	if err != nil {
-		return discoveryDocument{}, err
-	}
-	req.Header.Set("Accept", "application/json")
-	res, err := c.http.Do(req)
+	raw, err := httpjson.DoRaw(ctx, c.http, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    c.cfg.IssuerURL + discoveryPath,
+		Header: func(h http.Header) { h.Set("Accept", "application/json") },
+	}, maxResponseBytes)
 	if err != nil {
 		return discoveryDocument{}, fmt.Errorf("oidc: discovery 请求失败: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
-	if err != nil {
-		return discoveryDocument{}, fmt.Errorf("oidc: discovery 响应读取失败: %w", err)
+	if raw.StatusCode != http.StatusOK {
+		return discoveryDocument{}, fmt.Errorf("oidc: discovery HTTP %d", raw.StatusCode)
 	}
-	if res.StatusCode != http.StatusOK {
-		return discoveryDocument{}, fmt.Errorf("oidc: discovery HTTP %d", res.StatusCode)
+	if raw.Truncated {
+		return discoveryDocument{}, fmt.Errorf("oidc: discovery 响应超过 %d 字节上限", maxResponseBytes)
 	}
 	var doc discoveryDocument
-	if err := json.Unmarshal(body, &doc); err != nil {
+	if err := json.Unmarshal(raw.Body, &doc); err != nil {
 		return discoveryDocument{}, fmt.Errorf("oidc: discovery JSON 解析失败: %w", err)
 	}
 	return doc, nil

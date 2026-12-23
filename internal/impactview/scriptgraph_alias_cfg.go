@@ -4,8 +4,9 @@ package impactview
 
 import (
 	"encoding/json"
-	"sort"
 	"strings"
+
+	"github.com/oekit/pkg/slicex"
 )
 
 // parsePackageEntry 提取包名与入口映射（key 为 exports 子路径，""/"." 为包根）。
@@ -38,11 +39,7 @@ func parsePackageEntry(b []byte) (string, map[string][]string) {
 				out["."] = appendUnique(out["."], v)
 			case map[string]any:
 				// 顶层若全是条件键（types/import/require/default）则视为根导出条件
-				keys := make([]string, 0, len(v))
-				for k := range v {
-					keys = append(keys, k)
-				}
-				sort.Strings(keys)
+				keys := slicex.SortedKeys(v)
 				if hasExportConditionKey(keys) {
 					for _, p := range exportConditionTargets(v) {
 						out["."] = appendUnique(out["."], p)
@@ -86,11 +83,7 @@ func exportValueTargets(v any) []string {
 }
 
 func exportConditionTargets(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slicex.SortedKeys(m)
 	var out []string
 	for _, k := range keys {
 		switch k {

@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"container/list"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oekit/pkg/encoding"
 )
 
 const (
@@ -134,8 +134,7 @@ func (c *Client) Compare(ctx context.Context, r CompareRequest) (string, error) 
 }
 
 func (c *Client) postHTMLCached(ctx context.Context, path string, body []byte) (string, error) {
-	sum := sha256.Sum256(body)
-	cacheKey := path + ":" + hex.EncodeToString(sum[:])
+	cacheKey := path + ":" + encoding.Sha256Hex(body)
 	if cached, ok := c.get(cacheKey); ok {
 		return cached, nil
 	}

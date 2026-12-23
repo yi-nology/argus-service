@@ -15,13 +15,14 @@ package storage
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/oekit/pkg/encoding"
 )
 
 // UserRole 角色词表。
@@ -124,8 +125,7 @@ func (Session) TableName() string { return "sessions" }
 
 // HashToken token → 存储哈希（sha256 hex）。
 func HashToken(tok string) string {
-	sum := sha256.Sum256([]byte(tok))
-	return hex.EncodeToString(sum[:])
+	return encoding.Sha256(tok)
 }
 
 // RandomToken 生成 32 字节随机 token 的 hex。
