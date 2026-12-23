@@ -227,3 +227,23 @@ func TestSendMarkdownContextCanceled(t *testing.T) {
 		t.Fatalf("取消的请求不应到达服务端, hits=%d", hits)
 	}
 }
+
+// TestSendMarkdownMarshalError 请求体序列化失败时归因报错、不发请求（覆盖错误分支）。
+func TestSendMarkdownMarshalError(t *testing.T) {
+	old := marshalJSON
+	marshalJSON = func(any) ([]byte, error) { return nil, errors.New("marshal boom") }
+	t.Cleanup(func() { marshalJSON = old })
+
+	ts, cap := captureServer(t, http.StatusOK, "")
+	c := New(ts.URL, 1, "bot", "", 0, nil)
+	code, err := c.SendMarkdown(context.Background(), "x")
+	if err == nil || !strings.Contains(err.Error(), "marshal boom") {
+		t.Fatalf("序列化错误应原样返回: code=%d err=%v", code, err)
+	}
+	if code != 0 {
+		t.Fatalf("未发送时 status 应为 0, got %d", code)
+	}
+	if hits := cap.snapshot().hits; hits != 0 {
+		t.Fatalf("序列化失败不得发送请求, hits=%d", hits)
+	}
+}
