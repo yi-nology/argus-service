@@ -169,10 +169,20 @@ func CheckSemiTrustedFor(tid, rawURL string) error {
 			}
 			host := normalizeHost(u.Hostname())
 			if _, hit := allow[host]; hit {
-				if s.mode == ModeWarn {
+				// 白名单只豁免名字层：地址族复核在 warn/enforce 都要做——
+				// warn 也记告警再放行，与 checkSemiTrusted 姿态一致。
+				err := checkAllowlistedHost(host)
+				if err == nil {
 					return nil
 				}
-				return checkAllowlistedHost(host)
+				if s.log != nil {
+					s.log.Warn("argus.outbound.denied",
+						"profile", "semi-trusted", "mode", string(s.mode), "host", host, "reason", err.Error())
+				}
+				if s.mode == ModeEnforce {
+					return err
+				}
+				return nil
 			}
 		}
 	}

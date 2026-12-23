@@ -85,7 +85,7 @@ modules:
     notes: Review Workflow 配置契约（V13-a）——schema/DAG/模板零 internal 依赖；Bot 信任锚在 service/runner
   - id: cli
     roots: [internal/cli]
-    requires: [config, execx, learning, ocrshim, qconsole, storage, waitctx, ext:github.com/glebarez/sqlite, ext:github.com/mark3labs/mcp-go, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/tools/cover, ext:gorm.io/driver, ext:gorm.io/gorm, ext:gopkg.in/yaml.v3]
+    requires: [config, egress, execx, learning, ocrshim, qconsole, storage, waitctx, ext:github.com/glebarez/sqlite, ext:github.com/mark3labs/mcp-go, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/tools/cover, ext:gorm.io/driver, ext:gorm.io/gorm, ext:gopkg.in/yaml.v3]
     owner: argus
     managed: true
     notes: 单二进制子命令入口（服务启动仍在仓根 main.go）

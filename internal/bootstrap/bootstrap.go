@@ -320,7 +320,14 @@ func newRemoteAgent(d *Deps, decl *plugin.AgentDecl, manifest plugin.AgentManife
 	}
 	rp, err := adapter_remote.New(manifest, manifest.Protocol, decl.Endpoint, decl.Tool, authToken, d.WC)
 	if err != nil {
-		d.Log.Warn("argus.bootstrap.remote_skipped", "plugin", decl.Name, "error", err.Error())
+		// 配置侧显式 enabled:false 的插件缺 endpoint 属预期（如示例模板里的
+		// frontend-visual）——降级不告警，避免每次启动刷 WARN 噪声；启用态
+		// 才值得告警。
+		if decl.Enabled != nil && !*decl.Enabled {
+			d.Log.Info("argus.bootstrap.remote_skipped_disabled", "plugin", decl.Name, "error", err.Error())
+		} else {
+			d.Log.Warn("argus.bootstrap.remote_skipped", "plugin", decl.Name, "error", err.Error())
+		}
 		return &unavailablePlugin{manifest: manifest, reason: "endpoint 未配置"}, false
 	}
 	return rp, true

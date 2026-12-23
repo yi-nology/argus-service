@@ -35,3 +35,25 @@ func TestCheckSemiTrustedForTenant(t *testing.T) {
 		t.Fatalf("覆盖后新白名单应生效: %v", err)
 	}
 }
+
+// TestCheckSemiTrustedForTenantWarnLogsAddressViolation warn 模式也不能静默放行：
+// 租户白名单 host 解析到私网/回环时仍要做地址族复核并留告警（与 enforce 同判据），
+// 只是不拦截。
+func TestCheckSemiTrustedForTenantWarnLogsAddressViolation(t *testing.T) {
+	log := newRecordLogger()
+	Configure(ModeWarn, nil, log)
+	t.Cleanup(func() { Configure(ModeWarn, nil, nil) })
+	RegisterTenantAllow("tenant-warn", []string{"127.0.0.1"})
+	if err := CheckSemiTrustedFor("tenant-warn", "http://127.0.0.1/x"); err != nil {
+		t.Fatalf("warn 模式应告警后放行: %v", err)
+	}
+	found := false
+	for _, w := range log.warns {
+		if w == "argus.outbound.denied" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("warn 模式应记录 argus.outbound.denied 告警: %v", log.warns)
+	}
+}

@@ -24,6 +24,11 @@ config:
   ARGUS_LLM_RATE_BURST: "1"
   ARGUS_ARCHIFY_URL: "http://argus-archify:3100"
   ARGUS_ARCHIFY_BIN: "/opt/archify/bin/archify.mjs"
+  # 治理开关显式化（非敏感；此前仅散落在 argus-env Secret 中不易审计）：
+  # 出站半信任档维持 fail-closed enforce；外部 LLM 出站已显式同意（与 Secret 同值，
+  # 显式 env 列表优先级高于 envFrom，便于 GitOps 审阅）。
+  ARGUS_OUTBOUND_MODE: "enforce"
+  ARGUS_LLM_EGRESS_CONSENT: "yes"
   # 网关共享 RPM 限制下降低单 Pod 并发（3→2，对齐新版默认）：
   # 每任务获得 1.2 次/分钟 LLM 配额，避免 schema-consistency ReAct 撞 900s 超时。
   ARGUS_MAX_CONCURRENT_TASKS: "2"

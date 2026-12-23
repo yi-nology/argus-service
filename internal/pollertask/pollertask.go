@@ -150,19 +150,23 @@ func ParseTargets(raw string) ([]Target, []string) {
 			continue
 		}
 		platform, rest, ok := strings.Cut(item, ":")
-		if !ok {
+		platform = strings.ToLower(strings.TrimSpace(platform))
+		if !ok || platform == "" {
+			// 空 platform（":owner/repo"）会被 effectiveTargets 静默丢弃——
+			// 配置错误必须在解析期报出来，不能让人以为在轮询该仓。
 			errs = append(errs, item)
 			continue
 		}
 		owner, repo, ok := strings.Cut(rest, "/")
+		owner, repo = strings.TrimSpace(owner), strings.TrimSpace(repo)
 		if !ok || owner == "" || repo == "" {
 			errs = append(errs, item)
 			continue
 		}
 		targets = append(targets, Target{
-			Platform: strings.ToLower(strings.TrimSpace(platform)),
-			Owner:    strings.TrimSpace(owner),
-			Repo:     strings.TrimSpace(repo),
+			Platform: platform,
+			Owner:    owner,
+			Repo:     repo,
 		})
 	}
 	return targets, errs

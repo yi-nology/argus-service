@@ -126,10 +126,7 @@ func createSub(svc *service.Service) app.HandlerFunc {
 		if secret == "" {
 			secret = generateSecret() // 无密钥签名等于裸奔；缺省强签，接收端可忽略
 		}
-		evTypes := "*"
-		if len(req.EventTypes) > 0 {
-			evTypes = joinCSV(req.EventTypes)
-		}
+		evTypes := normalizeEventTypes(req.EventTypes)
 		createdBy, _, _ := service.SessionFromContext(ctx)
 		if createdBy == "" {
 			createdBy = "static-admin" // 静态 admin token 无会话身份（与邀请面同口径）
@@ -211,6 +208,10 @@ func listDeliveries(svc *service.Service) app.HandlerFunc {
 			return
 		}
 		status := string(c.Query("status"))
+		if status != "" && !validDeliveryStatus(status) {
+			mw.ErrorResp(c, http.StatusBadRequest, "status 过滤值非法（允许 pending|delivered|failed，留空=全部）")
+			return
+		}
 		subID := string(c.Query("subscription_id"))
 		rows, err := svc.Store.ListWebhookDeliveries(ctx, status, subID, 50)
 		if err != nil {
@@ -283,6 +284,25 @@ func generateSecret() string {
 	var b [32]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
+}
+
+// normalizeEventTypes 事件类型归一：全空/仅空白项回落 "*"（通配全部）——
+// 存成空串会让订阅永不匹配任何事件，调用方还以为是自动订阅成功。
+// validDeliveryStatus 投递状态过滤词表（pending/delivered/failed 三态）。
+func validDeliveryStatus(s string) bool {
+	switch s {
+	case storage.StatusPending, storage.WebhookDelivDelivered, storage.StatusFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeEventTypes(items []string) string {
+	if joined := joinCSV(items); joined != "" {
+		return joined
+	}
+	return "*"
 }
 
 func joinCSV(items []string) string {

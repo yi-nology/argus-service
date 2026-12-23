@@ -145,6 +145,49 @@ func TestRoutesHandlers(t *testing.T) {
 	}
 }
 
+
+// TestNormalizeEventTypes 空白事件类型回落 "*"（通配全部），不落空串导致订阅
+// 永不匹配。
+func TestNormalizeEventTypes(t *testing.T) {
+	if got := normalizeEventTypes(nil); got != "*" {
+		t.Fatalf("空列表应回落 \"*\": %q", got)
+	}
+	if got := normalizeEventTypes([]string{" ", "\t", ""}); got != "*" {
+		t.Fatalf("仅空白项应回落 \"*\": %q", got)
+	}
+	if got := normalizeEventTypes([]string{" task.done ", "finding.created"}); got != "task.done,finding.created" {
+		t.Fatalf("合法列表应去空白拼接: %q", got)
+	}
+}
+
+// TestDeliveryStatusFilterValidation status 过滤值校验：拼错的 status 返回 400
+//（而不是静默返回空列表误导排查）。
+func TestDeliveryStatusFilterValidation(t *testing.T) {
+	for _, s := range []string{"pending", "delivered", "failed"} {
+		if !validDeliveryStatus(s) {
+			t.Errorf("合法状态被拒绝: %q", s)
+		}
+	}
+	for _, s := range []string{"pendin", "done", "FAILED"} {
+		if validDeliveryStatus(s) {
+			t.Errorf("非法状态应拒绝: %q", s)
+		}
+	}
+	store := openBusStore(t)
+	svc := &service.Service{Cfg: &config.Config{APIToken: "test-admin-token"}, Log: testBusLogger(), Store: store}
+	h := server.New(server.WithHostPorts("127.0.0.1:0"))
+	RegisterRoutes(h, svc)
+	auth := ut.Header{Key: "Authorization", Value: "Bearer test-admin-token"}
+	r1 := ut.PerformRequest(h.Engine, "GET", "/controlplane/webhook/deliveries?status=bogus", nil, auth)
+	if r1.Code != http.StatusBadRequest {
+		t.Fatalf("非法 status 应 400, got %d body=%s", r1.Code, r1.Body.String())
+	}
+	r2 := ut.PerformRequest(h.Engine, "GET", "/controlplane/webhook/deliveries?status=failed", nil, auth)
+	if r2.Code != http.StatusOK {
+		t.Fatalf("合法 status 应 200, got %d body=%s", r2.Code, r2.Body.String())
+	}
+}
+
 // extractSubID 从列表响应里抠出第一条订阅 ID（测试用，容忍字段顺序变化）。
 func extractSubID(t *testing.T, body string) string {
 	t.Helper()

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yi-nology/argus/internal/config"
+	"github.com/yi-nology/argus/internal/egress"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
@@ -128,6 +129,23 @@ func Diagnose(ctx context.Context, cfg *config.Config, checkDB bool) Report {
 		rep.add("ssrf_guard", StatusWarn, "ARGUS_OUTBOUND_MODE=off 已旁路出站 SSRF 防护，仅建议在受控测试环境使用")
 	default:
 		rep.add("ssrf_guard", StatusWarn, fmt.Sprintf("ARGUS_OUTBOUND_MODE=%q 未知，运行时将回落 enforce", mode))
+	}
+
+	// 3.5 LLM 出站同意门（与 internal/egress 同一口径；外部端点未显式同意时
+	// 运行时只告警不拦截，运维自检应提前可见）。
+	llmMode := egress.ModeFromEnv()
+	llmBase := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	switch {
+	case llmBase == "":
+		rep.add("llm_egress", StatusWarn, "未配置 OPENAI_BASE_URL：审查 LLM 能力不可用（除非由数据库/模型档案提供端点）")
+	case egress.IsLoopbackURL(llmBase):
+		rep.add("llm_egress", StatusPass, "LLM 端点为本机 loopback，免出站同意")
+	case llmMode == egress.ConsentYes:
+		rep.add("llm_egress", StatusPass, "外部 LLM 出站已显式同意 (ARGUS_LLM_EGRESS_CONSENT=yes)")
+	case llmMode == egress.ConsentDeny || llmMode == egress.ConsentRequire:
+		rep.add("llm_egress", StatusWarn, "外部 LLM 端点将被 ARGUS_LLM_EGRESS_CONSENT="+llmMode+" 拒绝（需设为 yes 才放行外部端点）")
+	default:
+		rep.add("llm_egress", StatusWarn, "外部 LLM 出站未显式同意：建议在配置中设 ARGUS_LLM_EGRESS_CONSENT=yes")
 	}
 
 	// 4. CORS 跨站白名单

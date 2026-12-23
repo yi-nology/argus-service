@@ -92,6 +92,15 @@ func CheckDir(ctx context.Context, dir string, verbose bool) (*Result, error) {
 	res := &Result{Changed: len(files)}
 	for _, rel := range files {
 		path := filepath.Join(abs, rel)
+		// 删除文件的补丁（git status 报告 D）不在磁盘上：语法检查无对象，
+		// 计 skipped 而不是 FAIL——否则删文件型修复永远验证不通过。
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			res.Skipped++
+			if verbose {
+				res.Lines = append(res.Lines, "skip "+rel+": 文件已删除")
+			}
+			continue
+		}
 		checker, ok := checkerFor(path)
 		if !ok {
 			res.Skipped++

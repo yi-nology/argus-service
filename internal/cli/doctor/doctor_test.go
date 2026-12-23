@@ -48,6 +48,38 @@ func TestDiagnoseHealthyAndJSONCLI(t *testing.T) {
 	}
 }
 
+// TestDiagnoseLLMEgressItem 新增 LLM 出站同意检查：yes+外部端点 PASS；
+// 未显式同意 WARN；deny/require 拦截外部端点 WARN；loopback PASS。
+func TestDiagnoseLLMEgressItem(t *testing.T) {
+	find := func(rep Report, name string) (CheckItem, bool) {
+		for _, it := range rep.Items {
+			if it.Name == name {
+				return it, true
+			}
+		}
+		return CheckItem{}, false
+	}
+	cfg := &config.Config{Addr: ":8899", WorkRoot: t.TempDir()}
+
+	t.Setenv("OPENAI_BASE_URL", "https://api.example.com/v1")
+	t.Setenv("ARGUS_LLM_EGRESS_CONSENT", "yes")
+	if it, ok := find(Diagnose(context.Background(), cfg, false), "llm_egress"); !ok || it.Status != StatusPass {
+		t.Fatalf("显式同意应 PASS: %+v ok=%v", it, ok)
+	}
+	t.Setenv("ARGUS_LLM_EGRESS_CONSENT", "")
+	if it, _ := find(Diagnose(context.Background(), cfg, false), "llm_egress"); it.Status != StatusWarn {
+		t.Fatalf("未显式同意应 WARN: %+v", it)
+	}
+	t.Setenv("ARGUS_LLM_EGRESS_CONSENT", "deny")
+	if it, _ := find(Diagnose(context.Background(), cfg, false), "llm_egress"); it.Status != StatusWarn {
+		t.Fatalf("deny 拦截外部端点应 WARN: %+v", it)
+	}
+	t.Setenv("OPENAI_BASE_URL", "http://127.0.0.1:8080/v1")
+	if it, _ := find(Diagnose(context.Background(), cfg, false), "llm_egress"); it.Status != StatusPass {
+		t.Fatalf("loopback 应 PASS: %+v", it)
+	}
+}
+
 func TestDiagnoseWarnsWhenMasterKeyUnset(t *testing.T) {
 	t.Setenv("ARGUS_SECRETS_MASTER_KEY", "")
 	t.Setenv("ARGUS_OUTBOUND_MODE", "warn")

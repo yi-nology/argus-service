@@ -46,7 +46,14 @@ func buildModelKnowledgeStack(ctx context.Context, cfg *config.Config, log logx.
 			outbound.RegisterTenantAllow(tid, prof.OutboundAllowExtra)
 		}
 	}
-	if cfg.OctopusURL != "" {
+	hasTenantOctopus := false
+	for _, prof := range cfg.TenantProfiles {
+		if prof.Octopus.URL != "" {
+			hasTenantOctopus = true
+			break
+		}
+	}
+	if cfg.OctopusURL != "" || hasTenantOctopus {
 		sys.Notify = &notify.Notifier{
 			BaseURL: cfg.OctopusURL, ChannelID: cfg.OctopusChannelID,
 			User: cfg.OctopusUser, Token: cfg.OctopusToken, Log: log,
@@ -64,7 +71,8 @@ func buildModelKnowledgeStack(ctx context.Context, cfg *config.Config, log logx.
 				BaseURL: prof.Octopus.URL, ChannelID: cfg.OctopusChannelID, Token: prof.Octopus.Token,
 			}
 		}
-		log.Info("argus.boot.notify_ready", "octopus", cfg.OctopusURL, "channel", cfg.OctopusChannelID)
+		log.Info("argus.boot.notify_ready", "octopus", cfg.OctopusURL,
+			"channel", cfg.OctopusChannelID, "tenant_routes", len(sys.Notify.Routes))
 	}
 	return nil
 }

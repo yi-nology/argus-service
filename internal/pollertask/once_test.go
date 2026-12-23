@@ -183,6 +183,18 @@ func TestParseTargets(t *testing.T) {
 	}
 }
 
+// TestParseTargetsRejectsEmptyPlatform 空 platform（":owner/repo"）此前被当作
+// 合法目标并在 effectiveTargets 静默丢弃——必须报错而不是让人以为在轮询。
+func TestParseTargetsRejectsEmptyPlatform(t *testing.T) {
+	targets, errs := ParseTargets(":o/r, gitea:o/r")
+	if len(targets) != 1 || targets[0].Platform != "gitea" {
+		t.Fatalf("应只接受带 platform 的目标: %+v", targets)
+	}
+	if len(errs) != 1 {
+		t.Fatalf("空 platform 应记入 errs: %v", errs)
+	}
+}
+
 // TestPollOnce_TenantGateAndAttribution v9.7.0：租户平台准入在 API 调用前
 // 短路；放行时任务归属 tenant_repos 映射租户（此前恒 default）。
 func TestPollOnce_TenantGateAndAttribution(t *testing.T) {

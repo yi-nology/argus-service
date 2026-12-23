@@ -12,6 +12,11 @@ func ExtractQuestion(body, botUsername string) string {
 		if idx := indexMention(lower, mention, 0); idx >= 0 {
 			rest := strings.TrimSpace(body[idx+len(mention):])
 			if rest != "" {
+				// `@bot /argus review` 混写形态：显式 mention 后仍允许斜杠前缀，
+				// 归一到指令词（与纯 /argus 路径同结果）。
+				if r, ok := CutCommand(rest, "/argus"); ok && r != "" {
+					rest = r
+				}
 				if r, ok := CutCommand(rest, "ask"); ok {
 					rest = r
 				}

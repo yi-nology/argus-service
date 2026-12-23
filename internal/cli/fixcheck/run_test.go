@@ -76,6 +76,34 @@ func TestCheckDirFailClosedWhenNothingCheckable(t *testing.T) {
 	}
 }
 
+// TestCheckDirSkipsDeletedFile 删除文件（git status D）不是语法失败：
+// 删除型补丁必须能通过验证（此前 checkGo 读不到文件直接计 FAIL）。
+func TestCheckDirSkipsDeletedFile(t *testing.T) {
+	dir := gitInit(t)
+	write(t, dir, "gone.go", "package demo\n")
+	gitRun(t, dir, "add", "gone.go")
+	gitRun(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=test", "commit", "-q", "-m", "init")
+	if err := os.Remove(filepath.Join(dir, "gone.go")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := CheckDir(context.Background(), dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != 0 || res.Checked != 0 || res.Skipped != 1 {
+		t.Fatalf("删除文件应被跳过而非失败: %+v lines=%v", res, res.Lines)
+	}
+}
+
+func gitRun(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+}
+
 func TestCheckDirNoChanges(t *testing.T) {
 	dir := gitInit(t)
 	res, err := CheckDir(context.Background(), dir, false)

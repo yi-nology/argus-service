@@ -65,11 +65,16 @@ type TaskEvent struct {
 
 // NotifyTerminal 任务终态推送。done/stale 发结论卡，failed 发告警。
 func (n *Notifier) NotifyTerminal(ctx context.Context, e TaskEvent) {
-	if n == nil || n.BaseURL == "" || n.Log == nil {
+	if n == nil || n.Log == nil {
 		return
 	}
 	content := renderMarkdown(e)
 	if content == "" {
+		return
+	}
+	// 判定有无可用端点（全局或租户路由）：仅配租户路由、全局 BaseURL 空
+	// 也必须能推送（否则多租户部署会静默丢通知）。
+	if n.clientFor(ctx) == nil {
 		return
 	}
 	n.send(ctx, "argus.notify.send", e.TaskID, content)
@@ -77,7 +82,10 @@ func (n *Notifier) NotifyTerminal(ctx context.Context, e TaskEvent) {
 
 // NotifyRaw 通用 markdown 推送（G5 健康报告等周期性内容；空内容不推送）。
 func (n *Notifier) NotifyRaw(ctx context.Context, content string) {
-	if n == nil || n.BaseURL == "" || n.Log == nil || strings.TrimSpace(content) == "" {
+	if n == nil || n.Log == nil || strings.TrimSpace(content) == "" {
+		return
+	}
+	if n.clientFor(ctx) == nil {
 		return
 	}
 	n.send(ctx, "argus.notify.raw", "", content)
@@ -123,6 +131,9 @@ func (n *Notifier) clientFor(ctx context.Context) *octopus.Client {
 			n.tenantClients[tid] = c
 			return c
 		}
+	}
+	if n.BaseURL == "" {
+		return nil // 未配全局端点且无租户路由命中 = 无可用端点
 	}
 	n.once.Do(func() {
 		// 可信档出站守卫：octopus 是配置/运维地址，允许内网，但元数据/

@@ -75,7 +75,9 @@ type Config struct {
 
 // Build 聚合一期报告（纯查询 + 内存分类，无写操作）。
 func Build(ctx context.Context, store Store, cfg Config) (*Report, error) {
-	rep := &Report{GeneratedAt: time.Now().UTC()}
+	// Empty 初始为 true：仅当确有 posted/regret/suppress 数值或分类建议时才
+	// 置 false——pattern 行存在但计数全零（刚建行/尚未产出）不打扰推送。
+	rep := &Report{GeneratedAt: time.Now().UTC(), Empty: true}
 	repos, err := store.ListPatternRepos(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("health: list repos: %w", err)
@@ -128,7 +130,6 @@ func Build(ctx context.Context, store Store, cfg Config) (*Report, error) {
 			break
 		}
 	}
-	rep.Empty = rep.Empty || len(rep.Repos) == 0
 	return rep, nil
 }
 

@@ -109,6 +109,35 @@ func TestRunOnce_EmptySkipsNotify(t *testing.T) {
 	}
 }
 
+// TestBuild_AllZeroDataIsEmpty 计数全零的 pattern 行（刚建行/尚未产出）不算
+// 有效数据：Empty=true，不渲染不推送（此前 Empty 初值 false 使该判定失效）。
+func TestBuild_AllZeroDataIsEmpty(t *testing.T) {
+	fs := &fakeStore{
+		repos: []learning.RepoRef{{Platform: "gitea", Owner: "acme", Repo: "app"}},
+		rows: map[string][]learning.PatternState{
+			"gitea/acme/app": {{Pattern: "k0", PatternText: "新观察模式", Plugin: "correctness"}},
+		},
+	}
+	rep, err := Build(context.Background(), fs, Config{Learning: learning.Config{Enabled: true, MinSamples: 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Empty {
+		t.Fatalf("全零计数应判 Empty: %+v", rep)
+	}
+	if out := Render(rep, learning.Config{}); out != "" {
+		t.Fatalf("全零报告不应渲染: %q", out)
+	}
+	notified := false
+	r := &Runner{Store: fs, Notify: notifyFunc(func(context.Context, string) { notified = true })}
+	if err := r.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if notified {
+		t.Fatal("全零报告不应推送")
+	}
+}
+
 type notifyFunc func(ctx context.Context, content string)
 
 func (f notifyFunc) NotifyRaw(ctx context.Context, content string) { f(ctx, content) }
