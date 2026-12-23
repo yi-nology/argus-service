@@ -11,10 +11,6 @@ import "github.com/oekit/pkg/pagination"
 var (
 	// 缺省 50、上限 200、超限回退缺省（hprofile/reviewbot/reviewflow/webhook 族原语义）。
 	listPage50Max200Fallback = pagination.Policy{DefaultPageSize: 50, MaxPageSize: 200, OverMax: pagination.OverMaxFallback}
-	// 缺省 50、上限 200、超限钳到上限。
-	listPage50Max200Clamp = pagination.Policy{DefaultPageSize: 50, MaxPageSize: 200}
-	// 缺省 50、不设上限（对账/审计类批量读）。
-	listPageDefault50Unbounded = pagination.Policy{DefaultPageSize: 50, MaxPageSize: -1}
 	// 缺省 200、不设上限（SSE outbox 游标读）。
 	listPageDefault200Unbounded = pagination.Policy{DefaultPageSize: 200, MaxPageSize: -1}
 	// 缺省 20、上限 100、超限钳到上限（任务清单）。

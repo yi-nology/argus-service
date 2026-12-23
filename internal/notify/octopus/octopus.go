@@ -22,6 +22,9 @@ import (
 // octopusMaxResponseBytes 推送应答读取上限（结果只看状态码，64 KiB 足够）。
 const octopusMaxResponseBytes = 64 << 10
 
+// marshalJSON 请求体序列化入口（包级变量仅供测试注入失败，覆盖序列化错误路径）。
+var marshalJSON = json.Marshal
+
 // Client octopus 推送客户端（零值不可用；经 New 构建）。
 type Client struct {
 	BaseURL   string // 如 http://octopus.svc（不带尾斜杠）
@@ -51,7 +54,7 @@ func (c *Client) SendMarkdown(ctx context.Context, content string) (int, error) 
 
 // send POST /api/v2/send/quick。
 func (c *Client) send(ctx context.Context, msgType, content string) (int, error) {
-	payload, err := json.Marshal(map[string]any{
+	payload, err := marshalJSON(map[string]any{
 		"channelId": c.ChannelID,
 		"content":   content,
 		"msgType":   msgType,
