@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -269,14 +270,7 @@ func validateEndpointURL(raw string) error {
 	return nil
 }
 
-func containsString(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
-}
+func containsString(list []string, want string) bool { return slices.Contains(list, want) }
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {

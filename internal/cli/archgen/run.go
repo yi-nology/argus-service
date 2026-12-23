@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,15 +37,7 @@ func extRoot(importPath string) string {
 	return importPath
 }
 
-func dedup(in []string) []string {
-	out := in[:0]
-	for i, s := range in {
-		if i == 0 || s != in[i-1] {
-			out = append(out, s)
-		}
-	}
-	return out
-}
+func dedup(in []string) []string { return slices.Compact(in) }
 
 func Run(args []string) int {
 	fs := flag.NewFlagSet("argus archgen", flag.ContinueOnError)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/textx/textutil"
+	"github.com/oekit/pkg/stringx"
 	"github.com/yi-nology/go-git-platform/provider"
 
 	"github.com/yi-nology/argus/internal/argusctx"
@@ -44,28 +45,19 @@ func classifyTypedProviderError(err error) (noRetry bool, msg string, matched bo
 	}
 }
 
-func containsAny(s string, needles ...string) bool {
-	for _, n := range needles {
-		if strings.Contains(s, n) {
-			return true
-		}
-	}
-	return false
-}
-
 func classifyFailureText(low string) (noRetry bool, msg string, matched bool) {
 	switch {
-	case containsAny(low, "401 unauthorized", "status 401", "http 401", "unauthorized", "bad credentials", "invalid token"):
+	case stringx.ContainsAny(low, "401 unauthorized", "status 401", "http 401", "unauthorized", "bad credentials", "invalid token"):
 		return true, failMsgAuth, true
-	case containsAny(low, "403 forbidden", "status 403", "http 403", "forbidden", "permission denied"):
+	case stringx.ContainsAny(low, "403 forbidden", "status 403", "http 403", "forbidden", "permission denied"):
 		return true, failMsgForbidden, true
-	case containsAny(low, "404 not found", "status 404", "http 404", "404:", "repo gone"):
+	case stringx.ContainsAny(low, "404 not found", "status 404", "http 404", "404:", "repo gone"):
 		return true, failMsgNotFound, true
-	case containsAny(low, "moved project", "moved permanently"):
+	case stringx.ContainsAny(low, "moved project", "moved permanently"):
 		return true, failMsgRepoMoved, true
-	case containsAny(low, "429 too many requests", "status 429", "http 429", "too many requests", "rate limit"):
+	case stringx.ContainsAny(low, "429 too many requests", "status 429", "http 429", "too many requests", "rate limit"):
 		return false, failMsgRateLimit, true
-	case containsAny(low, "deadline exceeded", "timeout"):
+	case stringx.ContainsAny(low, "deadline exceeded", "timeout"):
 		return false, failMsgTimeout, true
 	default:
 		return false, "", false

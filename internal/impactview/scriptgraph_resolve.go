@@ -249,9 +249,7 @@ func resolveCInclude(relFile, inc string, files map[string]bool) string {
 	return ""
 }
 
-func containsStr(hay []string, needle string) bool {
-	return slices.Contains(hay, needle)
-}
+func containsStr(hay []string, needle string) bool { return slices.Contains(hay, needle) }
 
 func appendUnique(xs []string, x string) []string {
 	if containsStr(xs, x) {

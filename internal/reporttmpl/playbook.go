@@ -1,5 +1,7 @@
 package reporttmpl
 
+import "strings"
+
 // 评审方法论单源（#218/#223）：mr-review playbook 的代码坏味检查表（5.3 十二类）
 // 与提示词锚点只在本文件与 skills/review-playbook/SKILL.md 维护；R4 builtin
 // 与 analyst 综合段共用同一份词表，漂移由 playbook_drift_test.go 拦截。
@@ -52,11 +54,4 @@ func ContainsSmellCheckpoint(s string) bool {
 	return true
 }
 
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
-}
+func contains(s, sub string) bool { return strings.Contains(s, sub) }

@@ -263,15 +263,4 @@ func lastSeg(s string) string {
 }
 
 // dedupStrings 已排序列表的相邻去重（复用底层数组，仅重建收尾路径使用）。
-func dedupStrings(list []string) []string {
-	if len(list) == 0 {
-		return list
-	}
-	out := list[:1]
-	for _, s := range list[1:] {
-		if s != out[len(out)-1] {
-			out = append(out, s)
-		}
-	}
-	return out
-}
+func dedupStrings(list []string) []string { return slices.Compact(list) }
