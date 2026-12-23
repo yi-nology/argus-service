@@ -14,10 +14,15 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/oekit/pkg/httpjson"
 )
 
 // checkRunsAPI GitHub Check Runs（REST）。
 const checkRunsAPI = "https://api.github.com/repos/%s/%s/commits/%s/check-runs?per_page=100"
+
+// checkRunsMaxBytes Check Runs 响应体上限（单页 ≤100 条，1 MiB 足够）。
+const checkRunsMaxBytes = 1 << 20
 
 type checkRunsPage struct {
 	TotalCount int `json:"total_count"`
@@ -38,28 +43,29 @@ func (s *SDKCtx) evalGitHubCheckRuns(ctx context.Context, owner, repo, sha strin
 		return CIStateUnknown, "no github token"
 	}
 	url := fmt.Sprintf(checkRunsAPI, owner, repo, sha)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return CIStateUnknown, "check-runs request build failed"
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req = req.WithContext(cctx)
 
-	resp, err := http.DefaultClient.Do(req)
+	raw, err := httpjson.DoRaw(cctx, githubAppHTTPClient, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    url,
+		Header: func(h http.Header) {
+			h.Set("Authorization", "Bearer "+tok)
+			h.Set("Accept", "application/vnd.github+json")
+			h.Set("X-GitHub-Api-Version", "2022-11-28")
+		},
+	}, checkRunsMaxBytes)
 	if err != nil {
 		return CIStateUnknown, "check-runs read failed"
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return CIStateUnknown, fmt.Sprintf("check-runs http %d", resp.StatusCode)
+	if raw.StatusCode != http.StatusOK {
+		return CIStateUnknown, fmt.Sprintf("check-runs http %d", raw.StatusCode)
+	}
+	if raw.Truncated {
+		return CIStateUnknown, "check-runs response too large"
 	}
 	var page checkRunsPage
-	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+	if err := json.Unmarshal(raw.Body, &page); err != nil {
 		return CIStateUnknown, "check-runs decode failed"
 	}
 	if len(page.CheckRuns) == 0 {

@@ -1,6 +1,10 @@
 package argusctx
 
-import "testing"
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestCombineCI(t *testing.T) {
 	cases := []struct{ a, b, want string }{
@@ -25,5 +29,36 @@ func TestEvalCIStatusNoTokenIsUnknown(t *testing.T) {
 	state, detail := s.evalGitHubCheckRuns(t.Context(), "o", "r", "sha")
 	if state != CIStateUnknown {
 		t.Fatalf("state=%s want unknown (%s)", state, detail)
+	}
+}
+
+// TestEvalGitHubCheckRunsBoundedResponse 响应体超过 checkRunsMaxBytes 时
+// 必须如实判 unknown（截断的 JSON 不得当完整报文解析）。
+func TestEvalGitHubCheckRunsBoundedResponse(t *testing.T) {
+	stubGitHubHTTP(t, func(*http.Request) (*http.Response, error) {
+		body := `{"total_count":1,"check_runs":[{"status":"completed","conclusion":"success","name":"` +
+			strings.Repeat("x", checkRunsMaxBytes) + `"}]}`
+		return httpJSONResponse(http.StatusOK, body), nil
+	})
+	s := &SDKCtx{rawTokenFor: func(string) string { return "tok" }}
+	state, detail := s.evalGitHubCheckRuns(t.Context(), "o", "r", "sha")
+	if state != CIStateUnknown || !strings.Contains(detail, "too large") {
+		t.Fatalf("state=%s detail=%q, want unknown/too large", state, detail)
+	}
+}
+
+// TestEvalGitHubCheckRunsSuccess 正常单页响应经 httpjson.DoRaw 读到 success。
+func TestEvalGitHubCheckRunsSuccess(t *testing.T) {
+	stubGitHubHTTP(t, func(r *http.Request) (*http.Response, error) {
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Errorf("Authorization = %q", got)
+		}
+		return httpJSONResponse(http.StatusOK,
+			`{"total_count":1,"check_runs":[{"status":"completed","conclusion":"success","name":"ci"}]}`), nil
+	})
+	s := &SDKCtx{rawTokenFor: func(string) string { return "tok" }}
+	state, detail := s.evalGitHubCheckRuns(t.Context(), "o", "r", "sha")
+	if state != CIStateSuccess {
+		t.Fatalf("state=%s want success (%s)", state, detail)
 	}
 }

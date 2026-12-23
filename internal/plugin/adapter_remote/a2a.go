@@ -6,7 +6,6 @@
 package adapter_remote
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oekit/authx/uidgen"
+	"github.com/oekit/pkg/httpjson"
 
 	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/plugin"
@@ -92,13 +92,11 @@ func (r *Remote) a2aDiscover(ctx context.Context, client *http.Client, tid strin
 	if err := outbound.CheckSemiTrustedFor(tid, trimRight(r.Endpoint)); err != nil {
 		return "", fmt.Errorf("A2A Endpoint 被出站策略拒绝: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		trimRight(r.Endpoint)+"/.well-known/agent.json", nil)
-	if err != nil {
-		return "", err
-	}
 	var card a2aAgentCard
-	if err := a2aDoJSON(client, req, &card); err != nil {
+	if err := a2aDoJSON(ctx, client, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    trimRight(r.Endpoint) + "/.well-known/agent.json",
+	}, &card); err != nil {
 		return "", fmt.Errorf("A2A Agent Card 发现失败: %w", err)
 	}
 	return a2aServiceURL(card.URL, trimRight(r.Endpoint), tid)
@@ -163,11 +161,6 @@ func (r *Remote) a2aRPC(ctx context.Context, client *http.Client, serviceURL, me
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": a2aMessageID(), "method": method, "params": params,
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serviceURL, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
 	var wrapped struct {
 		Result json.RawMessage `json:"result"`
 		Error  *struct {
@@ -175,7 +168,12 @@ func (r *Remote) a2aRPC(ctx context.Context, client *http.Client, serviceURL, me
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := a2aDoJSON(client, req, &wrapped); err != nil {
+	if err := a2aDoJSON(ctx, client, httpjson.Request{
+		Method: http.MethodPost,
+		URL:    serviceURL,
+		Body:   body,
+		Header: func(h http.Header) { h.Set("Content-Type", "application/json") },
+	}, &wrapped); err != nil {
 		return err
 	}
 	if wrapped.Error != nil {
@@ -187,21 +185,14 @@ func (r *Remote) a2aRPC(ctx context.Context, client *http.Client, serviceURL, me
 	return json.Unmarshal(wrapped.Result, out)
 }
 
-// a2aDoJSON 统一走出站守卫后的 client（拨号层守卫 + 逐跳重定向复验）。
+// a2aDoJSON 统一走出站守卫后的 client（拨号层守卫 + 逐跳重定向复验），
+// 响应读取/解码经 httpjson.DoJSON（限容读体 + 连接排空 + 状态码错误摘要）。
 // nil client 是装配错误：显式报错，绝不回退到无守卫的 http.DefaultClient。
-func a2aDoJSON(client *http.Client, req *http.Request, out any) error {
+func a2aDoJSON(ctx context.Context, client *http.Client, req httpjson.Request, out any) error {
 	if client == nil {
 		return fmt.Errorf("A2A 请求缺少出站守卫 client")
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }() // 解码失败的 body 关闭错误无处置意义
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return httpjson.DoJSON(ctx, client, req, out)
 }
 
 // a2aMessageID v3.82.0 引入 ekit uidgen.ShortUUID（16 位短 ID；旧实现

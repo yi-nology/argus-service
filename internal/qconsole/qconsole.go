@@ -13,10 +13,11 @@ package qconsole
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/oekit/pkg/httpjson"
 
 	"github.com/yi-nology/argus/internal/outbound"
 )
@@ -213,28 +214,31 @@ func (h *HTTPSource) Snapshot(ctx context.Context, days int) (*Snapshot, error) 
 	return snap, nil
 }
 
+// metricsMaxBytes /metrics 文本面单次抓取上限（超限报错而非静默截断
+// 半截 prom 文本——半截文本会被解析成「指标缺位」而误报）。
+const metricsMaxBytes = 16 << 20
+
 func (h *HTTPSource) metricsText(ctx context.Context) (string, error) {
 	if h.MetricsOverride != nil {
 		return h.MetricsOverride(ctx)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(h.BaseURL, "/")+"/metrics", nil)
+	raw, err := httpjson.DoRaw(ctx, h.Client, httpjson.Request{
+		Method: http.MethodGet,
+		URL:    strings.TrimRight(h.BaseURL, "/") + "/metrics",
+		Header: func(hd http.Header) {
+			if h.Token != "" {
+				hd.Set("Authorization", "Bearer "+h.Token)
+			}
+		},
+	}, metricsMaxBytes)
 	if err != nil {
 		return "", err
 	}
-	if h.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+h.Token)
+	if raw.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("metrics: HTTP %d", raw.StatusCode)
 	}
-	resp, err := h.Client.Do(req)
-	if err != nil {
-		return "", err
+	if raw.Truncated {
+		return "", fmt.Errorf("metrics: 响应超过 %d 字节上限", metricsMaxBytes)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("metrics: HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	return string(body), nil
+	return string(raw.Body), nil
 }

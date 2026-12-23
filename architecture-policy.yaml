@@ -317,7 +317,7 @@ modules:
     managed: true
   - id: adapter_remote
     roots: [internal/plugin/adapter_remote]
-    requires: [domain, ext:github.com/mark3labs/mcp-go, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/logx, outbound, plugin, tenant, waitctx]
+    requires: [domain, ext:github.com/mark3labs/mcp-go, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/authx, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, outbound, plugin, tenant, waitctx]
     owner: argus
     managed: true
   - id: pollertask
@@ -342,7 +342,7 @@ modules:
     managed: true
   - id: qconsole
     roots: [internal/qconsole]
-    requires: [outbound, storage]
+    requires: [outbound, storage, ext:github.com/oekit/pkg]
     owner: argus
     managed: true
   - id: qualityops

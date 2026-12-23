@@ -2,32 +2,26 @@ package qconsole
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/oekit/pkg/httpjson"
+
 	"github.com/yi-nology/argus/internal/storage"
 )
 
+// getJSON 统一走 httpjson.DoJSON：限容读体（64 MiB 上限）+ 连接排空复用，
+// 2xx 解码进 out，非 2xx 以 StatusError（带状态码与错误体摘要）返回。
 func (h *HTTPSource) getJSON(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(h.BaseURL, "/")+path, nil)
-	if err != nil {
-		return err
+	req := httpjson.Request{
+		Method: http.MethodGet,
+		URL:    strings.TrimRight(h.BaseURL, "/") + path,
 	}
 	if h.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+h.Token)
+		req.Header = func(hd http.Header) { hd.Set("Authorization", "Bearer "+h.Token) }
 	}
-	resp, err := h.Client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return httpjson.DoJSON(ctx, h.Client, req, out)
 }
 
 // extractCounters prom 文本面提取：metric 名匹配（任一 label 组合）→ 按展示

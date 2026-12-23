@@ -16,13 +16,13 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/httpjson"
 
 	"github.com/yi-nology/argus/internal/config"
 )
@@ -30,6 +30,9 @@ import (
 // githubAppHTTPClient GitHub API 调用共享客户端（包级复用连接池——每次换 token
 // 新建 Client 会丢弃 TLS 连接池，installation token 每小时刷新一次即可复用）。
 var githubAppHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
+// githubAppMaxResponseBytes token 交换响应上限（应答仅 token+expires_at）。
+const githubAppMaxResponseBytes = 1 << 20
 
 // generateInstallationToken 用 GitHub App 凭证换取 installation access token。
 // https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#create-an-installation-access-token-for-an-app
@@ -68,31 +71,32 @@ func generateInstallationToken(appID int64, privateKeyPEM string, installationID
 		return "", time.Time{}, err
 	}
 
-	// 调 GitHub API 换取 installation token
+	// 调 GitHub API 换取 installation token（httpjson 统一负责限容读体/排空复用）。
 	url := fmt.Sprintf("https://api.github.com/app/installations/%d/access_tokens", installationID)
-	req, err := http.NewRequest("POST", url, nil)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("构造请求失败: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+jwtString)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
-	resp, err := githubAppHTTPClient.Do(req)
+	raw, err := httpjson.DoRaw(context.Background(), githubAppHTTPClient, httpjson.Request{
+		Method: "POST",
+		URL:    url,
+		Header: func(h http.Header) {
+			h.Set("Authorization", "Bearer "+jwtString)
+			h.Set("Accept", "application/vnd.github+json")
+			h.Set("X-GitHub-Api-Version", "2022-11-28")
+		},
+	}, githubAppMaxResponseBytes)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("请求 GitHub API 失败: %w", err)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusCreated {
-		return "", time.Time{}, fmt.Errorf("GitHub API 返回 %d: %s", resp.StatusCode, string(body))
+	if raw.StatusCode != http.StatusCreated {
+		return "", time.Time{}, fmt.Errorf("GitHub API 返回 %d: %s", raw.StatusCode, string(raw.Body))
+	}
+	if raw.Truncated {
+		return "", time.Time{}, fmt.Errorf("GitHub API 响应超过 %d 字节上限", githubAppMaxResponseBytes)
 	}
 
 	var result struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil {
+	if err := json.Unmarshal(raw.Body, &result); err != nil {
 		return "", time.Time{}, fmt.Errorf("解析响应失败: %w", err)
 	}
 	if result.Token == "" {
