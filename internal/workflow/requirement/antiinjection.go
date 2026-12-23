@@ -2,7 +2,9 @@ package requirement
 
 import (
 	"fmt"
+	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/yi-nology/argus/internal/plugin"
@@ -177,6 +179,22 @@ var evidenceRe = regexp.MustCompile(`^(?:\S+\.[A-Za-z0-9][A-Za-z0-9._+-]*|(?:[^\
 // `12/34`（多行号斜杠列表）、`12-15 (说明)`、`12.` 等统一取 `12` / `12-15`。
 var evidenceLinePrefixRe = regexp.MustCompile(`^[0-9]+(?:-[0-9]+)?`)
 
+// validEvidenceLinePart 校验行号片段：行号必须 >=1；范围终点必须 >= 起点，
+// 拒绝 a.go:0 或 a.go:12-5 这类非法引用（#261）。
+func validEvidenceLinePart(linePart string) bool {
+	m := evidenceLinePrefixRe.FindString(linePart)
+	if m == "" {
+		return false
+	}
+	if i := strings.IndexByte(m, '-'); i >= 0 {
+		start, err1 := strconv.Atoi(m[:i])
+		end, err2 := strconv.Atoi(m[i+1:])
+		return err1 == nil && err2 == nil && start > 0 && end >= start
+	}
+	n, err := strconv.Atoi(m)
+	return err == nil && n > 0
+}
+
 // evidenceAnchorRe / evidenceAnchorRangeRe 归一 GitHub 风格行号锚点
 // （file.go#L12、file.go:L12、file.go#L12-L15）为 file.go:12 / file.go:12-15。
 var (
@@ -234,6 +252,9 @@ func validEvidencePaths(e string) []string {
 		if m := evidenceLinePrefixRe.FindString(linePart); m != "" {
 			linePart = m
 		}
+		if !validEvidenceLinePart(linePart) {
+			continue
+		}
 		candidate := part[:i+1] + linePart
 		if !evidenceRe.MatchString(candidate) {
 			continue
@@ -258,8 +279,13 @@ func validEvidencePaths(e string) []string {
 func normalizeEvidencePath(p string) string {
 	p = strings.TrimSpace(p)
 	p = strings.Trim(p, "`'\"“”")
+	p = strings.ReplaceAll(p, "\\", "/")
 	p = strings.TrimPrefix(p, "./")
 	p = strings.TrimPrefix(p, "/")
+	p = path.Clean(p)
+	if p == "." || p == ".." || strings.HasPrefix(p, "../") {
+		return ""
+	}
 	return strings.TrimSpace(p)
 }
 
@@ -311,7 +337,7 @@ func EnforceEvidenceScopedWithReader(report *plugin.ComplianceReport, changedPat
 
 // existingBehaviorDetailRe detail 明确说明"兼容性保持/前序提交已具备/无需改动"
 // 时才允许未变更文件证据——避免 R3 把未提交的代码改动误判成已实现。
-var existingBehaviorDetailRe = regexp.MustCompile(`无需(改动|修改|变更|调整)|(保持|维持)兼容|兼容性保持|保持一致|前序提交|既有实现|已具备|已有实现|未变更|未改动|仍为`)
+var existingBehaviorDetailRe = regexp.MustCompile(`无需(改动|修改|变更|调整)|(保持|维持)兼容|兼容性保持|保持一致|前序提交|既有实现|已具备|已有实现|未变更|未改动|仍为|口径(?:已)?一致|口径.{0,6}一致|已对齐|行为一致`)
 
 func detailIndicatesExisting(detail string) bool {
 	return existingBehaviorDetailRe.MatchString(detail)
@@ -327,8 +353,17 @@ func evidenceExistsInRepo(e string, reader plugin.SourceReader) bool {
 		if err != nil || ref.Line > len(lines) {
 			continue
 		}
-		if strings.TrimSpace(lines[ref.Line-1]) != "" {
-			return true
+		end := ref.EndLine
+		if end <= 0 || end == ref.Line {
+			end = ref.Line
+		}
+		if end > len(lines) {
+			continue
+		}
+		for i := ref.Line; i <= end; i++ {
+			if strings.TrimSpace(lines[i-1]) != "" {
+				return true
+			}
 		}
 	}
 	return false

@@ -37,6 +37,8 @@ func (m *Merger) annotateCross(mf *plugin.MergedFindings, memberSet map[string]b
 			f.Comment = strings.TrimSpace(f.Comment[:idx])
 		}
 	}
+	// 幂等重算：先清空旧 CrossReview 摘要，避免重跑后已无分歧仍残留旧标注（#262）。
+	mf.CrossReview = ""
 	type rec struct {
 		idx  int
 		bys  []string

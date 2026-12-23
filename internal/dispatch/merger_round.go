@@ -55,6 +55,26 @@ func (a *mergeAcc) mergeInto(f domain.Finding) {
 	if a.finding.SuggestedFix == "" {
 		a.finding.SuggestedFix = f.SuggestedFix
 	}
+	// 结构化可选字段同样取首个非空值（Confidence/Evidence*/Chain/Verified），避免
+	// 后到条目信息在合并后静默消失（#252）。
+	if a.finding.Confidence == 0 && f.Confidence > 0 {
+		a.finding.Confidence = f.Confidence
+	}
+	if a.finding.Evidence == "" {
+		a.finding.Evidence = f.Evidence
+	}
+	if a.finding.EvidenceSnippet == "" {
+		a.finding.EvidenceSnippet = f.EvidenceSnippet
+	}
+	if a.finding.EvidenceSHA256 == "" {
+		a.finding.EvidenceSHA256 = f.EvidenceSHA256
+	}
+	if a.finding.Chain == "" {
+		a.finding.Chain = f.Chain
+	}
+	if !a.finding.Verified && f.Verified {
+		a.finding.Verified = true
+	}
 	// best-of-N 采样复现计数随条目透传（多插件命中同题时保留首个非空，
 	// 数据在结构化字段——入 Comment 会污染指纹/模式键，v3.10.0）
 	if a.finding.Samples == "" {

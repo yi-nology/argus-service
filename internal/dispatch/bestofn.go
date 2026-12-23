@@ -91,28 +91,28 @@ func aggregateSamples(n, k int, results []plugin.Result, failed []plugin.Executi
 	}
 	// envelope 产物（需求基线 spec / AC 判定）必须所有成功采样一致：不一致时
 	// 直接剔除，让下游基线核验 fail-closed（不能拿首份采样冒充共识）。
-	for key := range envelopeArtifactKeys {
+	for _, key := range envelopeArtifactKeys {
 		vals := make([]string, 0, len(results))
-		present := false
+		missing := false
 		for _, r := range results {
 			v := strings.TrimSpace(r.Artifact[key])
 			if v == "" {
-				if present {
-					vals = nil // 有采样缺该产物 → 视为不一致
-					break
-				}
+				missing = true
 				continue
 			}
-			present = true
-			if vals != nil {
-				vals = append(vals, v)
-			}
+			vals = append(vals, v)
 		}
-		if !present {
+		if len(vals) == 0 {
 			continue // 全部采样都没有该产物：按模式可省略
 		}
+		if missing {
+			delete(out.Artifact, key)
+			noteOrder = append(noteOrder,
+				fmt.Sprintf("%s best-of-N：%s 在采样间不一致，已剔除", plugin.DegradationMarker, key))
+			continue
+		}
 		consensus, ok := envelopeConsensus(key, vals)
-		if len(vals) == 0 || !ok {
+		if !ok {
 			delete(out.Artifact, key)
 			noteOrder = append(noteOrder,
 				fmt.Sprintf("%s best-of-N：%s 在采样间不一致，已剔除", plugin.DegradationMarker, key))
@@ -145,9 +145,9 @@ func aggregateSamples(n, k int, results []plugin.Result, failed []plugin.Executi
 
 // envelopeArtifactKeys 跨采样必须逐字一致的 envelope 产物（V13.1 基线核验
 // 依赖；不一致时不能拿首份采样冒充共识）。
-var envelopeArtifactKeys = map[string]bool{
-	plugin.ArtifactRequirementSpec:  true,
-	plugin.ArtifactComplianceReport: true,
+var envelopeArtifactKeys = []string{
+	plugin.ArtifactComplianceReport,
+	plugin.ArtifactRequirementSpec,
 }
 
 // envelopeConsensus 语义一致性判定（不比较 JSON 排版）：requirement_spec 要求
@@ -166,10 +166,12 @@ func envelopeConsensus(key string, vals []string) (string, bool) {
 			return "", false
 		}
 		base, baseAmb := acSet(first.ACs), normalizedTextList(first.Ambiguous)
+		baseRefs := normalizedTextList(first.IssueRefs)
 		for _, raw := range vals[1:] {
 			var other plugin.RequirementSpec
 			if err := json.Unmarshal([]byte(raw), &other); err != nil ||
-				!mapsEqual(base, acSet(other.ACs)) || !slices.Equal(baseAmb, normalizedTextList(other.Ambiguous)) {
+				!mapsEqual(base, acSet(other.ACs)) || !slices.Equal(baseAmb, normalizedTextList(other.Ambiguous)) ||
+				!slices.Equal(baseRefs, normalizedTextList(other.IssueRefs)) {
 				return "", false
 			}
 		}
@@ -221,6 +223,7 @@ func scopeCreepSet(items []plugin.ScopeCreepItem) []string {
 // （#253）：linesCompatible 允许代表行号 0 与后续有效行号归组，若只保留首份
 // 采样则丢有效行号与 SuggestedFix/Confidence/Evidence*/Chain 等可选信息。
 func mergeSampleFinding(dst *domain.Finding, src domain.Finding) {
+	dst.Advisory = dst.Advisory && src.Advisory
 	if dst.File == "" && src.File != "" {
 		dst.File = src.File
 	}
