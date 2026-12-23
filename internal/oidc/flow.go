@@ -224,6 +224,52 @@ func (c *Client) UserInfo(ctx context.Context, accessToken string) (UserInfo, er
 	}, nil
 }
 
+// RevokeToken 按 RFC 7009 撤销令牌（refresh_token 会撤销整条授权链）。
+// discovery 未声明 revocation_endpoint 时静默跳过，不阻断本地登出。
+func (c *Client) RevokeToken(ctx context.Context, token, tokenTypeHint string) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil
+	}
+	ep, err := c.endpoints(ctx)
+	if err != nil {
+		return err
+	}
+	if ep.revocationURL == "" {
+		return nil
+	}
+	form := url.Values{}
+	form.Set("token", token)
+	if tokenTypeHint != "" {
+		form.Set("token_type_hint", tokenTypeHint)
+	}
+	useBasic := ep.tokenAuthMethod != "post"
+	if !useBasic {
+		form.Set("client_id", c.cfg.ClientID)
+		form.Set("client_secret", c.cfg.ClientSecret)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.revocationURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	if useBasic {
+		cred := url.QueryEscape(c.cfg.ClientID) + ":" + url.QueryEscape(c.cfg.ClientSecret)
+		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(cred)))
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("oidc: 撤销端点请求失败: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxResponseBytes))
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return fmt.Errorf("oidc: 撤销端点 HTTP %d", res.StatusCode)
+	}
+	return nil
+}
+
 // ExchangeIdentity 完成换票 + UserInfo，并校验 sub 一致后合并本地身份字段。
 func (c *Client) ExchangeIdentity(ctx context.Context, req ExchangeRequest) (*Tokens, Identity, error) {
 	tok, err := c.Exchange(ctx, req)

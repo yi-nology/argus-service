@@ -100,6 +100,15 @@ func TestNewConfigValidation(t *testing.T) {
 	}
 }
 
+func TestEndpointSchemeValidation(t *testing.T) {
+	if _, err := New(Config{IssuerURL: "http://idp.example", ClientID: "c", RedirectURL: "https://rp.example/cb"}); err == nil {
+		t.Fatal("非回环 http issuer 必须被拒绝")
+	}
+	if _, err := New(Config{IssuerURL: "http://127.0.0.1:9", ClientID: "c", RedirectURL: "http://argus.local/api/auth/sso/callback"}); err != nil {
+		t.Fatalf("回环 http 测试地址应允许: %v", err)
+	}
+}
+
 func TestAuthorizeURLValidation(t *testing.T) {
 	op := newFakeOP(t, nil)
 	cli := op.client(t)

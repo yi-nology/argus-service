@@ -4,6 +4,23 @@ import (
 	"testing"
 )
 
+func TestSSOConfigOIDCRequiresIssuer(t *testing.T) {
+	base := SSOConfig{Provider: "oidc", ClientID: "c", RedirectURL: "https://rp/cb"}
+	if base.Enabled() {
+		t.Fatal("oidc 缺 issuer 必须视为未启用")
+	}
+	withEndpoints := base
+	withEndpoints.AuthURL, withEndpoints.TokenURL, withEndpoints.UserInfoURL = "https://op/a", "https://op/t", "https://op/u"
+	if withEndpoints.Enabled() {
+		t.Fatal("oidc 不得靠显式端点绕过 Discovery")
+	}
+	withIssuer := base
+	withIssuer.IssuerURL = "https://op"
+	if !withIssuer.Enabled() {
+		t.Fatal("oidc 配齐 issuer 应启用")
+	}
+}
+
 func TestConfigValidateRejectsInvalidEnums(t *testing.T) {
 	bad := []struct {
 		name string

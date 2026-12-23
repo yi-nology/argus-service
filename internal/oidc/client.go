@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -63,7 +64,7 @@ func New(cfg Config) (*Client, error) {
 	if cfg.IssuerURL == "" {
 		return nil, errors.New("oidc: issuer 不能为空")
 	}
-	if err := validateEndpointURL(cfg.IssuerURL); err != nil {
+	if err := validateSecureEndpointURL(cfg.IssuerURL); err != nil {
 		return nil, fmt.Errorf("oidc: issuer 非法: %w", err)
 	}
 	if cfg.ClientID == "" {
@@ -88,7 +89,7 @@ func New(cfg Config) (*Client, error) {
 		if strings.TrimSpace(raw) == "" {
 			continue
 		}
-		if err := validateEndpointURL(raw); err != nil {
+		if err := validateSecureEndpointURL(raw); err != nil {
 			return nil, fmt.Errorf("oidc: %s 非法: %w", name, err)
 		}
 	}
@@ -108,6 +109,7 @@ type discoveryDocument struct {
 	TokenEndpoint                     string   `json:"token_endpoint"`
 	UserinfoEndpoint                  string   `json:"userinfo_endpoint"`
 	JwksURI                           string   `json:"jwks_uri"`
+	RevocationEndpoint                string   `json:"revocation_endpoint"`
 	ResponseTypesSupported            []string `json:"response_types_supported"`
 	IDTokenSigningAlgValuesSupported  []string `json:"id_token_signing_alg_values_supported"`
 	CodeChallengeMethodsSupported     []string `json:"code_challenge_methods_supported"`
@@ -119,6 +121,7 @@ type resolvedEndpoints struct {
 	tokenURL         string
 	userInfoURL      string
 	jwksURL          string
+	revocationURL    string
 	// tokenAuthMethod：basic | post（按 discovery 声明选择；缺省按规范为 basic）。
 	tokenAuthMethod string
 }
@@ -182,6 +185,7 @@ func (c *Client) validateDiscovery(doc discoveryDocument) (resolvedEndpoints, er
 		tokenURL:         firstNonEmpty(c.cfg.TokenURL, doc.TokenEndpoint),
 		userInfoURL:      firstNonEmpty(c.cfg.UserInfoURL, doc.UserinfoEndpoint),
 		jwksURL:          firstNonEmpty(c.cfg.JWKSURL, doc.JwksURI),
+		revocationURL:    strings.TrimSpace(doc.RevocationEndpoint),
 	}
 	for name, raw := range map[string]string{
 		"authorization_endpoint": ep.authorizationURL,
@@ -192,8 +196,13 @@ func (c *Client) validateDiscovery(doc discoveryDocument) (resolvedEndpoints, er
 		if raw == "" {
 			return resolvedEndpoints{}, fmt.Errorf("oidc: discovery 缺少 %s", name)
 		}
-		if err := validateEndpointURL(raw); err != nil {
+		if err := validateSecureEndpointURL(raw); err != nil {
 			return resolvedEndpoints{}, fmt.Errorf("oidc: discovery %s 非法: %w", name, err)
+		}
+	}
+	if ep.revocationURL != "" {
+		if err := validateSecureEndpointURL(ep.revocationURL); err != nil {
+			ep.revocationURL = ""
 		}
 	}
 	if len(doc.ResponseTypesSupported) > 0 && !containsString(doc.ResponseTypesSupported, "code") {
@@ -215,6 +224,35 @@ func (c *Client) validateDiscovery(doc discoveryDocument) (resolvedEndpoints, er
 		return resolvedEndpoints{}, errors.New("oidc: OP 不支持 client_secret_basic / client_secret_post 客户端认证")
 	}
 	return ep, nil
+}
+
+// validateSecureEndpointURL 约束 issuer 与 IdP 端点必须 HTTPS（本机回环地址仅用于本地测试）。
+func validateSecureEndpointURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return err
+	}
+	if u.Host == "" {
+		return errors.New("缺少 host")
+	}
+	if u.User != nil {
+		return errors.New("不允许携带用户信息")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
+		return nil
+	}
+	return errors.New("仅允许 https（本机回环地址除外）")
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func validateEndpointURL(raw string) error {

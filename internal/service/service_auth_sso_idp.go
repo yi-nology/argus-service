@@ -32,10 +32,15 @@ func resolveSSOEndpoints(cfg config.SSOConfig) (ssoEndpoints, error) {
 		tokenURL:    cfg.TokenURL,
 		userInfoURL: cfg.UserInfoURL,
 	}
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if provider == "oidc" {
+		// oidc 只走 Discovery 标准流程，禁止用显式端点静默降级为非 OIDC OAuth2。
+		return ssoEndpoints{}, errors.New("oidc provider 必须配置 issuer 并使用标准 OIDC")
+	}
 	if ep.authURL != "" && ep.tokenURL != "" && ep.userInfoURL != "" {
 		return ep, nil
 	}
-	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
+	switch provider {
 	case "gitlab":
 		base := strings.TrimRight(cfg.IssuerURL, "/")
 		if ep.authURL == "" {
@@ -183,19 +188,9 @@ func findOrProvisionSSOUser(ctx context.Context, st *storage.Store, ident ssoUse
 		if u.SSOIssuer != "" || u.SSOSubject != "" {
 			return nil, errors.New("该账号已绑定其他 SSO 身份")
 		}
-		// 存量本地账号首次 SSO 登录：原子首绑（CAS），并发下只有一个身份能绑定成功。
-		bound, berr := auths.BindSSOSubject(ctx, u.ID, issuer, subject)
-		if berr != nil {
-			return nil, berr
-		}
-		if bound {
-			u.SSOIssuer, u.SSOSubject = issuer, subject
-			return u, nil
-		}
-		if u2, gerr := auths.GetUserBySSOSubject(ctx, issuer, subject); gerr == nil && u2 != nil {
-			return u2, nil
-		}
-		return nil, errors.New("该账号已绑定其他 SSO 身份")
+		// 同名存量本地账号禁止按用户名自动首绑：跨系统用户名碰撞可能冒领本地特权账号。
+		// 需要绑定时由管理员显式执行 `argus admin bind-sso`（见 docs/ops/sso-oidc.md）。
+		return nil, errors.New("该用户名已被本地账号占用，无法自动绑定；请联系管理员绑定 SSO 身份或改用本地登录")
 	}
 	if !errors.Is(err, storage.ErrNotFound) {
 		return nil, err

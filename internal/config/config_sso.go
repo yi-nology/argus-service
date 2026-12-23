@@ -13,10 +13,10 @@ type SSOConfig struct {
 	// DisplayName 登录页按钮文案（缺省「企业单点登录」）。
 	DisplayName string
 	// IssuerURL 标准 OIDC Discovery 根地址（无尾斜杠；issuer 必须与 OP 签发值逐字一致），
-	// 或自建 GitLab 实例根地址（如 https://git.corp.local）。oidc provider 配了 IssuerURL
-	// 即走标准 OIDC（Discovery/JWKS/RS256 ID Token/nonce/PKCE），否则回退显式端点旧式流程。
+	// 或自建 GitLab 实例根地址（如 https://git.corp.local）。oidc provider 必须配置本项，
+	// 始终走标准 OIDC（Discovery/JWKS/RS256 ID Token/nonce/PKCE），不回退旧式端点流程。
 	IssuerURL string
-	// 显式端点覆盖（留空时由 Provider/IssuerURL 自动派生或走 OIDC Discovery）。
+	// 显式端点覆盖（仅 GitLab/GitHub 等非 OIDC provider 可用；oidc provider 一律走 Discovery）。
 	AuthURL     string
 	TokenURL    string
 	UserInfoURL string
@@ -41,8 +41,8 @@ func (s SSOConfig) Enabled() bool {
 	if strings.TrimSpace(s.ClientID) == "" || strings.TrimSpace(s.RedirectURL) == "" {
 		return false
 	}
-	if p == "oidc" && strings.TrimSpace(s.IssuerURL) == "" &&
-		(strings.TrimSpace(s.AuthURL) == "" || strings.TrimSpace(s.TokenURL) == "" || strings.TrimSpace(s.UserInfoURL) == "") {
+	// oidc 必须由 issuer 驱动标准 Discovery；缺 issuer 视为未启用，禁止静默降级旧式 OAuth2。
+	if p == "oidc" && strings.TrimSpace(s.IssuerURL) == "" {
 		return false
 	}
 	if p == "gitlab" && strings.TrimSpace(s.IssuerURL) == "" && strings.TrimSpace(s.AuthURL) == "" {

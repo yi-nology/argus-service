@@ -92,6 +92,12 @@ func authLogout(s *Service, ctx context.Context) (any, int) {
 	if raw == "" || s.Store == nil {
 		return &argus.AuthLogoutResponse{Revoked: false}, http.StatusOK
 	}
+	// 登出前撤销上游 OIDC 授权链（best-effort；本地会话吊销不因上游失败而中止）。
+	if sess, _, gerr := s.Store.Auths().GetSessionByToken(ctx, raw); gerr == nil && sess != nil {
+		if refresh := s.Store.Auths().SessionSSORefresh(sess); refresh != "" {
+			revokeUpstreamSSO(s, ctx, refresh)
+		}
+	}
 	if err := s.Store.Auths().RevokeSession(ctx, raw); err != nil {
 		return apiErr("登出失败（会话吊销内部错误）"), http.StatusInternalServerError
 	}

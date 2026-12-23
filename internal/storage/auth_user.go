@@ -73,7 +73,7 @@ type User struct {
 	Salt         string `gorm:"column:salt;size:32;not null"`
 	Disabled     bool   `gorm:"column:disabled;default:false"`
 	// SSOIssuer/SSOSubject 标准 OIDC 身份绑定：(iss, sub) 稳定不可变，空 = 未绑定。
-	// 首次按用户名匹配后自动绑定，防止同名 preferred_username 映射到其他 SSO 身份。
+	// 同名本地账号不自动绑定（防冒领），需管理员显式执行 argus admin bind-sso。
 	SSOIssuer  string    `gorm:"column:sso_issuer;size:255;not null;default:''"`
 	SSOSubject string    `gorm:"column:sso_subject;size:255;not null;default:''"`
 	CreatedAt  time.Time `gorm:"column:created_at"`
@@ -108,14 +108,16 @@ func (Invite) TableName() string { return "invites" }
 
 // Session 会话行（token 只存哈希）。
 type Session struct {
-	TenantID  string     `gorm:"column:tenant_id;size:64;not null;default:default;index"`
-	ID        string     `gorm:"column:id;primaryKey;size:40"`
-	UserID    string     `gorm:"column:user_id;size:40;not null;index"`
-	TokenHash string     `gorm:"column:token_hash;size:64;not null;uniqueIndex"`
-	Role      string     `gorm:"column:role;size:16;not null"` // 登录时角色快照
-	ExpiresAt time.Time  `gorm:"column:expires_at;index"`
-	CreatedAt time.Time  `gorm:"column:created_at"`
-	RevokedAt *time.Time `gorm:"column:revoked_at"`
+	TenantID  string `gorm:"column:tenant_id;size:64;not null;default:default;index"`
+	ID        string `gorm:"column:id;primaryKey;size:40"`
+	UserID    string `gorm:"column:user_id;size:40;not null;index"`
+	TokenHash string `gorm:"column:token_hash;size:64;not null;uniqueIndex"`
+	Role      string `gorm:"column:role;size:16;not null"` // 登录时角色快照
+	// SSORefresh 上游 OIDC refresh_token（静态信封加密存储；仅登出时撤销授权链用）。
+	SSORefresh string     `gorm:"column:sso_refresh;type:text"`
+	ExpiresAt  time.Time  `gorm:"column:expires_at;index"`
+	CreatedAt  time.Time  `gorm:"column:created_at"`
+	RevokedAt  *time.Time `gorm:"column:revoked_at"`
 }
 
 func (Session) TableName() string { return "sessions" }
@@ -325,6 +327,33 @@ func (s *AuthStore) GetSessionByToken(ctx context.Context, token string) (*Sessi
 		return nil, nil, ErrNotFound
 	}
 	return &sess, &u, nil
+}
+
+// SetSessionSSORefresh 记录会话关联的上游 OIDC refresh_token（落库前经 secretBox 加密）。
+func (s *AuthStore) SetSessionSSORefresh(ctx context.Context, sessionID, refresh string) error {
+	if sessionID == "" || refresh == "" {
+		return nil
+	}
+	sealed, err := secretBoxOf(s.Store).seal(refresh)
+	if err != nil {
+		return err
+	}
+	return s.withWrite(func() error {
+		return s.db.WithContext(ctx).Model(&Session{}).
+			Where("id = ?", sessionID).Update("sso_refresh", sealed).Error
+	})
+}
+
+// SessionSSORefresh 读取会话关联的上游 OIDC refresh_token（解密失败按空处理）。
+func (s *AuthStore) SessionSSORefresh(sess *Session) string {
+	if sess == nil || sess.SSORefresh == "" {
+		return ""
+	}
+	plain, err := secretBoxOf(s.Store).open(sess.SSORefresh)
+	if err != nil {
+		return ""
+	}
+	return plain
 }
 
 // RevokeSession 撤销会话（登出）。

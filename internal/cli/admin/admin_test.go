@@ -47,4 +47,21 @@ func TestAdminResetPasswordCommand(t *testing.T) {
 	if code2 != 0 || !strings.Contains(out.String(), "临时密码") {
 		t.Fatalf("自动生成临时密码失败: code=%d out=%s err=%s", code2, out.String(), errBuf.String())
 	}
+
+	// 显式绑定 SSO 身份（替代按用户名自动首绑）；已绑身份不得被再次覆盖。
+	out.Reset()
+	errBuf.Reset()
+	code3 := runWith([]string{"bind-sso", "--user", "root", "--issuer", "https://zeus.example", "--subject", "sub-1", "--dsn", dbPath}, &out, &errBuf)
+	if code3 != 0 {
+		t.Fatalf("bind-sso failed: code=%d out=%s err=%s", code3, out.String(), errBuf.String())
+	}
+	u, err := st2.Auths().GetUserByUsername(ctx, "root")
+	if err != nil || u.SSOIssuer != "https://zeus.example" || u.SSOSubject != "sub-1" {
+		t.Fatalf("bind-sso 未落库: u=%+v err=%v", u, err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code4 := runWith([]string{"bind-sso", "--user", "root", "--issuer", "https://zeus.example", "--subject", "sub-2", "--dsn", dbPath}, &out, &errBuf); code4 == 0 {
+		t.Fatal("已绑定账号不应允许覆盖为其他 subject")
+	}
 }

@@ -474,6 +474,7 @@ CREATE TABLE IF NOT EXISTS `sessions` (
     `user_id`     VARCHAR(40)  NOT NULL,
     `token_hash`  VARCHAR(64)  NOT NULL,
     `role`        VARCHAR(16)  NOT NULL,
+    `sso_refresh` LONGTEXT     DEFAULT NULL,
     `expires_at`  DATETIME(3)  DEFAULT NULL,
     `created_at`  DATETIME(3)  DEFAULT NULL,
     `revoked_at`  DATETIME(3)  DEFAULT NULL,

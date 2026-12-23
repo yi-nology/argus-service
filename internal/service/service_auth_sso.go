@@ -6,12 +6,15 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +38,8 @@ type ssoPendingState struct {
 	Verifier string `json:"verifier"`
 	Nonce    string `json:"nonce"`
 	Redirect string `json:"redirect"`
+	// Binding 与发起登录浏览器 Cookie 中的随机值比对，防登录 CSRF。
+	Binding string `json:"binding"`
 }
 
 // ssoExchangeTicket 一次性 sso_code 换票票据（存 DB，跨副本共享）。
@@ -59,10 +64,10 @@ type ssoManager struct {
 	oidcCli *oidc.Client
 }
 
-// standardOIDCEnabled 判断 oidc provider 是否走标准 OIDC 协议（issuer 驱动 Discovery）。
+// standardOIDCEnabled 判断是否为 oidc provider。配置校验（SSOConfig.Enabled）保证
+// oidc 必须配置 issuer，始终走标准 Discovery，不再静默回退旧式 OAuth2。
 func standardOIDCEnabled(cfg config.SSOConfig) bool {
-	return strings.EqualFold(strings.TrimSpace(cfg.Provider), "oidc") &&
-		strings.TrimSpace(cfg.IssuerURL) != ""
+	return strings.EqualFold(strings.TrimSpace(cfg.Provider), "oidc")
 }
 
 // standardOIDC 返回标准 OIDC 客户端（按配置指纹缓存，配置变更时重建）。
@@ -141,16 +146,22 @@ func discardSSOState(ctx context.Context, s *Service, state string) {
 	_, _, _ = s.Store.Auths().ConsumeSSOEphemeral(ctx, storage.SSOKindState, state)
 }
 
-// ssoCallbackErrorMessage 构造回调错误提示（截断防超长文本反射到跳转 URL）。
-func ssoCallbackErrorMessage(code, desc string) string {
-	msg := "SSO 授权失败: " + strings.TrimSpace(code)
-	if d := strings.TrimSpace(desc); d != "" {
-		msg += " (" + d + ")"
+// ssoCallbackErrorCode RE2 约束 OP 回跳错误码：仅回显安全短码，不透传 error_description
+// 等自由文本（防止把任意文案反射到登录页做钓鱼/伪造提示）。
+var ssoCallbackErrorCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+
+func ssoCallbackErrorMessage(code string) string {
+	code = strings.TrimSpace(code)
+	if !ssoCallbackErrorCode.MatchString(code) {
+		return "SSO 授权失败，请重新登录"
 	}
-	if r := []rune(msg); len(r) > 240 {
-		msg = string(r[:240])
-	}
-	return msg
+	return "SSO 授权失败: " + code
+}
+
+// ssoBindingCookieName 发起登录浏览器绑定 Cookie 名（按 state 哈希隔离并发登录）。
+func ssoBindingCookieName(state string) string {
+	sum := sha256.Sum256([]byte("argus/sso/login\x00" + state))
+	return "argus_sso_" + hex.EncodeToString(sum[:12])
 }
 
 func ssoPublicConfig(s *Service) map[string]any {
@@ -164,56 +175,61 @@ func ssoPublicConfig(s *Service) map[string]any {
 	}
 }
 
-func startSSOLogin(s *Service, ctx context.Context, redirectPath string) (string, error) {
+// startSSOLogin 返回授权跳转地址、state 与浏览器绑定随机值（由路由写入绑定 Cookie）。
+func startSSOLogin(s *Service, ctx context.Context, redirectPath string) (target, state, binding string, err error) {
 	if s.Cfg == nil || !s.Cfg.SSO.Enabled() || s.Store == nil {
-		return "", errors.New("企业 SSO 或存储未就绪")
+		return "", "", "", errors.New("企业 SSO 或存储未就绪")
 	}
-	state, err := randomURLSafe(32)
+	state, err = randomURLSafe(32)
 	if err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	verifier, err := randomURLSafe(32)
 	if err != nil {
-		return "", err
+		return "", "", "", err
+	}
+	binding, err = randomURLSafe(32)
+	if err != nil {
+		return "", "", "", err
 	}
 	mgr := ssoManagerOf(s)
 	pending := ssoPendingState{
 		Verifier: verifier,
 		Redirect: safeSSORedirectPath(redirectPath),
+		Binding:  binding,
 	}
-	var target string
 	if standardOIDCEnabled(s.Cfg.SSO) {
-		nonce, err := randomURLSafe(32)
-		if err != nil {
-			return "", err
+		nonce, nerr := randomURLSafe(32)
+		if nerr != nil {
+			return "", "", "", nerr
 		}
-		cli, err := mgr.standardOIDC(s.Cfg.SSO)
-		if err != nil {
-			return "", err
+		cli, cerr := mgr.standardOIDC(s.Cfg.SSO)
+		if cerr != nil {
+			return "", "", "", cerr
 		}
 		target, err = cli.AuthorizeURL(ctx, oidc.AuthRequest{State: state, Nonce: nonce, CodeVerifier: verifier})
 		if err != nil {
-			return "", err
+			return "", "", "", err
 		}
 		pending.Nonce = nonce
 	} else {
-		ep, err := resolveSSOEndpoints(s.Cfg.SSO)
-		if err != nil {
-			return "", err
+		ep, eerr := resolveSSOEndpoints(s.Cfg.SSO)
+		if eerr != nil {
+			return "", "", "", eerr
 		}
 		target, err = buildLegacyAuthorizeURL(ep.authURL, s.Cfg.SSO, state, verifier)
 		if err != nil {
-			return "", err
+			return "", "", "", err
 		}
 	}
 	raw, err := json.Marshal(pending)
 	if err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	if err := s.Store.Auths().PutSSOEphemeral(ctx, storage.SSOKindState, state, string(raw), ssoStateTTL); err != nil {
-		return "", fmt.Errorf("保存 SSO state 失败: %w", err)
+		return "", "", "", fmt.Errorf("保存 SSO state 失败: %w", err)
 	}
-	return target, nil
+	return target, state, binding, nil
 }
 
 // buildLegacyAuthorizeURL 生成 GitLab/GitHub OAuth2（或显式端点覆盖）授权地址。
@@ -234,7 +250,7 @@ func buildLegacyAuthorizeURL(authURL string, cfg config.SSOConfig, state, verifi
 	return u.String(), nil
 }
 
-func completeSSOCallback(s *Service, ctx context.Context, code, state string) (ssoCode string, redirect string, err error) {
+func completeSSOCallback(s *Service, ctx context.Context, code, state, binding string) (ssoCode string, redirect string, err error) {
 	if s.Cfg == nil || !s.Cfg.SSO.Enabled() || s.Store == nil {
 		return "", "", errors.New("企业 SSO 或存储未就绪")
 	}
@@ -250,18 +266,27 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 	if err := json.Unmarshal([]byte(rawPending), &pending); err != nil {
 		return "", "", errors.New("SSO state 载荷损坏，请重新发起登录")
 	}
+	// state 必须与发起登录浏览器 Cookie 中的随机绑定值一致（登录 CSRF 防护）。
+	if pending.Binding == "" || binding == "" ||
+		subtle.ConstantTimeCompare([]byte(pending.Binding), []byte(binding)) != 1 {
+		return "", "", errors.New("SSO 登录会话无效或已过期，请重新发起登录")
+	}
 	var ident ssoUserIdentity
+	var upstreamRefresh string
 	if standardOIDCEnabled(s.Cfg.SSO) {
 		cli, cerr := mgr.standardOIDC(s.Cfg.SSO)
 		if cerr != nil {
-			return "", "", cerr
+			s.log().Warn("argus.auth.sso_oidc_client_failed", "error", cerr.Error())
+			return "", "", errors.New("统一认证暂不可用，请稍后重试")
 		}
 		tok, oid, cerr := cli.ExchangeIdentity(ctx, oidc.ExchangeRequest{
 			Code: code, CodeVerifier: pending.Verifier, Nonce: pending.Nonce,
 		})
 		if cerr != nil {
-			return "", "", cerr
+			s.log().Warn("argus.auth.sso_exchange_failed", "error", cerr.Error())
+			return "", "", errors.New("统一认证换票失败，请重新登录")
 		}
+		upstreamRefresh = tok.RefreshToken
 		issuer := tok.Claims.Issuer
 		if issuer == "" {
 			issuer = s.Cfg.SSO.IssuerURL
@@ -296,6 +321,11 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 	if err != nil {
 		return "", "", fmt.Errorf("创建会话失败: %w", err)
 	}
+	if upstreamRefresh != "" {
+		if rerr := s.Store.Auths().SetSessionSSORefresh(ctx, sess.ID, upstreamRefresh); rerr != nil {
+			s.log().Warn("argus.auth.sso_refresh_store_failed", "error", rerr.Error())
+		}
+	}
 	s.audit(ctx, "auth.sso_login", "username", u.Username, "role", u.Role, "provider", s.Cfg.SSO.Provider)
 
 	exchCode, err := randomURLSafe(24)
@@ -314,6 +344,23 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state string) (s
 		return "", "", fmt.Errorf("保存 SSO 换票票据失败: %w", err)
 	}
 	return exchCode, pending.Redirect, nil
+}
+
+// revokeUpstreamSSO 尽力撤销上游 OIDC 授权链（refresh_token 撤销整条 family）。
+func revokeUpstreamSSO(s *Service, ctx context.Context, refreshToken string) {
+	if s == nil || s.Cfg == nil || !standardOIDCEnabled(s.Cfg.SSO) || strings.TrimSpace(refreshToken) == "" {
+		return
+	}
+	cli, err := ssoManagerOf(s).standardOIDC(s.Cfg.SSO)
+	if err != nil {
+		s.log().Warn("argus.auth.sso_revoke_client_failed", "error", err.Error())
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := cli.RevokeToken(rctx, refreshToken, "refresh_token"); err != nil {
+		s.log().Warn("argus.auth.sso_revoke_failed", "error", err.Error())
+	}
 }
 
 func consumeSSOExchange(ctx context.Context, s *Service, code string) (*argus.AuthLoginResponse, bool) {

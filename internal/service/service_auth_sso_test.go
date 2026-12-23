@@ -27,6 +27,22 @@ import (
 	"github.com/yi-nology/argus/internal/storage"
 )
 
+// ssoLoginCookie 从登录 302 响应提取浏览器绑定 Cookie，构造回调请求的 Cookie 头。
+func ssoLoginCookie(t *testing.T, w *ut.ResponseRecorder) ut.Header {
+	t.Helper()
+	for _, raw := range w.Header().PeekAll("Set-Cookie") {
+		sc := string(raw)
+		name, rest, ok := strings.Cut(sc, "=")
+		if !ok || !strings.HasPrefix(name, "argus_sso_") {
+			continue
+		}
+		val, _, _ := strings.Cut(rest, ";")
+		return ut.Header{Key: "Cookie", Value: name + "=" + val}
+	}
+	t.Fatalf("SSO login 响应缺少绑定 Cookie: %q", w.Header().PeekAll("Set-Cookie"))
+	return ut.Header{}
+}
+
 // signTestJWT 按标准 OIDC RP 期望签发 RS256 ID Token（测试夹具）。
 func signTestJWT(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
 	t.Helper()
@@ -56,6 +72,8 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	var userEmail = "alice@corp.example"
 	var userName = "alice"
 	var userSub = "user-1"
+	var revokedRaw string
+	var revokedHint string
 	var mu sync.Mutex
 
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +90,7 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 				"id_token_signing_alg_values_supported": []string{"RS256"},
 				"code_challenge_methods_supported":      []string{"S256"},
 				"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
+				"revocation_endpoint":                   base + "/revoke",
 			})
 		case "/.well-known/jwks.json":
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -114,6 +133,21 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 				"access_token": "idp-access-tok", "token_type": "Bearer",
 				"expires_in": 3600, "id_token": idToken, "refresh_token": "refresh-tok",
 			})
+		case "/revoke":
+			_ = r.ParseForm()
+			_, b64, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+			rawCred, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+			credID, credSecret, _ := strings.Cut(string(rawCred), ":")
+			credID, _ = url.QueryUnescape(credID)
+			credSecret, _ = url.QueryUnescape(credSecret)
+			if credID != "argus-client" || credSecret != "argus-secret" {
+				http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
+				return
+			}
+			mu.Lock()
+			revokedRaw, revokedHint = r.FormValue("token"), r.FormValue("token_type_hint")
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
 		case "/userinfo":
 			if r.Header.Get("Authorization") != "Bearer idp-access-tok" {
 				http.Error(w, `{"error":"invalid_token"}`, http.StatusUnauthorized)
@@ -176,6 +210,7 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	if wLogin.Code != http.StatusFound {
 		t.Fatalf("SSO login 期望 302，got %d", wLogin.Code)
 	}
+	loginCookie := ssoLoginCookie(t, wLogin)
 	loc, err := url.Parse(wLogin.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +228,7 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	}
 
 	// 3. 回调换取一次性 sso_code（不把真实 session token 暴露进 URL；走第二副本）
-	wCb := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-1&state="+url.QueryEscape(state), nil)
+	wCb := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-1&state="+url.QueryEscape(state), nil, loginCookie)
 	if wCb.Code != http.StatusFound {
 		t.Fatalf("SSO callback 期望 302，got %d", wCb.Code)
 	}
@@ -224,12 +259,13 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	userSub = "user-out"
 	mu.Unlock()
 	wLogin2 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loginCookie2 := ssoLoginCookie(t, wLogin2)
 	loc2, _ := url.Parse(wLogin2.Header().Get("Location"))
 	mu.Lock()
 	lastChallenge = loc2.Query().Get("code_challenge")
 	lastNonce = loc2.Query().Get("nonce")
 	mu.Unlock()
-	wCb2 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-2&state="+url.QueryEscape(loc2.Query().Get("state")), nil)
+	wCb2 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-2&state="+url.QueryEscape(loc2.Query().Get("state")), nil, loginCookie2)
 	if !strings.Contains(wCb2.Header().Get("Location"), "sso_error=") {
 		t.Fatalf("非白名单邮箱域名应被拦截并带 sso_error: %s", wCb2.Header().Get("Location"))
 	}
@@ -247,12 +283,13 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	userSub = "user-2"
 	mu.Unlock()
 	wLogin3 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loginCookie3 := ssoLoginCookie(t, wLogin3)
 	loc3, _ := url.Parse(wLogin3.Header().Get("Location"))
 	mu.Lock()
 	lastChallenge = loc3.Query().Get("code_challenge")
 	lastNonce = loc3.Query().Get("nonce")
 	mu.Unlock()
-	wCb3 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-3&state="+url.QueryEscape(loc3.Query().Get("state")), nil)
+	wCb3 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-3&state="+url.QueryEscape(loc3.Query().Get("state")), nil, loginCookie3)
 	loc3cb, _ := url.Parse(wCb3.Header().Get("Location"))
 	if se := loc3cb.Query().Get("sso_error"); !strings.Contains(se, "已绑定其他 SSO 身份") {
 		t.Fatalf("同名不同 sub 应被拒绝，got Location=%s", wCb3.Header().Get("Location"))
@@ -264,12 +301,13 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	userSub = "user-1"
 	mu.Unlock()
 	wLogin4 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loginCookie4 := ssoLoginCookie(t, wLogin4)
 	loc4, _ := url.Parse(wLogin4.Header().Get("Location"))
 	mu.Lock()
 	lastChallenge = loc4.Query().Get("code_challenge")
 	lastNonce = loc4.Query().Get("nonce")
 	mu.Unlock()
-	wCb4 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-4&state="+url.QueryEscape(loc4.Query().Get("state")), nil)
+	wCb4 := ut.PerformRequest(h2.Engine, "GET", "/auth/sso/callback?code=auth-code-4&state="+url.QueryEscape(loc4.Query().Get("state")), nil, loginCookie4)
 	cb4, _ := url.Parse(wCb4.Header().Get("Location"))
 	if cb4.Query().Get("sso_code") == "" {
 		t.Fatalf("同 sub 换用户名应登录成功: %s", wCb4.Header().Get("Location"))
@@ -282,13 +320,68 @@ func TestOIDCSSOFullFlowPKCEAndExchange(t *testing.T) {
 	wErr := ut.PerformRequest(h2.Engine, "GET",
 		"/auth/sso/callback?error=access_denied&error_description=user+denied&state="+url.QueryEscape(errState), nil)
 	errLoc, _ := url.Parse(wErr.Header().Get("Location"))
-	if se := errLoc.Query().Get("sso_error"); !strings.Contains(se, "access_denied") {
-		t.Fatalf("error 回调应透传错误码: %s", wErr.Header().Get("Location"))
+	if se := errLoc.Query().Get("sso_error"); !strings.Contains(se, "access_denied") || strings.Contains(se, "user denied") {
+		t.Fatalf("error 回调只应透传安全错误码且不带 error_description: %s", wErr.Header().Get("Location"))
 	}
 	wReuse := ut.PerformRequest(h2.Engine, "GET",
 		"/auth/sso/callback?code=auth-code-5&state="+url.QueryEscape(errState), nil)
 	reuseLoc, _ := url.Parse(wReuse.Header().Get("Location"))
-	if !strings.Contains(reuseLoc.Query().Get("sso_error"), "state 无效") {
+	if !strings.Contains(reuseLoc.Query().Get("sso_error"), "登录会话无效") {
 		t.Fatalf("error 回调后 state 应已消费: %s", wReuse.Header().Get("Location"))
+	}
+
+	// 9. 缺浏览器绑定 Cookie 的回调必须被拒绝（登录 CSRF 防护），state 一并消费。
+	wLogin6 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loc6, _ := url.Parse(wLogin6.Header().Get("Location"))
+	wCb6 := ut.PerformRequest(h2.Engine, "GET",
+		"/auth/sso/callback?code=auth-code-6&state="+url.QueryEscape(loc6.Query().Get("state")), nil)
+	loc6cb, _ := url.Parse(wCb6.Header().Get("Location"))
+	if !strings.Contains(loc6cb.Query().Get("sso_error"), "登录会话无效") {
+		t.Fatalf("缺绑定 Cookie 的回调应被拒绝: %s", wCb6.Header().Get("Location"))
+	}
+
+	// 10. 同名未绑定本地账号禁止自动首绑（防冒领本地特权账号）。
+	if _, err := store.Auths().SeedBootstrapAdmin(context.Background(), "boss", "BossPass2026!"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	userName = "boss"
+	userEmail = "boss@corp.example"
+	userSub = "user-boss"
+	mu.Unlock()
+	wLogin7 := ut.PerformRequest(h.Engine, "GET", "/auth/sso/login", nil)
+	loginCookie7 := ssoLoginCookie(t, wLogin7)
+	loc7, _ := url.Parse(wLogin7.Header().Get("Location"))
+	mu.Lock()
+	lastChallenge = loc7.Query().Get("code_challenge")
+	lastNonce = loc7.Query().Get("nonce")
+	mu.Unlock()
+	wCb7 := ut.PerformRequest(h2.Engine, "GET",
+		"/auth/sso/callback?code=auth-code-7&state="+url.QueryEscape(loc7.Query().Get("state")), nil, loginCookie7)
+	loc7cb, _ := url.Parse(wCb7.Header().Get("Location"))
+	if !strings.Contains(loc7cb.Query().Get("sso_error"), "已被本地账号占用") {
+		t.Fatalf("同名未绑定账号应被拒绝而非自动绑定: %s", wCb7.Header().Get("Location"))
+	}
+	boss, err := store.Auths().GetUserByUsername(context.Background(), "boss")
+	if err != nil || boss.SSOIssuer != "" || boss.SSOSubject != "" {
+		t.Fatalf("本地 boss 账号不应被自动绑定: u=%+v err=%v", boss, err)
+	}
+
+	// 11. 登出应撤销上游 OIDC 授权链并作废本地会话。
+	exResp := wEx.Body.String()
+	tokIdx := strings.Index(exResp, `"token":"`)
+	if tokIdx < 0 {
+		t.Fatalf("exchange 响应缺 token: %s", exResp)
+	}
+	rest := exResp[tokIdx+len(`"token":"`):]
+	sessionTok, _, _ := strings.Cut(rest, `"`)
+	if _, code := authLogout(svc, ContextWithTokenRaw(context.Background(), sessionTok)); code != http.StatusOK {
+		t.Fatalf("logout 应返回 200，got %d", code)
+	}
+	mu.Lock()
+	gotRevoked, gotHint := revokedRaw, revokedHint
+	mu.Unlock()
+	if gotRevoked != "refresh-tok" || gotHint != "refresh_token" {
+		t.Fatalf("登出未按 RFC 7009 撤销 refresh token: token=%q hint=%q", gotRevoked, gotHint)
 	}
 }
