@@ -43,8 +43,13 @@ func TestAdapterContractMatrix(t *testing.T) {
 			if err != nil || desc.Name == "" {
 				t.Fatalf("Describe 失败：err=%v desc=%+v", err, desc)
 			}
-			// 契约 3：有界调用必须收敛到执行词表内的终态（20s 上界）。
-			ctx, cancel := context.WithTimeout(context.Background(), compatTimeout)
+			// 契约 3：有界调用必须收敛到执行词表内的终态（离线 20s 上界；
+			// 实弹适配器走 compatLiveTimeout，模型推理 1~3 分钟属正常）。
+			timeout := compatTimeout
+			if name == "compat-acpx" {
+				timeout = compatLiveTimeout
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
 			task := plugin.Task{
 				ID:   "compat-" + name,
@@ -53,7 +58,10 @@ func TestAdapterContractMatrix(t *testing.T) {
 				Diff: diffOf(name),
 			}
 			task.Artifacts = map[string]string{}
-			handle, err := h.Start(ctx, harness.Request{ExecutionID: task.ID, Task: task})
+			// Timeout 必须下发到 harness：Start 把执行与调用方 ctx 解耦
+			// （WithoutCancel），只靠 Result 的 ctx 超时不会终止执行体，
+			// 超时后仍在后台跑。下发后 harness 到点强制收口为 timeout 终态。
+			handle, err := h.Start(ctx, harness.Request{ExecutionID: task.ID, Task: task, Timeout: timeout})
 			if err != nil {
 				t.Fatalf("Start：不支持的能力应显式拒绝（词表内），得到 %v", err)
 			}
@@ -62,7 +70,7 @@ func TestAdapterContractMatrix(t *testing.T) {
 				t.Fatalf("Result 应在有界时间内返回：%v", err)
 			}
 			if ctx.Err() != nil {
-				t.Fatalf("%s 在 %s 内未收敛（挂死消费者）", name, compatTimeout)
+				t.Fatalf("%s 在 %s 内未收敛（挂死消费者）", name, timeout)
 			}
 			if res.Status != "" && !validTerminal(res.Status) {
 				t.Fatalf("终态越词表：%q", res.Status)
