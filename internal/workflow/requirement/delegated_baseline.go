@@ -35,21 +35,58 @@ func delegatedMode(task plugin.Task) string {
 }
 
 // baselineFromTask 取已冻结的需求基线：优先 task.Requirement（native R1 或
-// 上游直接注入），其次任务 artifacts 里的 requirement_spec 检查点（同任务
-// 重试免重复 R1）。均无有效 AC 时返回 nil。
+// 上游直接注入），其次任务 artifacts 里的检查点（同任务重试免重复 R1）。
+// #292：原生 R1 落盘的检查点键是 checkpoint_r1_spec，delegated 冻结基线键是
+// requirement_baseline——此前只读 requirement_spec（Harness 交付键），重试必然
+// 重跑 ParseRequirement 并可能解析出不同 AC 基线。旧键保留为兼容回退。
+// 均无有效 AC 时返回 nil。
 func baselineFromTask(task plugin.Task) *plugin.RequirementSpec {
 	if task.Requirement != nil && len(task.Requirement.ACs) > 0 {
 		return task.Requirement
 	}
-	raw := strings.TrimSpace(task.Artifacts[plugin.ArtifactRequirementSpec])
-	if raw == "" {
+	for _, key := range []string{
+		plugin.ArtifactCkptR1Spec,
+		plugin.ArtifactRequirementBaseline,
+		plugin.ArtifactRequirementSpec,
+	} {
+		raw := strings.TrimSpace(task.Artifacts[key])
+		if raw == "" {
+			continue
+		}
+		var spec plugin.RequirementSpec
+		if err := json.Unmarshal([]byte(raw), &spec); err == nil && len(spec.ACs) > 0 {
+			return &spec
+		}
+	}
+	return nil
+}
+
+// delegatedChangedPaths 本次变更文件集（证据范围核对用；Diff 缺席 = nil，
+// 与原生 R3 同义：无从核对时退化为纯格式校验）。
+func delegatedChangedPaths(diff *plugin.DiffContext) map[string]bool {
+	if diff == nil {
 		return nil
 	}
-	var spec plugin.RequirementSpec
-	if err := json.Unmarshal([]byte(raw), &spec); err != nil || len(spec.ACs) == 0 {
-		return nil
+	out := make(map[string]bool, len(diff.Files))
+	for _, f := range diff.Files {
+		out[f.Path] = true
 	}
-	return &spec
+	return out
+}
+
+// enforceDelegatedEvidence 委派合规报告的证据范围核对（#293，与原生 R3
+// 防线 #2 同源）：implemented/partial 无合法证据、或证据路径不在本次变更集
+// 且无法由检出核实 → 降级 unverifiable。降级后的 report 进入完备性门与 R5，
+// 防止外部 Harness 编造证据让 R5 直接放行。返回降级条数。
+func enforceDelegatedEvidence(w *Workflow, report *plugin.ComplianceReport, task plugin.Task) int {
+	if report == nil {
+		return 0
+	}
+	down := EnforceEvidenceScopedWithReader(report, delegatedChangedPaths(task.Diff), w.SourceReader)
+	if down > 0 && w.Log != nil {
+		w.Log.Warn("argus.delegated.evidence_downgraded", "count", down)
+	}
+	return down
 }
 
 // freezeBaseline 归一化并冻结需求基线：复制 AC、补齐空 ID、重铸重复 ID

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/llm"
 	"github.com/oekit/concurrency/async"
 
@@ -55,7 +56,8 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 	outcomes = make([]dispatch.Outcome, len(steps))
 	summaries = make([]plugin.WorkflowStepSummary, len(steps))
 	ready := make([]bool, len(steps))
-	var mu sync.Mutex // 只保护 notes（map/slice 按 index 写，天然隔离）
+	var mu sync.Mutex       // 只保护 notes（map/slice 按 index 写，天然隔离）
+	var budgetMu sync.Mutex // 子预算预留分配（任务级额度原子扣减，防并行超发）
 	maxParallel := w.OrchestrationMaxParallel
 	if maxParallel <= 0 {
 		maxParallel = 3
@@ -107,11 +109,14 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 			if reason, skip := stepSkipReason(st, index, outcomes); skip {
 				summaries[i] = plugin.WorkflowStepSummary{
 					ID: st.ID, Bot: st.BotSlug, Version: st.BotVersion, Mode: st.Mode,
-					Status: "skipped", Note: reason,
+					Status: "skipped", Note: logredact.Redact(reason),
 				}
 				outcomes[i] = dispatch.Outcome{
 					Name: "bot:" + st.BotSlug, SkippedReason: reason, ExpectedSkip: true,
 				}
+				// #286：跳过节点同样要给出 Selection——R5 完备性裁判与 A/B 对比
+				// 都会读 s.Reg，零值会让 R5 panic（同 head 重试反复失败）。
+				sel[i] = skippedStepSelection(st)
 				ready[i] = true
 				continue
 			}
@@ -132,21 +137,32 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 					}
 					if len(missing) > 0 {
 						mu.Lock()
-						notes = append(notes, fmt.Sprintf("步骤 %s 的 input_from 缺少产出：%s", st.ID, strings.Join(missing, ",")))
+						notes = append(notes, logredact.Redact(fmt.Sprintf("步骤 %s 的 input_from 缺少产出：%s", st.ID, strings.Join(missing, ","))))
 						mu.Unlock()
 					}
 				}
 				// V13-c：步骤级 token 子预算（配置才启用；用量回灌任务级累计器）。
 				// 子预算不得超过任务级剩余额度——否则步骤预算会架空任务预算。
+				// #290：并行层各步同时启动，必须先预留（原子扣减 in-flight 额度）
+				// 再执行，完成后按实际用量结算并归还未用部分；否则同层多步各自
+				// 读到同一份 Remaining()，任务预算可被放大 MaxParallel 倍。
 				stepBudget := budget
-				if w.OrchestrationStepTokens > 0 {
+				reserved := 0
+				if w.OrchestrationStepTokens > 0 && budget != nil {
+					budgetMu.Lock()
 					limit := w.OrchestrationStepTokens
-					if budget != nil && budget.Remaining() < limit {
-						limit = budget.Remaining()
+					if rem := budget.Remaining(); rem < limit {
+						limit = rem
 					}
+					if limit < 0 {
+						limit = 0
+					}
+					stepBudget = llm.NewBudget(limit)
 					if limit > 0 {
-						stepBudget = llm.NewBudget(limit)
+						budget.Add(limit) // 预留：in-flight 期间占用任务级额度
+						reserved = limit
 					}
+					budgetMu.Unlock()
 				}
 				started := time.Now()
 				// V13-c 报告成本分解：步骤归因标签（llm.WithUsageLabels 快照语义，
@@ -166,7 +182,7 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 						outs = w.Dispatcher.RunViaHarness(stepCtx, stepTask,
 							[]dispatch.Selection{st.Selection}, stepBudget)
 						if len(outs) == 1 {
-							verifyErr = verifyDelegatedStep(baseline, scope, outs[0])
+							verifyErr = verifyDelegatedStep(w, task, baseline, scope, outs[0])
 						}
 					}
 				} else {
@@ -203,21 +219,23 @@ func (w *Workflow) runOrchestration(ctx context.Context, task plugin.Task, budge
 					StartedAtMS: started.UnixMilli(), EndedAtMS: started.Add(dur).UnixMilli(),
 					Delegated: st.Delegated,
 				}
-				if stepBudget != nil && stepBudget != budget {
+				if reserved > 0 {
 					used := stepBudget.Used()
 					summary.TokensUsed = used
-					if budget != nil {
-						budget.Add(used)
-					}
+					budgetMu.Lock()
+					budget.Add(used - reserved) // 结算：释放未用预留，只记实际用量
+					budgetMu.Unlock()
 				}
 				if summary.TokensUsed == 0 && o.Usage != nil && o.Usage.Reported {
 					// 未配置步骤预算或适配器未记账时，Harness 自报用量仍可入账。
 					summary.TokensUsed = int(o.Usage.InputTokens + o.Usage.OutputTokens)
 				}
 				if o.SkippedReason != "" {
-					summary.Note = o.SkippedReason
+					summary.Note = logredact.Redact(o.SkippedReason)
 				} else if o.Err != nil {
-					summary.Note = o.Err.Error()
+					// #288：插件错误链可能携带带凭证 clone URL/认证头/stderr 原文，
+					// 汇总经 result_json 透出，必须与 Outcome.Notes 同源脱敏。
+					summary.Note = logredact.Redact(o.Err.Error())
 				}
 				summaries[i] = summary
 				sel[i] = st.Selection
@@ -261,15 +279,24 @@ func prepareDelegatedStep(stepTask *plugin.Task, task plugin.Task, st Orchestrat
 	return baseline, scope, nil
 }
 
-// verifyDelegatedStep 委派步骤的确定性核验：需求基线不得被改写、覆盖必须
-// 与 Argus 范围对账。失败返回错误（调用方记该步执行失败，不允许 APPROVE）。
-func verifyDelegatedStep(baseline *plugin.RequirementSpec, scope *plugin.ReviewScope,
-	o dispatch.Outcome) error {
+// verifyDelegatedStep 委派步骤的确定性核验：需求基线不得被改写、合规报告
+// 证据必须落在变更集/可核实（#293）、覆盖必须与 Argus 范围对账。失败返回
+// 错误（调用方记该步执行失败，不允许 APPROVE）。
+func verifyDelegatedStep(w *Workflow, task plugin.Task, baseline *plugin.RequirementSpec,
+	scope *plugin.ReviewScope, o dispatch.Outcome) error {
 	if o.Result == nil {
 		return nil // 未产出由 plugins_missing 记
 	}
+	spec, report, _ := delegatedEnvelope([]dispatch.Outcome{o})
+	// #293：证据范围核对与基线核验同层——Harness 编造 file:line 证据时把
+	// implemented 降级 unverifiable，降级后的报告回写 artifact 进入完备性门。
+	if down := enforceDelegatedEvidence(w, report, task); down > 0 && report != nil &&
+		o.Result.Artifact != nil {
+		if raw, e := json.Marshal(report); e == nil {
+			o.Result.Artifact[plugin.ArtifactComplianceReport] = string(raw)
+		}
+	}
 	if baseline != nil {
-		spec, report, _ := delegatedEnvelope([]dispatch.Outcome{o})
 		if err := verifyBaselineCoverage(baseline, spec, report); err != nil {
 			return fmt.Errorf("委派步骤需求基线核验失败: %w", err)
 		}
@@ -280,62 +307,6 @@ func verifyDelegatedStep(baseline *plugin.RequirementSpec, scope *plugin.ReviewS
 		}
 	}
 	return nil
-}
-
-// stepSkipReason 判定步骤是否应跳过（含 required 依赖传播）：
-//   - 自身条件未命中（st.Skipped）；
-//   - needs 中任一上游未成功产出 → required 依赖阻断；
-//   - cross_review 的 input_from 任一缺失 → 无输入不得执行。
-func stepSkipReason(st OrchestrationStep, index map[string]int,
-	outcomes []dispatch.Outcome) (string, bool) {
-	if st.Skipped {
-		reason := strings.TrimSpace(st.SkipReason)
-		if reason == "" {
-			reason = "触发条件未命中"
-		}
-		return reason, true
-	}
-	for _, dep := range st.Needs {
-		j, ok := index[dep]
-		if !ok {
-			return fmt.Sprintf("依赖步骤 %s 不存在", dep), true
-		}
-		if reason, bad := outcomeUnavailable(outcomes[j]); bad {
-			return fmt.Sprintf("required 上游步骤 %s 未完成（%s）", dep, reason), true
-		}
-	}
-	if st.Mode == "cross_review" {
-		for _, dep := range st.InputFrom {
-			j, ok := index[dep]
-			if !ok {
-				return fmt.Sprintf("input_from 步骤 %s 不存在", dep), true
-			}
-			if reason, bad := outcomeUnavailable(outcomes[j]); bad {
-				return fmt.Sprintf("input_from 步骤 %s 无可用产出（%s）", dep, reason), true
-			}
-		}
-	}
-	return "", false
-}
-
-// outcomeUnavailable 上游是否不具备可消费产出（跳过/失败/无结果/非成功终态）。
-// partial 仍有有效 findings，按可用处理。
-func outcomeUnavailable(o dispatch.Outcome) (string, bool) {
-	if o.SkippedReason != "" {
-		return o.SkippedReason, true
-	}
-	if o.Err != nil {
-		return o.Err.Error(), true
-	}
-	if o.Result == nil {
-		return "无产出", true
-	}
-	switch st := o.Status(); st {
-	case plugin.StatusFailed, plugin.StatusTimeout, plugin.StatusCancelled,
-		plugin.StatusUnsupported, plugin.StatusUncertain:
-		return string(st), true
-	}
-	return "", false
 }
 
 // orchestrationLayers Kahn 分层（配置顺序稳定）；有环/缺失依赖报错。

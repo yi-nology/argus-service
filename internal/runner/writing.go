@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oagentkit/llm"
 	"github.com/yi-nology/go-git-platform/provider"
 
 	"github.com/yi-nology/argus/internal/domain"
@@ -23,8 +24,8 @@ import (
 // 产物不进 reportview 审查模板——report 正文即写作产物，经 FinishTaskFenced
 // 落库（GET /tasks/:id 可查）。
 func (r *Runner) runWriting(ctx context.Context, task *storage.Task, pr *plugin.PRContext,
-	diff *plugin.DiffContext, start time.Time) error {
-	return runWriting(r, ctx, task, pr, diff, start)
+	diff *plugin.DiffContext, budget *llm.Budget, start time.Time) error {
+	return runWriting(r, ctx, task, pr, diff, budget, start)
 }
 
 // writeDescribe describe 写作 + 描述写回（管理段替换/追加，不覆盖作者内容）。

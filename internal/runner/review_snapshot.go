@@ -287,13 +287,20 @@ func (r *Runner) savePlanSnapshot(ctx context.Context, task *storage.Task, pr *p
 }
 
 // fillDelegatedPlan 委派计划的任务级注入（fresh/replay 共用，避免两处漂移）。
+// #289：执行画像与原生 Bot 同源（reviewBotSpec）——profile 覆盖 timeout/
+// max_review_n/effort，engine_params 经 ArtifactBotEngineParams 转发给 OCR
+// 等专岗适配器；此前直接用 Bot 默认执行画像，delegated 忽略 profile 与引擎参数。
 func fillDelegatedPlan(plan *reviewBotPlan, it reviewBotItem) {
-	plan.Artifacts[plugin.ArtifactBotInstructions] = it.cfg.Instructions
+	spec := reviewBotSpec(it)
+	plan.Artifacts[plugin.ArtifactBotInstructions] = spec.Instructions
 	plan.Artifacts[plugin.ArtifactBotSlug] = it.cfg.Slug
 	plan.Artifacts[plugin.ArtifactBotVersion] = strconv.Itoa(it.version)
 	plan.Artifacts[plugin.ArtifactBotGateMode] = it.cfg.EffectiveGateMode()
-	plan.Artifacts[plugin.ArtifactBotTimeoutSeconds] = strconv.Itoa(it.cfg.Execution.EffectiveTimeoutSeconds())
-	plan.Artifacts[plugin.ArtifactBotReviewN] = strconv.Itoa(it.cfg.Execution.EffectiveMaxReviewN())
+	plan.Artifacts[plugin.ArtifactBotTimeoutSeconds] = strconv.Itoa(spec.TimeoutSeconds)
+	plan.Artifacts[plugin.ArtifactBotReviewN] = strconv.Itoa(spec.MaxReviewN)
+	if ep := strings.TrimSpace(spec.EngineParamsJSON); ep != "" {
+		plan.Artifacts[plugin.ArtifactBotEngineParams] = ep
+	}
 	plan.Summary = fmt.Sprintf("%s@v%d（%s，delegated）", it.cfg.Slug, it.version, it.cfg.Harness)
 	plan.Artifacts[plugin.ArtifactBotSummary] = plan.Summary
 }

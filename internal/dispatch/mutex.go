@@ -144,6 +144,10 @@ func sortMutexCandidates(members []Selection) []Selection {
 func BuildABCompare(findings []domain.Finding, sel []Selection) *plugin.ABCompareReport {
 	groups := map[string][]string{}
 	for _, s := range sel {
+		// 零值 Selection（Reg=nil，如编排跳过节点）不参与互斥组归因。
+		if s.Reg == nil {
+			continue
+		}
 		if g := s.Reg.Manifest.Mutex; g != "" {
 			groups[g] = append(groups[g], s.Reg.Manifest.Name)
 		}

@@ -23,6 +23,8 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	w.onStage(plugin.LayerR4)
 
 	// V13-a：工作流编排优先（拓扑分层执行；跳过 SelectCtx/互斥/checkpoint 回流）。
+	// #287：编排只替换「执行体」，R4 收尾治理（分片补审/SAST 并入/受限补审/
+	// 指标上报）与常规 fan-out 走同一段 finishR4Governance，不得提前 return。
 	if w.OrchestrationActive {
 		sel, outcomes, summaries, notes, oerr := w.runOrchestration(ctx, task, budget)
 		w.orchestrationRun = &plugin.WorkflowRunSummary{
@@ -31,7 +33,9 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 		if oerr != nil {
 			outcomes = append(outcomes, dispatch.Outcome{Name: "workflow", Err: oerr})
 		}
-		return sel, outcomes, nil, nil, notes
+		execSel := orchestrationExecSelections(w.OrchestrationSteps, sel, outcomes)
+		outcomes, retryNotes = finishR4Governance(ctx, w, task, budget, sel, execSel, outcomes, stageStart)
+		return sel, outcomes, nil, retryNotes, notes
 	}
 
 	// R4：确定性路由 → 技能互斥收口（#OCR 适配）→ 同任务重试回流（v3.154.0）
@@ -57,11 +61,6 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	execSel, pruned = w.Dispatcher.PruneByBudget(execSel, budget)
 	outcomes = append(outcomes, restored...)
 	outcomes = append(outcomes, w.Dispatcher.RunWithHook(ctx, task, execSel, budget, w.r4CkptHook)...)
-	// #221 分片补审（ARGUS_DIFF_SHARD_REVIEW 开启时）：超预算被排除的文件分片补审，
-	// findings 合并回主 Merger；结果并入 outcomes，默认关零副作用。
-	if shardOuts, _ := w.diffShardReview(ctx, task, execSel, budget); len(shardOuts) > 0 {
-		outcomes = append(outcomes, shardOuts...)
-	}
 	// sel 返回口径 = 覆盖全集（复用 + 本轮执行保留），G4 完备性裁判据此判覆盖
 	sel = append(restoredSel, execSel...)
 	// v3.4 编队共识模式：consensus 编队不进 fan-out（Select 已排除），在
@@ -69,18 +68,58 @@ func dispatchR4(w *Workflow, ctx context.Context, task plugin.Task, budget *llm.
 	for _, sq := range w.Dispatcher.ConsensusSquads(&task.PR, changedFiles) {
 		outcomes = append(outcomes, w.Dispatcher.RunConsensus(ctx, task, sq, budget)...)
 	}
-	// SAST 确定性前置（v3.15.0）：产出并入合并（密钥泄漏等确定性结论可直接驱动
-	// R5.2 一票否决）；零 LLM、不计任务 token 预算。
+	outcomes, retryNotes = finishR4Governance(ctx, w, task, budget, sel, execSel, outcomes, stageStart)
+	return sel, outcomes, pruned, retryNotes, mutexNotes
+}
+
+// finishR4Governance R4 收尾治理（常规 fan-out 与 V13 编排共用，#287）：
+//   - #221 分片补审（ARGUS_DIFF_SHARD_REVIEW）：超预算被排除的文件分片补审，
+//     findings 合并回主 Merger（默认关零副作用）；
+//   - SAST 确定性前置（v3.15.0）：产出并入合并（密钥泄漏等确定性结论可直接
+//     驱动 R5.2 一票否决）；零 LLM；
+//   - G4 受限补审（opt-in）：可恢复失败的插件在剩余预算内重试一次（v3.11.0）；
+//   - 阶段耗时/执行指标上报。
+//
+// execSel 为参与补审/重试的可执行选择集（编排分支只取实际执行的 native 步骤）。
+func finishR4Governance(ctx context.Context, w *Workflow, task plugin.Task, budget *llm.Budget,
+	sel, execSel []dispatch.Selection, outcomes []dispatch.Outcome, stageStart time.Time) ([]dispatch.Outcome, []string) {
+	if shardOuts, _ := w.diffShardReview(ctx, task, execSel, budget); len(shardOuts) > 0 {
+		outcomes = append(outcomes, shardOuts...)
+	}
 	if len(w.SASTOutcomes) > 0 {
 		outcomes = append(w.SASTOutcomes, outcomes...)
 	}
-	// G4 受限补审（opt-in）：可恢复失败的插件在剩余预算内重试一次（v3.11.0）；超时/配置类跳过
+	var retryNotes []string
 	if w.CompletenessRetry {
 		outcomes, retryNotes = w.retryFailedPlugins(ctx, task, budget, sel, outcomes)
 	}
 	plugin.ReportStageDuration(ctx, plugin.LayerR4, time.Since(stageStart))
 	plugin.ReportLayerExec(ctx, plugin.LayerR4)
-	return sel, outcomes, pruned, retryNotes, mutexNotes
+	return outcomes, retryNotes
+}
+
+// orchestrationExecSelections 从编排结果提取可参与 native 补审/受限重试的
+// 选择集：跳过/未执行与 delegated 步骤不参与（delegated 只能走 Harness 生命
+// 周期）；同名 Bot 去重（同一插件多步只补审/重试一次）。
+func orchestrationExecSelections(steps []OrchestrationStep, sel []dispatch.Selection,
+	outcomes []dispatch.Outcome) []dispatch.Selection {
+	seen := make(map[string]bool, len(sel))
+	out := make([]dispatch.Selection, 0, len(sel))
+	for i, st := range steps {
+		if st.Skipped || st.Delegated || i >= len(sel) || sel[i].Reg == nil {
+			continue
+		}
+		if i < len(outcomes) && (outcomes[i].ExpectedSkip || outcomes[i].SkippedReason != "") {
+			continue
+		}
+		name := sel[i].Reg.Manifest.Name
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, sel[i])
+	}
+	return out
 }
 
 // retryFailedPlugins 的包级实现（转发壳见原文件）。
@@ -89,6 +128,9 @@ func retryFailedPlugins(w *Workflow, ctx context.Context, task plugin.Task, budg
 
 	selByName := make(map[string]dispatch.Selection, len(sel))
 	for _, s := range sel {
+		if s.Reg == nil {
+			continue // #286：零值 Selection 不得使受限补审 nil 解引用
+		}
 		selByName[s.Reg.Manifest.Name] = s
 	}
 	var retrySel []dispatch.Selection

@@ -83,3 +83,10 @@ func (s *Store) ReconcileAfterRound(ctx context.Context, platform, owner, repo, 
 func (s *Store) PrintResolutionCounts(ctx context.Context, platform, owner, repo string) (ResolutionCounts, error) {
 	return printResolutionCounts(s, ctx, platform, owner, repo)
 }
+
+// PrintResolutionCountsForPR 单 PR 的 addressed/ignored/pending 计数（#305）：
+// 报告「上次审查后」增量段按当前 PR 统计，避免全仓跨 PR 累计与文案矛盾。
+// number 为空返回零值（无 PR 坐标的任务不渲染该段）。
+func (s *Store) PrintResolutionCountsForPR(ctx context.Context, platform, owner, repo, number string) (ResolutionCounts, error) {
+	return printResolutionCountsForPR(s, ctx, platform, owner, repo, number)
+}

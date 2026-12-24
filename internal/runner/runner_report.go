@@ -6,6 +6,7 @@ package runner
 import (
 	"context"
 
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oagentkit/llm"
 
 	"github.com/yi-nology/argus/internal/domain"
@@ -88,8 +89,26 @@ func toResultPayload(out *plugin.WorkflowOutput, diffText string) *ResultPayload
 	p.ReportTemplate = out.ReportTemplate
 	p.MutexNotes = out.MutexNotes
 	p.ABCompare = out.ABCompare
-	p.Workflow = out.Workflow
+	p.Workflow = redactWorkflowSummary(out.Workflow)
 	return p
+}
+
+// redactWorkflowSummary 编排摘要落库出口兜底脱敏（#288）：步骤 Note 可能含
+// 插件错误原文，经 result_json 透出到任务详情 API/IR 导出——即使上游忘记
+// 脱敏，此处再兜一次（logredact 幂等）。
+func redactWorkflowSummary(in *plugin.WorkflowRunSummary) *plugin.WorkflowRunSummary {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	if len(in.Steps) > 0 {
+		out.Steps = make([]plugin.WorkflowStepSummary, len(in.Steps))
+		for i, st := range in.Steps {
+			st.Note = logredact.Redact(st.Note)
+			out.Steps[i] = st
+		}
+	}
+	return &out
 }
 
 func authorName(u *model.CRUser) string {

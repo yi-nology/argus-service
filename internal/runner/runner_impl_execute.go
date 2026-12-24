@@ -119,7 +119,7 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 	budget *llm.Budget, start time.Time, taskCost *llm.CostTracker, knobs taskKnobs) error {
 
 	// ① 检查点① + 任务类型早退分派（CI 归因/diff 预审不依赖 MR 语义）
-	if handled, err := runDispatchEarly(r, ctx, task, start); handled {
+	if handled, err := runDispatchEarly(r, ctx, task, budget, start); handled {
 		return err
 	}
 	// ② 检查点② + 上下文准备（平台拉取与 stale 终态写入之前再收一次口）
@@ -127,10 +127,13 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 	if err != nil || stale {
 		return err // stale 终态已落地
 	}
+	// #304：wireWorkflow 在 prepareContext 之前执行，API/CLI/评论触发任务当时
+	// task.HeadSHA 为空 → RepoGuide 取到空串；此处按已解析的 pr.HeadSHA 补拉。
+	refreshRepoGuideAfterPrepare(r, ctx, wf, pr)
 	// 写作面分支（v3.71.0）：describe/changelog 不进 R 系列审查管线与插件派发，
 	// 单步 LLM 写作 → 平台写回，独立收口。
 	if task.Kind == domain.TaskKindDescribe || task.Kind == domain.TaskKindChangelog {
-		return r.runWriting(ctx, task, pr, diff, start)
+		return r.runWriting(ctx, task, pr, diff, budget, start)
 	}
 	// ③ 装配 + LLM 工作流执行（检查点③④：进入耗时段之前/平台写之前）
 	ptask, out, err := runWorkflow(r, ctx, task, wf, pr, rc, diff, budget, knobs)
@@ -149,17 +152,17 @@ func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Wor
 // runDispatchEarly 阶段①：操作员终止检查点①（任何平台写/LLM 调用之前——
 // CI 归因与 diff 预审也在其后分派）+ 非 MR 语义任务类型的早退。
 // handled=false 表示常规审查任务，继续走 prepareContext。
-func runDispatchEarly(r *Runner, ctx context.Context, task *storage.Task, start time.Time) (bool, error) {
+func runDispatchEarly(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget, start time.Time) (bool, error) {
 	if err := r.checkCancelled(ctx, task); err != nil {
 		return true, err
 	}
 	// CI 失败归因（v3.71.0）：输入是失败 job 日志而非 diff。
 	if task.Kind == domain.TaskKindCIAnalysis {
-		return true, r.runCIAnalysis(ctx, task, start)
+		return true, r.runCIAnalysis(ctx, task, budget, start)
 	}
 	// 本地 diff 预审（v3.123.0）：输入是提交方送来的 diff 文本（artifacts）。
 	if task.Kind == domain.TaskKindDiffPreview {
-		return true, r.runDiffPreview(ctx, task, start)
+		return true, r.runDiffPreview(ctx, task, budget, start)
 	}
 	return false, nil
 }
