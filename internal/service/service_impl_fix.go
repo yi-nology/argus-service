@@ -121,17 +121,20 @@ func runFixReply(s *Service, key, platform, owner, repo, prNum, fp, delivery str
 	res, ff, err := s.fixExec(ctx, platform, owner, repo, prNum, fp)
 	pctx, pcancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer pcancel()
+	// #325：审计落库独立短超时 ctx（脱离可能已硬超时/取消的修复 ctx）。
+	actx, acancel := context.WithTimeout(context.WithoutCancel(ctx), fixAuditTimeout)
+	defer acancel()
 	if err != nil {
 		s.log().Error("argus.fix.failed", "pr", fmt.Sprintf("%s/%s/%s#%s", platform, owner, repo, prNum),
 			"fp", shortFP(fp), "error", logredact.Redact(err.Error()))
-		s.audit(ctx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
+		s.audit(actx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
 			"number", prNum, "fingerprint", fp, "ok", false, "error", err.Error())
 		s.postQAError(pctx, platform, owner, repo, prNum,
 			fmt.Sprintf("修复执行失败（fp:%s）：%s\n\n<!-- argus:fix delivery=%s phase=done -->",
 				shortFP(fp), logredact.Redact(err.Error()), delivery))
 		return
 	}
-	s.audit(ctx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
+	s.audit(actx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
 		"number", prNum, "fingerprint", fp, "ok", res.Verified, "agent", res.AgentName)
 	s.postQAError(pctx, platform, owner, repo, prNum, renderFixReply(fp, *ff, res, delivery))
 }

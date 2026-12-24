@@ -94,6 +94,7 @@ func (p *Poster) postDecisionFor(ctx context.Context, taskID string,
 	comments, scanErr := p.SDK.ListIssueComments(scanCtx, pr.Platform, pr.Owner, pr.Repo, pr.Number)
 	cancel()
 	if scanErr == nil {
+		bot := p.botUsername(ctx)
 		var foundID int64
 		var foundHead string
 		for _, c := range comments {
@@ -104,7 +105,7 @@ func (p *Poster) postDecisionFor(ctx context.Context, taskID string,
 			if len(m) < 3 {
 				continue
 			}
-			if p.BotUsername != "" && (c.Author == nil || c.Author.Username != p.BotUsername) {
+			if bot != "" && (c.Author == nil || c.Author.Username != bot) {
 				continue
 			}
 			foundID = c.ID

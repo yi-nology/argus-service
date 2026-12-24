@@ -45,15 +45,29 @@ func pushVerifiedFixes(r *Runner, ctx context.Context, task *storage.Task,
 	}
 	r.setFixStatus(ctx, task, "pushing", "")
 	// ② 清场 + Apply + 组合验证
-	written, ok := pushCleanAndApply(r, ctx, task, dir, mode, findings)
+	written, ok := pushCleanAndApply(r, ctx, task, dir, mode, pr.HeadSHA, findings)
 	if !ok {
 		return
 	}
 	if pr.HeadBranch == "" || len(written) == 0 {
+		// #306：早退也必须落终态——pushing 不是终态（confirm 会误报「推送成功」，
+		// 且再次 confirm 因状态非 await_confirm 被拒，无从重试）。
+		reason := "no_files_written"
+		if pr.HeadBranch == "" {
+			reason = "head_branch_empty"
+		}
+		r.Log.Warn("argus.runner.fix_push_skipped", "task", task.ID, "mode", mode, "reason", reason)
+		obs.IncrFixPush(ctx, mode, "skipped")
+		r.setFixStatus(ctx, task, "push_skipped", reason)
+		// Apply 已写入组合树：早退同样还原工作副本到 PR head（#307 不留污染）。
+		restoreWorkcopyToHead(r, ctx, task, dir, pr.HeadSHA, "push_skipped")
 		return
 	}
 	// ③ 步骤装配 + 副作用闸执行（至多一次；分支形态 CAS 计划在 Prepare）
 	target, replayed, ok := pushViaEffect(r, ctx, task, pr, dir, mode, written, verified)
+	// #307：推送后（无论成功失败）把工作副本还原到 PR head——修复提交与 Apply
+	// 写入不得残留在同 key 复用的工作副本里（后续 Verify/证据读取/Apply 会看到污染树）。
+	restoreWorkcopyToHead(r, ctx, task, dir, pr.HeadSHA, "post_push")
 	if !ok {
 		return
 	}
@@ -86,7 +100,7 @@ type gitStep struct {
 
 // runFixGitPush 执行 add/commit/push 步骤；失败时按显式 step 分类落状态并清场。
 func runFixGitPush(r *Runner, ctx context.Context, task *storage.Task, dir string,
-	steps []gitStep, mode string) error {
+	steps []gitStep, mode, headSHA string) error {
 	for _, s := range steps {
 		code, stderr, ok := r.gitRunEnv(ctx, dir, s.argv, s.env)
 		if !ok {
@@ -95,13 +109,32 @@ func runFixGitPush(r *Runner, ctx context.Context, task *storage.Task, dir strin
 				"code", code, "stderr", logredact.Redact(stderr))
 			obs.IncrFixPush(ctx, mode, failed)
 			r.setFixStatus(ctx, task, "push_failed", failed)
-			// push/commit 失败：清场收尾，不给同 SHA 后续任务留污染树
-			_, _, _ = r.gitRun(ctx, dir, []string{"-C", dir, "reset", "--hard"})
-			_, _, _ = r.gitRun(ctx, dir, []string{"-C", dir, "clean", "-fd"})
+			// push/commit 失败：清场收尾到 PR head——裸 reset --hard 会停在已
+			// 创建的 fix 提交上，同 key 复用的工作副本被污染（#307）。
+			restoreWorkcopyToHead(r, ctx, task, dir, headSHA, "git_push_failed")
 			return fmt.Errorf("修复推送失败: %s", failed)
 		}
 	}
 	return nil
+}
+
+// restoreWorkcopyToHead 把工作副本 HEAD 与树还原到指定 PR head（headSHA 空时
+// 退回裸 reset --hard，兼容无 head 绑定的存量场景）。#307：同 worktreeKey 复用
+// 的工作副本必须以 PR head 为基准清场，修复提交/Apply 写入不得残留。
+func restoreWorkcopyToHead(r *Runner, ctx context.Context, task *storage.Task,
+	dir, headSHA, step string) {
+	reset := []string{"-C", dir, "reset", "--hard"}
+	if headSHA != "" {
+		reset = append(reset, headSHA)
+	}
+	if code, stderr, ok := r.gitRun(ctx, dir, reset); !ok {
+		r.Log.Warn("argus.runner.fix_reset_failed", "task", task.ID, "step", step,
+			"code", code, "stderr", logredact.Redact(stderr))
+	}
+	if code, stderr, ok := r.gitRun(ctx, dir, []string{"-C", dir, "clean", "-fd"}); !ok {
+		r.Log.Warn("argus.runner.fix_clean_failed", "task", task.ID, "step", step,
+			"code", code, "stderr", logredact.Redact(stderr))
+	}
 }
 
 // findOpenFixCR 的包级实现（转发壳见原文件）。

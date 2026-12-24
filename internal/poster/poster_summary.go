@@ -105,12 +105,13 @@ func (p *Poster) summaryByScan(ctx context.Context, pr plugin.PRContext, body st
 		p.Log.Warn("argus.poster.summary_scan_failed", "error", scanErr.Error(), "fallback", "create")
 		return 0, false
 	}
+	bot := p.botUsername(ctx)
 	var found int64
 	for _, c := range comments {
 		if !reportHeaderRe.MatchString(c.Body) {
 			continue
 		}
-		if p.BotUsername != "" && (c.Author == nil || c.Author.Username != p.BotUsername) {
+		if bot != "" && (c.Author == nil || c.Author.Username != bot) {
 			continue
 		}
 		found = c.ID // 列表升序，取最后一个匹配（最新）

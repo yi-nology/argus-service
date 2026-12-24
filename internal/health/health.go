@@ -23,6 +23,7 @@ import (
 	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/learning"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // Store 健康报告需要的最小存储面（storage.Store 满足）。v3.54.0 起全面走
@@ -44,6 +45,8 @@ type Tip struct {
 
 // RepoHealth 单仓库健康摘要。
 type RepoHealth struct {
+	// Tenant 仓库所属租户（#311：同坐标跨租户可区分）。
+	Tenant   string
 	Platform string
 	Owner    string
 	Repo     string
@@ -83,14 +86,16 @@ func Build(ctx context.Context, store Store, cfg Config) (*Report, error) {
 		return nil, fmt.Errorf("health: list repos: %w", err)
 	}
 	for _, r := range repos {
-		rows, err := store.ListRepoPatternStates(ctx, r.Platform, r.Owner, r.Repo)
+		// #311：ListPatternRepos 跨租户返回（行带 Tenant），逐仓查询必须用行租户
+		// 构造 ctx——否则回调注入 default，非 default 租户仓库永远查不到 pattern 行。
+		rows, err := store.ListRepoPatternStates(tenant.NewContext(ctx, r.Tenant), r.Platform, r.Owner, r.Repo)
 		if err != nil {
 			return nil, fmt.Errorf("health: list patterns %s/%s: %w", r.Owner, r.Repo, err)
 		}
 		if len(rows) == 0 {
 			continue
 		}
-		rh := RepoHealth{Platform: r.Platform, Owner: r.Owner, Repo: r.Repo, Patterns: len(rows)}
+		rh := RepoHealth{Tenant: r.Tenant, Platform: r.Platform, Owner: r.Owner, Repo: r.Repo, Patterns: len(rows)}
 		for _, row := range rows {
 			rh.Posted += row.Posted
 			rh.Regret += row.Regret
@@ -154,8 +159,13 @@ func Render(rep *Report, learning learning.Config) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Argus 审查健康报告** %s\n", rep.GeneratedAt.Format("2006-01-02 15:04 MST"))
 	for _, rh := range rep.Repos {
-		fmt.Fprintf(&b, "\n**%s/%s/%s**　posted %d · regret %d · suppress %d（%d 个模式）\n",
-			rh.Platform, rh.Owner, rh.Repo, rh.Posted, rh.Regret, rh.Suppress, rh.Patterns)
+		// #311：非 default 租户前缀显式标注（同坐标跨租户可区分）；default/空零漂移。
+		tenantPrefix := ""
+		if rh.Tenant != "" && rh.Tenant != tenant.Default {
+			tenantPrefix = "[" + rh.Tenant + "] "
+		}
+		fmt.Fprintf(&b, "\n**%s%s/%s/%s**　posted %d · regret %d · suppress %d（%d 个模式）\n",
+			tenantPrefix, rh.Platform, rh.Owner, rh.Repo, rh.Posted, rh.Regret, rh.Suppress, rh.Patterns)
 		if len(rh.Noisy) > 0 {
 			b.WriteString("- 🧹 噪声处置建议（置信度低于 HardFloor，系统已自动降权；请人工复核 suppress/restore）：\n")
 			for i, tip := range rh.Noisy {

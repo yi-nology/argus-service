@@ -128,7 +128,7 @@ func TestRunFixGitPushStepClassification(t *testing.T) {
 		{step: "commit", argv: []string{"-C", dir, "-c", "user.name=argus-bot",
 			"-c", "user.email=argus@bot.local", "commit", "-m", "fix"}, env: authEnv},
 	}
-	err := runFixGitPush(r, context.Background(), task, dir, steps, "branch")
+	err := runFixGitPush(r, context.Background(), task, dir, steps, "branch", "")
 	if err == nil || !strings.Contains(err.Error(), "commit_failed") {
 		t.Fatalf("commit 失败应报 commit_failed, got %v", err)
 	}
@@ -150,7 +150,7 @@ func TestRunFixGitPushStepClassification(t *testing.T) {
 		{step: "push", argv: []string{"-C", dir2, "push", "origin",
 			"HEAD:refs/heads/argus/fix/42"}, env: authEnv},
 	}
-	err = runFixGitPush(r, context.Background(), task2, dir2, pushSteps, "branch")
+	err = runFixGitPush(r, context.Background(), task2, dir2, pushSteps, "branch", "")
 	if err == nil || !strings.Contains(err.Error(), "push_failed") {
 		t.Fatalf("push 失败应报 push_failed, got %v", err)
 	}

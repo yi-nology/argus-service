@@ -123,19 +123,22 @@ func confirmFixPush(r *Runner, ctx context.Context, taskID, expectedHead string)
 	if fresh, err := r.Store.GetTask(ctx, task.ID); err == nil {
 		res.FixStatu = fresh.FixStatus
 	}
-	switch res.FixStatu {
-	case "pushed", "pr_created", "cr_existed":
-		res.Status = "pushed"
-		res.Message = "推送完成"
-	case "pushing":
-		// 同步路径下不应停留；兜底。
-		res.Status = "pushed"
-		res.Message = "推送已受理"
-	default:
-		res.Status = fixResultFailed
-		res.Message = "推送未成功（fix_status=" + orEmpty(res.FixStatu) + "）"
-	}
+	res.Status, res.Message = confirmOutcome(res.FixStatu)
 	return res, nil
+}
+
+// confirmOutcome confirm 终态 → 接口状态映射（#306）：pushing 不是成功证据
+// （清场失败/早退/中断都可能停留在此）——不得冒报「推送成功」，返回失败/未知态
+// 由运维对账后处置（未推送不会重复施加）。
+func confirmOutcome(fixStatus string) (status, message string) {
+	switch fixStatus {
+	case "pushed", "pr_created", "cr_existed":
+		return "pushed", "推送完成"
+	case "pushing":
+		return fixResultFailed, "推送状态未知（fix_status=pushing）：请对账确认后重试"
+	default:
+		return fixResultFailed, "推送未成功（fix_status=" + orEmpty(fixStatus) + "）"
+	}
 }
 
 func orEmpty(s string) string {

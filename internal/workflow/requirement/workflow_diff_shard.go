@@ -34,9 +34,17 @@ func (w *Workflow) diffShardReview(ctx context.Context, task plugin.Task,
 		outs = append(outs, w.Dispatcher.Run(ctx, st, sel, budget)...)
 	}
 	covered := plugin.CoveredByShards(shards)
-	w.diffShardNotes = append(w.diffShardNotes,
-		fmt.Sprintf("diff 超预算分片补审：%d 个未审文件分 %d 片补审（ARGUS_DIFF_SHARD_REVIEW）",
-			len(task.Diff.Omitted), len(shards)))
+	truncated := 0
+	for _, sh := range shards {
+		truncated += len(sh.TruncatedPaths)
+	}
+	note := fmt.Sprintf("diff 超预算分片补审：%d 个未审文件分 %d 片补审（ARGUS_DIFF_SHARD_REVIEW）",
+		len(task.Diff.Omitted), len(shards))
+	if truncated > 0 {
+		// #322：超单片上限的截断文件不扣未审清单（完备性门会列出剩余未审文件）。
+		note += fmt.Sprintf("；其中 %d 个文件超单片上限被截断，不计为已覆盖", truncated)
+	}
+	w.diffShardNotes = append(w.diffShardNotes, note)
 	w.diffShardCovered = covered
 	return outs, covered
 }

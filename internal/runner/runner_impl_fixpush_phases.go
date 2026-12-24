@@ -54,15 +54,23 @@ func pushPrecheck(r *Runner, ctx context.Context, task *storage.Task, mode strin
 // 逐条通过 ≠ 组合可构建——Apply 后对组合树整体跑一次包装命令 + diff 范围校验，
 // 任一失败不 commit/push（含清场还原）。返回 (实际写入文件, 是否继续)。
 func pushCleanAndApply(r *Runner, ctx context.Context, task *storage.Task,
-	dir, mode string, findings []domain.Finding) (map[string]bool, bool) {
+	dir, mode, headSHA string, findings []domain.Finding) (map[string]bool, bool) {
+	// #307：reset 以 PR head 为基准——裸 reset --hard 会停在上一轮残留的 fix 提交上，
+	// 同 key 复用的工作副本继续携带污染树。
+	resetArgs := []string{"-C", dir, "reset", "--hard"}
+	if headSHA != "" {
+		resetArgs = append(resetArgs, headSHA)
+	}
 	for _, cleanup := range [][]string{
-		{"-C", dir, "reset", "--hard"},
+		resetArgs,
 		{"-C", dir, "clean", "-fd"},
 	} {
 		if code, stderr, ok := r.gitRun(ctx, dir, cleanup); !ok {
 			r.Log.Warn("argus.runner.fix_clean_failed", "task", task.ID,
 				"step", cleanup[2], "code", code, "stderr", logredact.Redact(stderr))
 			obs.IncrFixPush(ctx, mode, "clean_failed")
+			// #306：清场失败必须落终态（pushing 会让 confirm 误报成功）。
+			r.setFixStatus(ctx, task, "push_failed", "clean_failed: "+cleanup[2])
 			return nil, false
 		}
 	}
@@ -121,7 +129,7 @@ func pushViaEffect(r *Runner, ctx context.Context, task *storage.Task, pr *plugi
 			} else {
 				steps = append(steps, directPush)
 			}
-			if err := runFixGitPush(r, ctx, task, dir, steps, mode); err != nil {
+			if err := runFixGitPush(r, ctx, task, dir, steps, mode, pr.HeadSHA); err != nil {
 				return effect.Result{}, err
 			}
 			return effect.Result{Payload: []byte(target)}, nil

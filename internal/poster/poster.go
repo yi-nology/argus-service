@@ -28,9 +28,22 @@ type Poster struct {
 	Log     logx.Logger
 	// BotUsername bot 账号名（扫描兜底时校验报告头评论作者；空 = 不校验作者）
 	BotUsername string
+	// BotUsernameFor 按 ctx 解析当前租户的 bot 账号名（#312：租户 profile 可配
+	// 独立 bot 身份；nil 或返回空时回落静态 BotUsername）。
+	BotUsernameFor func(ctx context.Context) string
 	// Effects 副作用闸（C1；nil = 按 Store+ARGUS_SIDEEFFECT_MODE 惰性装配）。
 	// 创建型评论（新建/轮换新建）经它保证至多一次；按 ID 的 update 不走闸。
 	Effects *effect.Runner
+}
+
+// botUsername 当前 ctx 生效的 bot 账号名（#312：租户解析器优先，回落静态配置）。
+func (p *Poster) botUsername(ctx context.Context) string {
+	if p.BotUsernameFor != nil {
+		if name := p.BotUsernameFor(ctx); name != "" {
+			return name
+		}
+	}
+	return p.BotUsername
 }
 
 // reportHeaderRe 严格报告头：字段齐全且独占一行（head 允许为空——手动任务回填失败时

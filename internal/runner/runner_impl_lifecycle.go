@@ -292,7 +292,9 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 		// 平台检查面（G2）：把审查结论以 check run + annotations 发出去
 		//（降级链：Checks → commit status → 只回帖）。失败只留痕不阻断——
 		// 检查面是协作 UX，安全面仍是资格门本身。
-		if r.Checks != nil {
+		// #309：stale 轮不发布任何审查结论副作用——旧任务提交 check/commit status
+		// 会抢占同 head 新任务的 check 幂等键（PR@head），平台面板停留在过期结论。
+		if r.Checks != nil && cause != causeStale {
 			merged := []domain.Finding{}
 			if out.Merged != nil {
 				merged = out.Merged.Findings
@@ -327,7 +329,8 @@ func finalizeAndAnnounce(r *Runner, ctx context.Context, task *storage.Task, pr 
 		// 结果上报（ARGUS_SINK_URL 非空启用）：push 旁路给 review-service 承接展示，
 		// 异步且失败只告警——绝不阻断/拖慢审查终态路径。argus 独立运行（未配置）时
 		// 整段跳过、零开销，不依赖 review-service 的任何存在。
-		if r.Sink.Enabled() {
+		// #309：stale 轮不上报 sink（过期报告不进 review-service 展示面）。
+		if r.Sink.Enabled() && cause != causeStale {
 			merged := []domain.Finding{}
 			if out.Merged != nil {
 				merged = out.Merged.Findings

@@ -81,6 +81,15 @@ func reconcileRefAssessment(ref EvidenceRef, a refAssessment, exp evidenceConten
 	if ok {
 		return a, true, ""
 	}
+	// #324：单 ref 内容对账失败必须落到该 ref 的 assessment 状态（unverified +
+	// 原因），由聚合循环按最差状态计入 badRefs/reasons——此前只返回 false/why，
+	// 多引用场景下只要有一个 ref 匹配即全局 matched=true，伪造引用既不降级也
+	// 不告警（仍判 E3 verified）。
+	if why == "" {
+		why = "证据内容与引用行不符"
+	}
+	a.Status = domain.EvidenceUnverified
+	a.Reason = why
 	return a, false, why
 }
 

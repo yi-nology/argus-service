@@ -109,6 +109,31 @@ func TestJudgeCompleteness_PartialTruncationNotCoveredByShards(t *testing.T) {
 	}
 }
 
+// #322 回归：分片补审内单文件超上限被截断，CoveredByShards 不得算已覆盖，
+// 完备性门仍判 diff_truncated 失败并点出该文件。
+func TestJudgeCompleteness_DiffTruncatedShardFileTruncatedNotCovered(t *testing.T) {
+	omitted := []plugin.DiffChunk{
+		{Path: "a.go", Text: "a"},
+		{Path: "huge.go", Text: strings.Repeat("z", 500)},
+	}
+	shards := plugin.BuildDiffShards(omitted, 200)
+	task := plugin.Task{Diff: &plugin.DiffContext{
+		Text:       "x",
+		Truncated:  true,
+		Unreviewed: []string{"a.go", "huge.go"},
+		Omitted:    omitted,
+	}}
+	rep := JudgeCompleteness(nil, nil, nil, task, nil, nil, CompletenessOptions{
+		DiffShardCovered: plugin.CoveredByShards(shards),
+	})
+	if rep.OK {
+		t.Fatal("分片内截断文件不得算已覆盖，应判不过")
+	}
+	if text := strings.Join(rep.Failures, "\n"); !strings.Contains(text, "huge.go") {
+		t.Fatalf("失败项应点出截断文件: %s", text)
+	}
+}
+
 func TestJudgeCompleteness_PluginsMissing(t *testing.T) {
 	task := plugin.Task{}
 	outcomes := []dispatch.Outcome{

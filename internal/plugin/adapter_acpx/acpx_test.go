@@ -27,6 +27,8 @@ type stubAgent struct {
 	caps *acpx.Capability
 	// emit Run 期间经 req.OnEvent 触发的流式事件（B2-b 流式测试用）。
 	emit []acpx.Event
+	// usage RunResult 自报用量（#323 legacy 用量回填测试用）。
+	usage acpx.Usage
 }
 
 func (s *stubAgent) Name() string { return s.name }
@@ -40,7 +42,7 @@ func (s *stubAgent) Run(_ context.Context, req acpx.RunRequest) (*acpx.RunResult
 			req.OnEvent(ev)
 		}
 	}
-	return &acpx.RunResult{Text: s.text}, nil
+	return &acpx.RunResult{Text: s.text, Usage: s.usage}, nil
 }
 
 func newTestPlugin(t *testing.T, agent acpx.Agent) *Plugin {
