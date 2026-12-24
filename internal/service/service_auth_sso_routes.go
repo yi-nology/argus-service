@@ -33,6 +33,7 @@ func ssoPublicMessage(err error) string {
 		"已绑定其他 SSO 身份",
 		"已被管理员停用",
 		"已被本地账号占用",
+		"缺少稳定用户标识",
 		"统一认证暂不可用",
 		"统一认证换票失败",
 		"SSO 登录会话无效",

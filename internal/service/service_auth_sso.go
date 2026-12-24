@@ -301,7 +301,7 @@ func completeSSOCallback(s *Service, ctx context.Context, code, state, binding s
 		if cerr != nil {
 			return "", "", cerr
 		}
-		ident, cerr = fetchSSOIdentity(ctx, mgr.httpCli, ep.userInfoURL, accessTok)
+		ident, cerr = fetchSSOIdentity(ctx, mgr.httpCli, ep.userInfoURL, accessTok, legacySSOIssuer(s.Cfg.SSO))
 		if cerr != nil {
 			return "", "", cerr
 		}

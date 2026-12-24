@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/yi-nology/argus/internal/tenant"
 	"github.com/yi-nology/argus/internal/waitctx"
 )
 
@@ -92,26 +93,31 @@ func reserveRepoBudget(s *Store, ctx context.Context, in ReserveInput) (ReserveR
 
 // activeHeldTokens 的包级实现（转发壳见原文件）。
 func activeHeldTokens(s *Store, ctx context.Context, platform, owner, repo string, now time.Time, excludeTaskID string) (int64, error) {
-	var total int64
+	var agg struct {
+		Total int64 `gorm:"column:total"`
+	}
+	// Find 走 Query 回调注入租户谓词；Scan 会跨租户读到同坐标仓库的预留。
 	err := s.quietDB().WithContext(ctx).Model(&BudgetReservation{}).
 		Where("platform = ? AND owner = ? AND repo = ? AND status = ? AND expires_at > ? AND task_id <> ?",
 			platform, owner, repo, ReservationReserved, now, excludeTaskID).
-		Select("COALESCE(SUM(tokens),0)").Scan(&total).Error
-	return total, err
+		Select("COALESCE(SUM(tokens),0) AS total").Find(&agg).Error
+	return agg.Total, err
 }
 
 // settledNonHeldTokens 的包级实现（转发壳见原文件）。
 func settledNonHeldTokens(s *Store, ctx context.Context, platform, owner, repo string,
 	since, now time.Time, excludeTaskID string) (int64, error) {
-	var total int64
+	var agg struct {
+		Total int64 `gorm:"column:total"`
+	}
 	err := s.quietDB().WithContext(ctx).Model(&UsageEvent{}).
 		Where("platform = ? AND owner = ? AND repo = ? AND status = ? AND occurred_at >= ? "+
 			"AND task_id NOT IN (SELECT task_id FROM budget_reservations "+
 			"WHERE status = ? AND expires_at > ? AND task_id <> ?)",
 			platform, owner, repo, UsageSettled, since,
 			ReservationReserved, now, excludeTaskID).
-		Select("COALESCE(SUM(input_tokens + output_tokens),0)").Scan(&total).Error
-	return total, err
+		Select("COALESCE(SUM(input_tokens + output_tokens),0) AS total").Find(&agg).Error
+	return agg.Total, err
 }
 
 // upsertReservation 的包级实现（转发壳见原文件）。
@@ -169,12 +175,14 @@ func acquireReservationLease(s *Store, ctx context.Context, key, holder string) 
 
 // repoMonthlyReserved 的包级实现（转发壳见原文件）。
 func repoMonthlyReserved(s *Store, ctx context.Context, platform, owner, repo string) (int64, error) {
-	var total int64
+	var agg struct {
+		Total int64 `gorm:"column:total"`
+	}
 	err := s.quietDB().WithContext(ctx).Model(&BudgetReservation{}).
 		Where("platform = ? AND owner = ? AND repo = ? AND status = ? AND expires_at > ?",
 			platform, owner, repo, ReservationReserved, time.Now()).
-		Select("COALESCE(SUM(tokens),0)").Scan(&total).Error
-	return total, err
+		Select("COALESCE(SUM(tokens),0) AS total").Find(&agg).Error
+	return agg.Total, err
 }
 
 // monthlyReservedByRepo 的包级实现（转发壳见原文件）。
@@ -189,6 +197,8 @@ func monthlyReservedByRepo(s *Store, ctx context.Context) ([]RepoTokenUsage, err
 
 // releaseExpiredReservations 的包级实现（转发壳见原文件）。
 func releaseExpiredReservations(s *Store, ctx context.Context, now time.Time) (int64, error) {
+	// 后台清扫是全局卫生操作：显式 WithoutScope（非 default 租户同样收敛）。
+	ctx = tenant.WithoutScope(ctx)
 	var n int64
 	err := s.withWrite(func() error {
 		res := s.db.WithContext(ctx).Model(&BudgetReservation{}).

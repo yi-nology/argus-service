@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,9 +22,28 @@ import (
 type ssoUserIdentity struct {
 	username string
 	email    string
-	// issuer/subject 标准 OIDC 稳定身份（(iss, sub)）；传统 OAuth2 流程为空。
+	// issuer/subject 稳定身份（(iss, sub)）：标准 OIDC 用实际 issuer + ID Token
+	// sub；传统 OAuth2 用合成 issuer（legacySSOIssuer）+ GitLab/GitHub 用户 id。
 	issuer  string
 	subject string
+}
+
+// legacySSOIssuer 传统 OAuth2（GitHub/GitLab/显式端点）的绑定 issuer 命名空间。
+// 合成前缀不与真实 OIDC issuer URL 形态冲突——防止 legacy 登录命中已绑定其他
+// OIDC issuer 的同名账号（#295）。IssuerURL/显式端点 base 参与区分多实例。
+func legacySSOIssuer(cfg config.SSOConfig) string {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if provider == "" {
+		provider = "oauth2"
+	}
+	base := strings.TrimRight(strings.TrimSpace(cfg.IssuerURL), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(cfg.UserInfoURL), "/")
+	}
+	if base != "" {
+		return "argus-oauth2:" + provider + ":" + base
+	}
+	return "argus-oauth2:" + provider
 }
 
 func resolveSSOEndpoints(cfg config.SSOConfig) (ssoEndpoints, error) {
@@ -109,7 +129,7 @@ func exchangeOAuthToken(ctx context.Context, cli *http.Client, tokenURL string, 
 	return body.AccessToken, nil
 }
 
-func fetchSSOIdentity(ctx context.Context, cli *http.Client, userInfoURL, accessToken string) (ssoUserIdentity, error) {
+func fetchSSOIdentity(ctx context.Context, cli *http.Client, userInfoURL, accessToken, issuer string) (ssoUserIdentity, error) {
 	res, err := httpjson.DoRaw(ctx, cli, httpjson.Request{
 		Method: http.MethodGet,
 		URL:    userInfoURL,
@@ -127,8 +147,10 @@ func fetchSSOIdentity(ctx context.Context, cli *http.Client, userInfoURL, access
 	if res.Truncated {
 		return ssoUserIdentity{}, fmt.Errorf("SSO 用户信息响应超过 %d 字节上限", ssoMaxRespBytes)
 	}
+	dec := json.NewDecoder(bytes.NewReader(res.Body))
+	dec.UseNumber()
 	var raw map[string]any
-	if err := json.Unmarshal(res.Body, &raw); err != nil {
+	if err := dec.Decode(&raw); err != nil {
 		return ssoUserIdentity{}, fmt.Errorf("SSO 用户信息解析失败: %w", err)
 	}
 	strField := func(keys ...string) string {
@@ -139,20 +161,34 @@ func fetchSSOIdentity(ctx context.Context, cli *http.Client, userInfoURL, access
 		}
 		return ""
 	}
+	// 稳定身份：GitHub/GitLab userinfo 均返回数值 id；兼容显式端点返回 sub。
+	subject := ""
+	if v, ok := raw["id"]; ok {
+		switch t := v.(type) {
+		case json.Number:
+			subject = strings.TrimSpace(t.String())
+		case string:
+			subject = strings.TrimSpace(t)
+		}
+	}
+	if subject == "" {
+		subject = strField("sub")
+	}
+	if subject == "" {
+		return ssoUserIdentity{}, errors.New("SSO 用户信息缺少稳定用户标识（id/sub），拒绝按用户名自动匹配账号")
+	}
 	email := strField("email")
 	uname := strField("preferred_username", "username", "login", "nickname")
 	if uname == "" && email != "" {
 		uname, _, _ = strings.Cut(email, "@")
 	}
 	if uname == "" {
-		if sub := strField("sub"); sub != "" {
-			uname = "sso-" + encoding.Sha256(sub)[:12] // 前 6 字节 hex = 12 字符
-		}
+		uname = "sso-" + encoding.Sha256(subject)[:12] // 前 6 字节 hex = 12 字符
 	}
-	if uname == "" {
-		return ssoUserIdentity{}, errors.New("SSO 用户信息缺少可识别用户名")
-	}
-	return ssoUserIdentity{username: uname, email: email}, nil
+	return ssoUserIdentity{
+		username: uname, email: email,
+		issuer: strings.TrimSpace(issuer), subject: subject,
+	}, nil
 }
 
 func ssoEmailDomainAllowed(email string, allowed []string) bool {
@@ -175,19 +211,19 @@ func findOrProvisionSSOUser(ctx context.Context, st *storage.Store, ident ssoUse
 	auths := st.Auths()
 	issuer, subject := strings.TrimSpace(ident.issuer), strings.TrimSpace(ident.subject)
 	subjectBound := issuer != "" && subject != ""
-	if subjectBound {
-		// (iss, sub) 优先：稳定身份命中的账号直接复用（preferred_username 变更不影响）。
-		if u, err := auths.GetUserBySSOSubject(ctx, issuer, subject); err == nil && u != nil {
-			return u, nil
-		} else if !errors.Is(err, storage.ErrNotFound) {
-			return nil, err
-		}
+	if !subjectBound {
+		// 无稳定身份（缺 issuer/subject）不得按用户名匹配或首绑本地账号：否则 IdP
+		// 上同名用户可直接接管本地特权账号（#295，与 OIDC 同纪律）。
+		return nil, errors.New("SSO 身份缺少稳定标识，无法自动匹配账号；请联系管理员绑定 SSO 身份")
+	}
+	// (iss, sub) 优先：稳定身份命中的账号直接复用（preferred_username 变更不影响）。
+	if u, err := auths.GetUserBySSOSubject(ctx, issuer, subject); err == nil && u != nil {
+		return u, nil
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		return nil, err
 	}
 	u, err := auths.GetUserByUsername(ctx, ident.username)
 	if err == nil && u != nil {
-		if !subjectBound {
-			return u, nil
-		}
 		if u.SSOIssuer == issuer && u.SSOSubject == subject {
 			return u, nil
 		}

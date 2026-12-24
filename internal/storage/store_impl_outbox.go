@@ -64,6 +64,10 @@ func outOfSyncDeliveries(s *Store, ctx context.Context, since time.Time) (posted
 
 // pruneCommentDeliveries 的包级实现（转发壳见原文件）。
 func pruneCommentDeliveries(s *Store, ctx context.Context, cutoff time.Time) (total int64, err error) {
+	// 保留期清理是全局卫生操作：显式 WithoutScope（非 default 租户同样清理）。
+	// 删除保留 seen_at < cutoff——同 delivery_id 在不同租户各有一行，不能误删
+	// 其他租户的新鲜投递记录。
+	ctx = tenant.WithoutScope(ctx)
 	err = s.withWrite(func() error {
 		for {
 			var batch []string
@@ -74,7 +78,7 @@ func pruneCommentDeliveries(s *Store, ctx context.Context, cutoff time.Time) (to
 			if len(batch) == 0 {
 				return nil
 			}
-			res := s.db.WithContext(ctx).Where("delivery_id IN ?", batch).Delete(&CommentDelivery{})
+			res := s.db.WithContext(ctx).Where("delivery_id IN ? AND seen_at < ?", batch, cutoff).Delete(&CommentDelivery{})
 			total += res.RowsAffected
 			if res.Error != nil {
 				return res.Error
@@ -142,6 +146,8 @@ func maxOutboxID(s *Store, ctx context.Context) (int64, error) {
 
 // pruneOutboxEvents 的包级实现（转发壳见原文件）。
 func pruneOutboxEvents(s *Store, ctx context.Context, cutoff time.Time) (int64, error) {
+	// 事件 outbox 是全实例共享观测面：显式 WithoutScope 清理全部租户行。
+	ctx = tenant.WithoutScope(ctx)
 	var n int64
 	err := s.withWrite(func() error {
 		res := s.db.WithContext(ctx).Where("created_at < ?", cutoff).Delete(&OutboxEvent{})
@@ -155,6 +161,7 @@ func pruneOutboxEvents(s *Store, ctx context.Context, cutoff time.Time) (int64, 
 // （"agent.delta" 字面量与 progress.EventAgentDelta 同值——storage 已 import
 // progress，直接用常量）。
 func pruneDeltaOutboxEvents(s *Store, ctx context.Context, cutoff time.Time) (int64, error) {
+	ctx = tenant.WithoutScope(ctx)
 	var n int64
 	err := s.withWrite(func() error {
 		res := s.db.WithContext(ctx).

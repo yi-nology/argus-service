@@ -189,19 +189,26 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 		return ctxOut, nil, delivery, whResp(whError, "事件解析失败: "+err.Error()), http.StatusBadRequest, false
 	}
 
+	// #296 入站留痕必须在租户解析之后落库：先按 ev.Repo 反查 tenant_repos
+	// 写入 ctxOut（无 repo/无映射 = default），否则 Create 回调会补成 default，
+	// 导致留痕错归属且后续按 tenant-a ctx 的 task_id/outcome 回填命中 0 行。
+	repoKey := ""
+	if ev.Repo != nil {
+		repoKey = platform + ":" + ev.Repo.Owner + "/" + ev.Repo.Name
+		ctxOut = tenant.NewContext(ctxOut, s.webhookTenantOf(ctxOut, platform, ev.Repo.Owner, ev.Repo.Name))
+	}
+
 	// 入站留痕（D4）：签名通过、事件解析成功，载荷落库供后续重放/排查；
 	// 保留记录 ID 并在建任务/去重后回填 task_id，使 ReplayInboundPayload 能正确短路。
-	recID := s.recordInbound(ctx, platform, delivery, ev.Type, string(rawBody), encodeInboundHeaders(in.Headers), true, "", "accepted", "", "")
+	recID := s.recordInbound(ctxOut, platform, delivery, ev.Type, string(rawBody), encodeInboundHeaders(in.Headers), true, "", "accepted", "", "")
 	ctxOut = withInboundRecordID(ctxOut, recID)
 
 	// 仓库坐标闸（#82，顺序在幂等预查之前——未登记坐标连去重回执都不给）：
 	// ① 全局白名单：ARGUS_REPO_ALLOWLIST 非空时，清单外坐标一律 skipped
 	//    （此前 webhook 是该门的豁免面：共享平台上任意仓库 push 即建任务烧
 	//    全局预算——#82 实锤）；② 租户归属：tenant_repos 映射反查，无映射 =
-	//    default 租户；③ per-repo 入站限速（此前入站面零限速）。
-	repoKey := ""
+	//    default 租户（已在留痕前解析写入 ctxOut）；③ per-repo 入站限速。
 	if ev.Repo != nil {
-		repoKey = platform + ":" + ev.Repo.Owner + "/" + ev.Repo.Name
 		if len(s.Cfg.RepoAllowlist) > 0 && !s.webhookRepoAllowed(repoKey) {
 			obs.IncrWebhookRejected(ctx, "repo_not_allowlisted")
 			s.log().Warn("argus.webhook.repo_not_allowlisted", "repo", repoKey)
@@ -212,10 +219,6 @@ func webhookAdmission(s *Service, ctx context.Context, in *webhookInbound, platf
 				EventId: strPtr(delivery),
 			}, http.StatusOK, false
 		}
-		// 以 ctxOut 为基底：保留 admission 早前写入的入站留痕记录 ID，后续
-		// attachInboundTaskID 才能回填 task_id/outcome（旧实现用原始 ctx 覆盖，
-		// 所有带 repo 的正常事件留痕永远停在 accepted 空账）。
-		ctxOut = tenant.NewContext(ctxOut, s.webhookTenantOf(ctxOut, platform, ev.Repo.Owner, ev.Repo.Name))
 		// 2026-12-05 审计：租户密钥只能签自己租户的仓库事件。全局 secret
 		// （tenants==nil）是实例级主密钥，保持原有跨租户能力；租户 secret
 		// 验签通过但 payload 坐标属于别的租户 = 伪造/密钥错配，401 拒绝。

@@ -9,6 +9,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -73,8 +74,15 @@ func updateWebhookInboundPayloadOutcome(s *Store, ctx context.Context, id, taskI
 		return nil
 	}
 	return s.withWrite(func() error {
-		return s.db.WithContext(ctx).Model(&WebhookInboundPayload{}).
-			Where("id = ?", id).Updates(updates).Error
+		res := s.db.WithContext(ctx).Model(&WebhookInboundPayload{}).
+			Where("id = ?", id).Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return fmt.Errorf("storage: webhook inbound payload %q 不存在或不属于当前租户", id)
+		}
+		return nil
 	})
 }
 

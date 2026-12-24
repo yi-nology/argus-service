@@ -208,7 +208,10 @@ func (s *AuthStore) CreateInvite(ctx context.Context, role, username, createdBy 
 	return token, inv, nil
 }
 
-// AcceptInvite 校验邀请并建用户（事务内：标记 used + 建用户）。
+// AcceptInvite 校验邀请并建用户（DB 事务内：条件占用邀请 + 建用户）。
+// 先以 WHERE used_at IS NULL 条件更新原子占用邀请并检查 RowsAffected==1，
+// 再建用户；MySQL/PG 上两个并发请求只有一个能占用成功，其余 0 行直接拒绝，
+// 且建用户失败会整体回滚邀请占用（不再出现「用户已建、邀请未消费」半截态）。
 func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password string) (*User, error) {
 	if strings.TrimSpace(username) == "" {
 		return nil, errors.New("auth: 用户名非空且密码至少 8 位")
@@ -218,45 +221,51 @@ func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password 
 	}
 	var user *User
 	err := s.withWrite(func() error {
-		var inv Invite
-		if err := s.db.WithContext(ctx).Where("token_hash = ?", HashToken(token)).First(&inv).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("auth: 邀请无效")
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var inv Invite
+			if err := tx.Where("token_hash = ?", HashToken(token)).First(&inv).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errors.New("auth: 邀请无效")
+				}
+				return err
 			}
-			return err
-		}
-		if inv.UsedAt != nil {
-			return errors.New("auth: 邀请已使用")
-		}
-		if time.Now().After(inv.ExpiresAt) {
-			return errors.New("auth: 邀请已过期")
-		}
-		if !ValidRole(inv.Role) {
-			return errors.New("auth: 邀请角色非法")
-		}
-		salt, err := RandomSalt()
-		if err != nil {
-			return err
-		}
-		uname := strings.TrimSpace(username)
-		if inv.Username != "" && !strings.EqualFold(inv.Username, uname) {
-			return errors.New("auth: 邀请已绑定指定用户名")
-		}
-		u := &User{
-			ID: "u-" + NewTaskID()[2:], Username: uname, Role: inv.Role,
-			PasswordHash: HashPassword(salt, password), Salt: salt,
-		}
-		if err := s.db.WithContext(ctx).Create(u).Error; err != nil {
-			return err
-		}
-		now := time.Now()
-		if err := s.db.WithContext(ctx).Model(&Invite{}).
-			Where("id = ? AND used_at IS NULL", inv.ID).
-			Updates(map[string]any{"used_at": now, "used_by": u.ID}).Error; err != nil {
-			return err
-		}
-		user = u
-		return nil
+			if inv.UsedAt != nil {
+				return errors.New("auth: 邀请已使用")
+			}
+			if time.Now().After(inv.ExpiresAt) {
+				return errors.New("auth: 邀请已过期")
+			}
+			if !ValidRole(inv.Role) {
+				return errors.New("auth: 邀请角色非法")
+			}
+			salt, err := RandomSalt()
+			if err != nil {
+				return err
+			}
+			uname := strings.TrimSpace(username)
+			if inv.Username != "" && !strings.EqualFold(inv.Username, uname) {
+				return errors.New("auth: 邀请已绑定指定用户名")
+			}
+			u := &User{
+				ID: "u-" + NewTaskID()[2:], Username: uname, Role: inv.Role,
+				PasswordHash: HashPassword(salt, password), Salt: salt,
+			}
+			now := time.Now()
+			res := tx.Model(&Invite{}).
+				Where("id = ? AND used_at IS NULL", inv.ID).
+				Updates(map[string]any{"used_at": now, "used_by": u.ID})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return errors.New("auth: 邀请已使用")
+			}
+			if err := tx.Create(u).Error; err != nil {
+				return err
+			}
+			user = u
+			return nil
+		})
 	})
 	return user, err
 }

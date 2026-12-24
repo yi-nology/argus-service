@@ -193,7 +193,7 @@ func applyTaskListFilter(q *gorm.DB, f TaskListFilter) *gorm.DB {
 	}
 	if kw := strings.TrimSpace(f.Q); kw != "" {
 		pat := "%" + likeEscape(kw) + "%"
-		q = q.Where("(id LIKE ? ESCAPE '\\' OR number LIKE ? ESCAPE '\\' OR head_sha LIKE ? ESCAPE '\\')", pat, pat, pat)
+		q = q.Where("(id LIKE ? ESCAPE '!' OR number LIKE ? ESCAPE '!' OR head_sha LIKE ? ESCAPE '!')", pat, pat, pat)
 	}
 	return q
 }

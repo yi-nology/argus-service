@@ -83,7 +83,8 @@ const (
 // routeAuthzMatrix 路由 → 授权门矩阵（P0-02 防漂移单源）。scope 档位由
 // requiredScope（service_auth.go）判，本矩阵只管仓库维度。赦免名单：
 //   - GET /reports/health —— 服务端运行健康（无仓库数据维度）；
-//   - GET /agents —— Agent 词表元数据（非仓库数据）；
+//   - GET /agents —— Agent 词表元数据（非仓库数据）；repoConfig 查询路径在
+//     方法内 Authorize（#301）；
 //   - /controlplane/* —— 控制面人工介入（全局面，无仓库维度；admin 档由
 //     requiredScope 前缀收口）；
 //   - review_diff / review_diff_async 同理（本地 diff 无仓语义，MCP 面）。
@@ -125,7 +126,7 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"POST", "/controlplane/tasks/dry-run", AuthzGateExempt, "控制面 admin；AuthorizeTask 仓库维度（#60；G6 评测模式置/清）"},
 	{"GET", "/audit", AuthzGateExempt, "控制面 admin；审计只读查询（G11，无仓库数据维度）"},
 	{"POST", "/controlplane/shares/revoke", AuthzGateExempt, "控制面 admin；share 撤销（#91）"},
-	{"GET", "/agents", AuthzGateExempt, "Agent 词表元数据，非仓库数据（task 维度子资源已各自判定）"},
+	{"GET", "/agents", AuthzGateExempt, "Agent 词表元数据；repoConfig 查询路径方法内 Authorize（#301）"},
 	{"POST", "/agents/set-enabled", AuthzGateExempt, "插件能力开关（v9.4.0 admin 档，方法内 ScopeFromContext 判定；实例级无仓库维度）"},
 	// —— V12-a ReviewBot 注册面：租户级实体，无仓库坐标；写 admin / 读 read ——
 	{"POST", "/bots", AuthzGateExempt, "创建 ReviewBot（admin 档；无仓库坐标）"},

@@ -8,7 +8,8 @@
 //     (owner LIKE 'o/rp%' OR (owner='o' AND repo LIKE 'rp%'))——覆盖前缀跨
 //     owner/repo 边界的两种归属（owner 本身吃前缀 / owner 恰为 o 而 repo 吃前缀）；
 //   - "p:*"（体为空）→ platform=?（该平台全量，与 matchRepoPattern 同语义）。
-// LIKE 值统一转义（\ % _）+ ESCAPE '\'（MySQL/PG/SQLite 三方言可移植）。
+// LIKE 值统一转义（! % _）+ ESCAPE '!'（MySQL/PG/SQLite 三方言可移植；
+// 不能使用反斜杠作转义符——MySQL 默认把 '\' 当转义引号导致语法错误 #297）。
 // 租户谓词由 GORM 回调按 ctx 自动注入，本方法只拼授权维。
 
 package storage
@@ -102,19 +103,19 @@ func scopedWhere(pats []RepoPattern) (string, []any) {
 		}
 		if p.Repo == "" {
 			// "p:o/*" 形态：owner=o 全 repo + owner 以 "o/" 为前缀的深层组。
-			conds = append(conds, "(platform = ? AND (owner = ? OR owner LIKE ? ESCAPE '\\'))")
+			conds = append(conds, "(platform = ? AND (owner = ? OR owner LIKE ? ESCAPE '!'))")
 			args = append(args, p.Platform, p.Owner, likeEscape(p.Owner)+"/%")
 			continue
 		}
 		joined := p.Owner + "/" + p.Repo
-		conds = append(conds, "(platform = ? AND (owner LIKE ? ESCAPE '\\' OR (owner = ? AND repo LIKE ? ESCAPE '\\')))")
+		conds = append(conds, "(platform = ? AND (owner LIKE ? ESCAPE '!' OR (owner = ? AND repo LIKE ? ESCAPE '!')))")
 		args = append(args, p.Platform, likeEscape(joined)+"%", p.Owner, likeEscape(p.Repo)+"%")
 	}
 	return strings.Join(conds, " OR "), args
 }
 
-// likeEscape LIKE 模式值转义（\ % _），配 ESCAPE '\' 使用。
+// likeEscape LIKE 模式值转义（! % _），配 ESCAPE '!' 使用。
 func likeEscape(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	r := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
 	return r.Replace(s)
 }

@@ -79,7 +79,11 @@ func pruneTasksHard(s *Store, ctx context.Context, graceCutoff time.Time) (total
 }
 
 // pruneQASessions 的包级实现（转发壳见原文件）。
+// 保留期清理是全局卫生操作：显式 WithoutScope（租户谓词只给 default 会把
+// 其他租户的会话憋到永不清理）。删除条件仍带 updated_at < cutoff——同
+// session_key 在不同租户各有一行，不能误删其他租户的新鲜会话。
 func pruneQASessions(s *Store, ctx context.Context, cutoff time.Time) (total int64, err error) {
+	ctx = tenant.WithoutScope(ctx)
 	err = s.withWrite(func() error {
 		for {
 			var batch []string
@@ -90,7 +94,7 @@ func pruneQASessions(s *Store, ctx context.Context, cutoff time.Time) (total int
 			if len(batch) == 0 {
 				return nil
 			}
-			res := s.db.WithContext(ctx).Where("session_key IN ?", batch).Delete(&QASession{})
+			res := s.db.WithContext(ctx).Where("session_key IN ? AND updated_at < ?", batch, cutoff).Delete(&QASession{})
 			total += res.RowsAffected
 			if res.Error != nil {
 				return res.Error
@@ -104,25 +108,48 @@ func pruneQASessions(s *Store, ctx context.Context, cutoff time.Time) (total int
 }
 
 // pruneStalePrints 的包级实现（转发壳见原文件）。
+// 保留期清理是全局卫生操作：显式 WithoutScope（非 default 租户同样清理）。
+// 必须按主键 id 选批/删除：print 是 file+line+comment 内容指纹，唯一索引含
+// PR number，同一指纹可在多个 PR/租户存在——按 print 值批删会误删其他 PR 的
+// 新鲜条目；别名按原行的租户+PR+指纹精确清理。
 func pruneStalePrints(s *Store, ctx context.Context, cutoff time.Time) (total int64, err error) {
+	ctx = tenant.WithoutScope(ctx)
 	err = s.withWrite(func() error {
+		type stalePrint struct {
+			ID       uint   `gorm:"column:id"`
+			TenantID string `gorm:"column:tenant_id"`
+			Platform string `gorm:"column:platform"`
+			Owner    string `gorm:"column:owner"`
+			Repo     string `gorm:"column:repo"`
+			Number   string `gorm:"column:number"`
+			Print    string `gorm:"column:print"`
+		}
 		for {
-			var batch []string
+			var batch []stalePrint
 			if err := s.db.WithContext(ctx).Model(&FindingPrint{}).
-				Where("last_seen_at < ?", cutoff).Limit(500).Pluck("print", &batch).Error; err != nil {
+				Select("id, tenant_id, platform, owner, repo, number, print").
+				Where("last_seen_at < ?", cutoff).Limit(500).Find(&batch).Error; err != nil {
 				return err
 			}
 			if len(batch) == 0 {
 				return nil
 			}
-			res := s.db.WithContext(ctx).Where("print IN ?", batch).Delete(&FindingPrint{})
+			ids := make([]uint, 0, len(batch))
+			for _, row := range batch {
+				ids = append(ids, row.ID)
+			}
+			res := s.db.WithContext(ctx).Where("id IN ?", ids).Delete(&FindingPrint{})
 			total += res.RowsAffected
 			if res.Error != nil {
 				return res.Error
 			}
-			if err := s.db.WithContext(ctx).
-				Where("print_fp IN ?", batch).Delete(&PrintAlias{}).Error; err != nil {
-				return err
+			for _, row := range batch {
+				if err := s.db.WithContext(ctx).
+					Where("tenant_id = ? AND platform = ? AND owner = ? AND repo = ? AND number = ? AND print_fp = ?",
+						row.TenantID, row.Platform, row.Owner, row.Repo, row.Number, row.Print).
+					Delete(&PrintAlias{}).Error; err != nil {
+					return err
+				}
 			}
 			if len(batch) < 500 {
 				return nil
@@ -134,12 +161,16 @@ func pruneStalePrints(s *Store, ctx context.Context, cutoff time.Time) (total in
 
 // repoMonthlyTokens 的包级实现（转发壳见原文件）。
 func repoMonthlyTokens(s *Store, ctx context.Context, platform, owner, repo string, since time.Time) (int64, error) {
-	var total int64
+	var agg struct {
+		Total int64 `gorm:"column:total"`
+	}
+	// 必须用 Find（Query 回调）而非 Scan（Row 回调）：Scan 绕过租户/软删谓词，
+	// 会读到跨租户同坐标仓库或已软删任务的用量。
 	err := s.quietDB().WithContext(ctx).Model(&Task{}).
 		Where("platform = ? AND owner = ? AND repo = ? AND status = ? AND created_at >= ?",
 			platform, owner, repo, StatusDone, since).
-		Select("COALESCE(SUM(tokens_used),0)").Scan(&total).Error
-	return total, err
+		Select("COALESCE(SUM(tokens_used),0) AS total").Find(&agg).Error
+	return agg.Total, err
 }
 
 // monthlyTokensByRepo 的包级实现（转发壳见原文件）。
@@ -154,12 +185,15 @@ func monthlyTokensByRepo(s *Store, ctx context.Context, since time.Time) ([]Repo
 
 // repoMonthlyTokensReal 的包级实现（转发壳见原文件）。
 func repoMonthlyTokensReal(s *Store, ctx context.Context, platform, owner, repo string, since time.Time) (int64, error) {
-	var total int64
+	var agg struct {
+		Total int64 `gorm:"column:total"`
+	}
+	// 同 repoMonthlyTokens：Find 走 Query 回调以注入租户谓词（Scan 会跨租户串账）。
 	err := s.quietDB().WithContext(ctx).Model(&UsageEvent{}).
 		Where("platform = ? AND owner = ? AND repo = ? AND status = ? AND occurred_at >= ?",
 			platform, owner, repo, UsageSettled, since).
-		Select("COALESCE(SUM(input_tokens + output_tokens),0)").Scan(&total).Error
-	return total, err
+		Select("COALESCE(SUM(input_tokens + output_tokens),0) AS total").Find(&agg).Error
+	return agg.Total, err
 }
 
 // monthlyTokensByRepoReal 的包级实现（转发壳见原文件）。
@@ -175,6 +209,8 @@ func monthlyTokensByRepoReal(s *Store, ctx context.Context, since time.Time) ([]
 
 // pruneUsageEvents 的包级实现（转发壳见原文件）。
 func pruneUsageEvents(s *Store, ctx context.Context, cutoff time.Time) (total int64, err error) {
+	// 保留期清理是全局卫生操作：显式 WithoutScope（非 default 租户同样清理）。
+	ctx = tenant.WithoutScope(ctx)
 	err = s.withWrite(func() error {
 		for {
 			var ids []uint

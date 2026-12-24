@@ -19,7 +19,9 @@ OIDC 协议面实现于 `internal/oidc`（纯标准库、零 internal 依赖）�
 | `ARGUS_SSO_ALLOWED_DOMAINS` | 可选邮箱域名白名单（逗号分隔） |
 
 `gitlab` / `github` 或显式 `ARGUS_SSO_AUTH_URL`/`ARGUS_SSO_TOKEN_URL`/`ARGUS_SSO_USERINFO_URL` 走传统 OAuth2 流程；
-日志、一次性 state 与换票票据同样共享。
+日志、一次性 state 与换票票据同样共享。传统流程同样按稳定身份绑定用户（`sso_issuer` 为合成命名空间
+`argus-oauth2:<provider>[:<base>]`，`sso_subject` 取 UserInfo 的 `id`/`sub`）；用户信息缺少稳定标识直接拒绝登录，
+同名本地账号或其他 issuer 已绑定账号不会被自动匹配/首绑。
 
 ## 协议与安全要点
 
