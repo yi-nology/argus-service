@@ -208,10 +208,8 @@ func (s *AuthStore) CreateInvite(ctx context.Context, role, username, createdBy 
 	return token, inv, nil
 }
 
-// AcceptInvite 校验邀请并建用户（DB 事务内：条件占用邀请 + 建用户）。
-// 先以 WHERE used_at IS NULL 条件更新原子占用邀请并检查 RowsAffected==1，
-// 再建用户；MySQL/PG 上两个并发请求只有一个能占用成功，其余 0 行直接拒绝，
-// 且建用户失败会整体回滚邀请占用（不再出现「用户已建、邀请未消费」半截态）。
+// AcceptInvite 校验邀请并建用户（DB 事务内先按 used_at IS NULL 条件占用邀请再建用户，
+// 并发仅一个能占成功，失败整体回滚）。
 func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password string) (*User, error) {
 	if strings.TrimSpace(username) == "" {
 		return nil, errors.New("auth: 用户名非空且密码至少 8 位")
@@ -246,14 +244,10 @@ func (s *AuthStore) AcceptInvite(ctx context.Context, token, username, password 
 			if inv.Username != "" && !strings.EqualFold(inv.Username, uname) {
 				return errors.New("auth: 邀请已绑定指定用户名")
 			}
-			u := &User{
-				ID: "u-" + NewTaskID()[2:], Username: uname, Role: inv.Role,
-				PasswordHash: HashPassword(salt, password), Salt: salt,
-			}
-			now := time.Now()
-			res := tx.Model(&Invite{}).
-				Where("id = ? AND used_at IS NULL", inv.ID).
-				Updates(map[string]any{"used_at": now, "used_by": u.ID})
+			u := &User{ID: "u-" + NewTaskID()[2:], Username: uname, Role: inv.Role,
+				PasswordHash: HashPassword(salt, password), Salt: salt}
+			res := tx.Model(&Invite{}).Where("id = ? AND used_at IS NULL", inv.ID).
+				Updates(map[string]any{"used_at": time.Now(), "used_by": u.ID})
 			if res.Error != nil {
 				return res.Error
 			}
