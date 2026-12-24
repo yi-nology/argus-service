@@ -3,6 +3,27 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.3.2] — 2026-12-25
+
+### fix: 编排/Runner 12 项 + 安全/租户 8 项缺陷清欠（#286–#305）+ 依赖地板与收编
+
+- 编排/调度/Runner 12 项（PR #338）：#286 skipped 步骤令 R5 完备性裁判 nil 解引用 panic；
+  #287 编排分支绕过 R4 governance（SAST/分片补审/受限补审被跳过）；#288 编排摘要与
+  skipped 原因未脱敏，凭据可经 result_json 泄漏；#289 delegated 模式丢 HarnessProfile
+  画像与 Bot EngineParams；#290 并行步骤同读 Remaining() 致预算放大 MaxParallel 倍；
+  #291 共识成员状态聚合失真（lastErr 残留/元数据丢失/取消成员判成功）；#292 Delegated
+  重试读错 artifact key 且不落 checkpoint；#293 Delegated 合规证据范围未核对；
+  #302 DryRun 仍写回 PR 描述/评论；#303 写作/CI 归因/diff 预审 token 统计恒 0；
+  #304 内存 task.HeadSHA 未回填致 RepoGuide/接管检查失效；#305 报告增量段跨 PR 计数
+- 安全/租户 8 项（PR #337）：#294 GORM Scan 绕过租户/软删回调（预算跨租户串账、控制面
+  清单泄露）；#295 旧式 OAuth2 SSO 按用户名接管同名本地账号（改为 (issuer,sub) 稳定
+  标识强制绑定）；#296 Webhook 入站留痕早于租户解析；#297 MySQL LIKE ESCAPE 非法字面量；
+  #298 后台清理缺 WithoutScope 且 PruneStalePrints 跨 PR 误删；#299 AcceptInvite 并发
+  重复使用同一邀请；#300 会话管理员可降级/篡改同档 admin；#301 GET /agents 读仓配置
+  未过仓库授权（越权可读域外 .reviewagents.yaml）
+- 其余：oekit 依赖地板追平（pkg v0.89.1 / hertz v0.22.3 等）、httpjson/wait/slices/
+  stringx/pagination 收编重构、CI 稳定性修复（compat-acpx 去实弹、limit_policy 清理）
+
 ## [v10.3.1] — 2026-12-18
 
 ### fix: #239/#240/#241 分片补审完备性门、issue URL 跨仓解析、playbook 单源收口
