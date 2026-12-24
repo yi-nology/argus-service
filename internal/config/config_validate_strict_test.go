@@ -21,6 +21,33 @@ func TestSSOConfigOIDCRequiresIssuer(t *testing.T) {
 	}
 }
 
+// TestLoadSSOConfigOIDCClearsExplicitEndpoints oidc provider 的残留显式端点 env
+// 在装载期即被清空（#315）：不会把授权/换票导向旧主机。
+func TestLoadSSOConfigOIDCClearsExplicitEndpoints(t *testing.T) {
+	t.Setenv("ARGUS_SSO_PROVIDER", "OIDC")
+	t.Setenv("ARGUS_SSO_ISSUER_URL", "https://idp.example")
+	t.Setenv("ARGUS_SSO_CLIENT_ID", "c")
+	t.Setenv("ARGUS_SSO_REDIRECT_URL", "https://rp/cb")
+	t.Setenv("ARGUS_SSO_AUTH_URL", "https://old.example/authorize")
+	t.Setenv("ARGUS_SSO_TOKEN_URL", "https://old.example/token")
+	t.Setenv("ARGUS_SSO_USERINFO_URL", "https://old.example/userinfo")
+
+	cfg := loadSSOConfig()
+	if !cfg.Enabled() {
+		t.Fatal("oidc + issuer 应启用")
+	}
+	if cfg.AuthURL != "" || cfg.TokenURL != "" || cfg.UserInfoURL != "" {
+		t.Fatalf("oidc provider 必须忽略残留显式端点: auth=%q token=%q userinfo=%q",
+			cfg.AuthURL, cfg.TokenURL, cfg.UserInfoURL)
+	}
+	// 非 oidc provider 仍可使用显式端点。
+	t.Setenv("ARGUS_SSO_PROVIDER", "gitlab")
+	t.Setenv("ARGUS_SSO_AUTH_URL", "https://git.corp.local/oauth/authorize")
+	if got := loadSSOConfig(); got.AuthURL != "https://git.corp.local/oauth/authorize" {
+		t.Fatalf("gitlab 显式端点不应被清空: %q", got.AuthURL)
+	}
+}
+
 func TestConfigValidateRejectsInvalidEnums(t *testing.T) {
 	bad := []struct {
 		name string

@@ -27,35 +27,42 @@ func healthReport(s *Service, ctx context.Context) (*health.Report, int) {
 }
 
 // capabilities 的包级实现（转发壳见原文件）。
-func capabilities(s *Service) map[string]any {
+// 完整 repo_allowlist 仅 admin 档可见（跨租户元数据，避免任意 read/ci token
+// 经 MCP get_capabilities 枚举实例全局仓库清单）；其余档只返回是否配置。
+func capabilities(s *Service, ctx context.Context) map[string]any {
 	knowledgeOn := false
 	if s.Knowledge != nil {
 		if _, noop := s.Knowledge.(*rag.Noop); !noop {
 			knowledgeOn = true
 		}
 	}
-	allowlist := "all"
-	if s.Cfg != nil && len(s.Cfg.RepoAllowlist) > 0 {
-		allowlist = strings.Join(s.Cfg.RepoAllowlist, ",")
-	}
+	allowlistConfigured := s.Cfg != nil && len(s.Cfg.RepoAllowlist) > 0
 	fixPushMode := ""
 	if s.Cfg != nil {
 		fixPushMode = s.Cfg.FixPushMode
 	}
-	return map[string]any{
-		"repo_allowlist": allowlist,
-		"version":        s.Version,
-		"llm":            s.LLM != nil || s.Model != nil,
-		"diff_preview":   s.LLM != nil,
-		"qa":             s.Model != nil,
-		"code_search":    s.Cfg != nil && s.Cfg.CodeSearch && s.WC != nil,
-		"sem_search":     s.Cfg != nil && s.Cfg.SemSearch && s.SemSearch != nil,
-		"knowledge":      knowledgeOn,
-		"fix_agent":      s.Cfg != nil && s.Cfg.FixAgent != "",
-		"fix_push":       s.Cfg != nil && s.Cfg.FixPush,
-		"fix_push_mode":  fixPushMode, // branch=修复分支+PR（v7.0）/ direct=直推旧形态 / ""=关
-		"codegraph":      s.Cfg != nil && s.Cfg.Codegraph,
-		"related_repos":  s.Cfg != nil && s.Cfg.RelatedRepos,
-		"ocr":            s.Cfg != nil && s.Cfg.OcrBin != "",
+	out := map[string]any{
+		"repo_allowlist_configured": allowlistConfigured,
+		"version":                   s.Version,
+		"llm":                       s.LLM != nil || s.Model != nil,
+		"diff_preview":              s.LLM != nil,
+		"qa":                        s.Model != nil,
+		"code_search":               s.Cfg != nil && s.Cfg.CodeSearch && s.WC != nil,
+		"sem_search":                s.Cfg != nil && s.Cfg.SemSearch && s.SemSearch != nil,
+		"knowledge":                 knowledgeOn,
+		"fix_agent":                 s.Cfg != nil && s.Cfg.FixAgent != "",
+		"fix_push":                  s.Cfg != nil && s.Cfg.FixPush,
+		"fix_push_mode":             fixPushMode, // branch=修复分支+PR（v7.0）/ direct=直推旧形态 / ""=关
+		"codegraph":                 s.Cfg != nil && s.Cfg.Codegraph,
+		"related_repos":             s.Cfg != nil && s.Cfg.RelatedRepos,
+		"ocr":                       s.Cfg != nil && s.Cfg.OcrBin != "",
 	}
+	if ScopeFromContext(ctx) == "admin" {
+		allowlist := "all"
+		if allowlistConfigured {
+			allowlist = strings.Join(s.Cfg.RepoAllowlist, ",")
+		}
+		out["repo_allowlist"] = allowlist
+	}
+	return out
 }

@@ -114,8 +114,9 @@ func claimsFrom(sub mw.Subject) (scope, repos, tenantID, fp, username, role stri
 	return str("scope"), str("repos"), str("tenant"), str("token_fp"), str("username"), str("role")
 }
 
-// stripBearer 去掉 "Bearer " 前缀（大小写不敏感）。
-func stripBearer(auth string) string {
+// StripBearer 去掉 "Bearer " 前缀（大小写不敏感）并修剪空白。
+// 鉴权中间件与 /auth/logout 等需要原始 token 的入口共用这一份口径。
+func StripBearer(auth string) string {
 	const p = "Bearer "
 	if len(auth) > len(p) && strings.EqualFold(auth[:len(p)], p) {
 		return strings.TrimSpace(auth[len(p):])

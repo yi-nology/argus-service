@@ -72,9 +72,11 @@ func standardOIDCEnabled(cfg config.SSOConfig) bool {
 
 // standardOIDC 返回标准 OIDC 客户端（按配置指纹缓存，配置变更时重建）。
 func (m *ssoManager) standardOIDC(cfg config.SSOConfig) (*oidc.Client, error) {
+	// 配置指纹只含真正参与 OIDC 的字段：显式端点覆盖对 oidc provider 一律无效
+	//（残留 ARGUS_SSO_AUTH_URL/TOKEN_URL/USERINFO_URL 不得影响客户端或触发重建）。
 	fp := strings.Join([]string{
 		cfg.IssuerURL, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURL,
-		cfg.EffectiveScopes(), cfg.AuthURL, cfg.TokenURL, cfg.UserInfoURL,
+		cfg.EffectiveScopes(),
 	}, "\x00")
 	m.mu.Lock()
 	if m.oidcCli != nil && m.oidcFP == fp {
@@ -90,9 +92,8 @@ func (m *ssoManager) standardOIDC(cfg config.SSOConfig) (*oidc.Client, error) {
 		RedirectURL:  cfg.RedirectURL,
 		Scopes:       cfg.EffectiveScopes(),
 		HTTPClient:   outbound.TrustedClient(&http.Client{Timeout: ssoHTTPTimeout}),
-		AuthURL:      cfg.AuthURL,
-		TokenURL:     cfg.TokenURL,
-		UserInfoURL:  cfg.UserInfoURL,
+		// 不传 cfg.AuthURL/TokenURL/UserInfoURL：oidc provider 一律走 Discovery，
+		// 残留显式端点 env 不得把授权/换票/userinfo 导向旧主机。
 	})
 	if err != nil {
 		return nil, err

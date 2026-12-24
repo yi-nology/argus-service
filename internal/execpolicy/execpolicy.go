@@ -205,12 +205,12 @@ var posixShells = map[string]struct{}{
 }
 
 // shellScript 识别 POSIX shell 的 `-c <script>` 形态并返回 script。
-// 组合短选项（bash -lc）同样识别；`--` 之后不再当选项。缺少 script 时
-// 返回 false，落到整条 deny-shell（判不了就不放行）。
-//
-// 关键：遇到第一个非选项操作数就停止——它才是 shell 要执行的脚本文件
-// （`sh script.sh -c …` 里的 -c 只是位置参数）。继续扫描会把「执行文件」
-// 误判成「执行 -c 字符串」，从而放行任意脚本。
+// 完整扫完 shell 选项直到 `--` 或首个非选项操作数：`-c` 只是选项旗标，
+// 真正的脚本是选项结束后的第一个操作数（POSIX：`sh -c -x 'rm -rf /'` 与
+// `sh -c -- 'rm -rf /'` 的 -x/-- 都是选项，脚本是后面的命令串）。
+// 组合短选项（bash -lc / -euo pipefail）同样识别；`-o`/`-O` 吃掉其选项参数。
+// 缺少脚本、stdin 模式（-s/-）、或脚本内容不可见时返回 false，落到整条
+// deny-shell（判不了就不放行）。
 func shellScript(argv []string) (string, bool) {
 	if len(argv) < 3 {
 		return "", false
@@ -218,40 +218,77 @@ func shellScript(argv []string) (string, bool) {
 	if _, ok := posixShells[argv[0]]; !ok {
 		return "", false
 	}
-	for i := 1; i < len(argv); i++ {
+	commandMode := false
+	i := 1
+Operands:
+	for i < len(argv) {
 		a := argv[i]
 		switch {
 		case a == "--":
-			// 选项终止：之后全是操作数，无法确认执行的是 -c 脚本。
-			return "", false
+			// 选项终止：之后全是操作数。
+			i++
+			break Operands
 		case a == "-" || a == "-s":
 			// stdin 模式：脚本来自标准输入，内容不可见。
 			return "", false
 		case !strings.HasPrefix(a, "-"):
-			// 第一个操作数：它才是脚本文件，后面的 -c 只是位置参数。
-			return "", false
+			// 第一个操作数：选项结束，它是命令串（-c）或脚本文件。
+			break Operands
 		case strings.HasPrefix(a, "--"):
 			// 长选项（--norc 等）继续扫描。
-			continue
-		}
-		if strings.ContainsRune(a[1:], 'c') {
-			if i+1 >= len(argv) {
+			i++
+		default:
+			cluster := a[1:]
+			if strings.ContainsRune(cluster, 's') {
+				// -s / -es 等 stdin 模式：脚本内容不可见。
 				return "", false
 			}
-			return argv[i+1], true
-		}
-		if strings.ContainsRune(a[1:], 's') {
-			// -s / -es 等 stdin 模式：脚本内容不可见。
-			return "", false
+			if idx := strings.IndexAny(cluster, "oO"); idx >= 0 {
+				// -o option / -O option 带参：必须是簇尾并紧随一个参数。
+				if idx != len(cluster)-1 || i+1 >= len(argv) {
+					return "", false
+				}
+				i++ // 吃掉选项参数
+			}
+			if strings.ContainsRune(cluster, 'c') {
+				commandMode = true
+			}
+			i++
 		}
 	}
-	return "", false
+	if !commandMode || i >= len(argv) {
+		return "", false
+	}
+	return argv[i], true
 }
 
-// normalizeBasename 归一命令名：去掉前导反斜杠（shell 转义/Windows 习惯）、
-// 取路径 basename、转小写。macOS 文件系统大小写不敏感：RM 与 rm 是同一个
-// 可执行文件；/bin/rm、./rm、\rm 也都是同一条命令。
+// unescapeShellWord 反转义 shell 反斜杠转义（\x -> x）。mvdan AST 的字面量
+// 保留反斜杠（Lit.Value 为 r\m），真实 shell 会去掉转义再执行（r\m -> rm）；
+// 判据必须先反转义，否则 r\m / ch\mod 绕过 basename 危险集。
+func unescapeShellWord(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' {
+			if i+1 < len(s) {
+				i++
+				b.WriteByte(s[i])
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// normalizeBasename 归一命令名：反转义 shell 反斜杠、去掉前导反斜杠（shell
+// 转义/Windows 习惯）、取路径 basename、转小写。macOS 文件系统大小写不敏感：
+// RM 与 rm 是同一个可执行文件；/bin/rm、./rm、\rm、r\m 也都归一到 rm。
 func normalizeBasename(name string) string {
+	name = unescapeShellWord(name)
 	return strings.ToLower(filepath.Base(strings.TrimLeft(name, "\\")))
 }
 

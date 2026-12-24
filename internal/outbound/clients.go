@@ -104,21 +104,6 @@ func installSemiTrustedDial(tr *http.Transport, s *settings) *http.Transport {
 	return tr
 }
 
-func semiTrustedDial(ctx context.Context, network, addr string, s *settings,
-	next func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, fmt.Errorf("拨号地址非法（<invalid-addr>）")
-	}
-	host = normalizeHost(host)
-	if _, ok := s.allow[host]; ok {
-		if err := checkAllowlistedHost(host); err != nil {
-			return nil, err
-		}
-	}
-	return trustedDial(ctx, network, addr, next)
-}
-
 // semiTrustedRedirect 每跳调用同一判据；warn 在 checkSemiTrusted 内记录后放行。
 func semiTrustedRedirect(s *settings, next func(*http.Request, []*http.Request) error) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
@@ -230,6 +215,14 @@ func installTrustedDial(tr *http.Transport) *http.Transport {
 // 真实 RemoteAddr 必须是刚校验的地址。
 func trustedDial(ctx context.Context, network, addr string,
 	next func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
+	return dialGuarded(ctx, network, addr, next, checkTrustedIP)
+}
+
+// dialGuarded 按给定地址族判据执行「一次解析 → 全部 IP 校验 → 拨已验证 IP」。
+// 可信档与半可信白名单档共用解析/拨号骨架，判据由调用方传入（不得漂移）。
+func dialGuarded(ctx context.Context, network, addr string,
+	next func(context.Context, string, string) (net.Conn, error),
+	checkIP func(netip.Addr, string) error) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("拨号地址非法（<invalid-addr>）")
@@ -237,7 +230,7 @@ func trustedDial(ctx context.Context, network, addr string,
 	host = normalizeHost(host)
 	if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
 		ip = ip.Unmap()
-		if err := checkTrustedIP(ip, "拨号目标"); err != nil {
+		if err := checkIP(ip, "拨号目标"); err != nil {
 			return nil, err
 		}
 		return dialAndVerify(ctx, network, net.JoinHostPort(ip.String(), port), ip, next)
@@ -251,7 +244,7 @@ func trustedDial(ctx context.Context, network, addr string,
 	}
 	// 任一解析结果命中硬拒绝项即整名拒绝（不尝试其余地址）。
 	for _, ip := range ips {
-		if err := checkTrustedIP(ip, "拨号目标解析结果"); err != nil {
+		if err := checkIP(ip, "拨号目标解析结果"); err != nil {
 			return nil, err
 		}
 	}

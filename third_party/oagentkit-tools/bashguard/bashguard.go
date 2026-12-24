@@ -838,19 +838,42 @@ func splitSubcommand(argv []string, pol Policy) (sub string, rest []string, reas
 	return "", nil, ""
 }
 
+// unescapeShellLit 反转义 shell 反斜杠转义（\x -> x）。mvdan AST 的 Lit
+// 保留反斜杠字面量（r\m），真实 shell 执行前会去掉转义；不反转义会让
+// 命令名 r\m / ch\mod 绕过前缀判据。
+func unescapeShellLit(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' {
+			if i+1 < len(s) {
+				i++
+				b.WriteByte(s[i])
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 // literalWord 字面化一个词：全字面返回 (text,false)；含展开返回 (拼到一半的文本,true)。
+// 反斜杠转义按 shell 语义反转义后再返回（r\m -> rm）。
 func literalWord(w *mvdan.Word) (string, bool) {
 	var b strings.Builder
 	for _, part := range w.Parts {
 		switch p := part.(type) {
 		case *mvdan.Lit:
-			b.WriteString(p.Value)
+			b.WriteString(unescapeShellLit(p.Value))
 		case *mvdan.SglQuoted:
 			b.WriteString(p.Value)
 		case *mvdan.DblQuoted:
 			for _, ip := range p.Parts {
 				if lit, ok := ip.(*mvdan.Lit); ok {
-					b.WriteString(lit.Value)
+					b.WriteString(unescapeShellLit(lit.Value))
 				} else {
 					b.WriteString("<dynamic>")
 					return b.String(), true

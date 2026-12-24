@@ -7,7 +7,6 @@ package argus
 
 import (
 	"context"
-	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
@@ -45,9 +44,9 @@ func AuthLogout(ctx context.Context, c *app.RequestContext) {
 	if !ensureSvc(c) {
 		return
 	}
-	// 注入原始 Bearer（撤销会话用）。
-	auth := string(c.GetHeader("Authorization"))
-	raw := strings.TrimPrefix(auth, "Bearer ")
+	// 注入原始 Bearer（撤销会话用）：与鉴权中间件共用 StripBearer 口径
+	//（scheme 大小写不敏感、修剪额外空白），避免非规范头通过鉴权却吊销错 token。
+	raw := service.StripBearer(string(c.GetHeader("Authorization")))
 	ctx = service.ContextWithTokenRaw(ctx, raw)
 	var req argus.AuthLogoutRequest
 	if !bind(ctx, c, &req) {

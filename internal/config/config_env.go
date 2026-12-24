@@ -150,6 +150,31 @@ func parseExpiry(v string) (time.Time, error) {
 // apiTokenScopeRank scope→覆盖等级（闭集校验单源；未知 scope = 0 = 不覆盖任何要求）。
 var apiTokenScopeRank = map[string]int{"read": 1, "ci": 2, "admin": 3}
 
+// splitTokenScopeSegments 从 scope 段（已剥 #expires）切出 scope/tenant/repos。
+// 文档顺序固定为 scope[!tenant][@repo]；同时兼容历史解析器实际接受过的
+// scope[@repo][!tenant] 顺序（先出现的分隔符决定前段类型，后段不得再含分隔符）。
+func splitTokenScopeSegments(rest string) (scopePart, tenant, repos string, hasTenant, hasRepos bool) {
+	bang := strings.IndexByte(rest, '!')
+	at := strings.IndexByte(rest, '@')
+	switch {
+	case bang >= 0 && at >= 0 && bang < at:
+		// 文档顺序：scope!tenant@repo
+		scopePart, tenant, hasTenant = rest[:bang], rest[bang+1:at], true
+		repos, hasRepos = rest[at+1:], true
+	case bang >= 0 && at >= 0 && at < bang:
+		// 兼容顺序：scope@repo!tenant
+		scopePart, repos, hasRepos = rest[:at], rest[at+1:bang], true
+		tenant, hasTenant = rest[bang+1:], true
+	case bang >= 0:
+		scopePart, tenant, hasTenant = rest[:bang], rest[bang+1:], true
+	case at >= 0:
+		scopePart, repos, hasRepos = rest[:at], rest[at+1:], true
+	default:
+		scopePart = rest
+	}
+	return scopePart, tenant, repos, hasTenant, hasRepos
+}
+
 // ParseAPITokens 解析 ARGUS_API_TOKENS（"tok:scope[!tenant][@repo][#expires]"，
 // 段序固定：!租户 @仓库 #过期）。坏条目告警跳过——fail-closed：只认完全合法
 // 条目，绝不猜默认档。
@@ -167,8 +192,7 @@ func ParseAPITokens(raw string) []APITokenScope {
 		tok = strings.TrimSpace(tok)
 		// "token:scope[!tenant][@repo-pattern][#expires]"（v3.135.0/v3.136.0/#103）
 		rest, expiresRaw, hasExpires := strings.Cut(rest, "#")
-		rest, tenant, hasTenant := strings.Cut(rest, "!")
-		scopePart, repos, hasRepos := strings.Cut(rest, "@")
+		scopePart, tenant, repos, hasTenant, hasRepos := splitTokenScopeSegments(rest)
 		scope := strings.TrimSpace(strings.ToLower(scopePart))
 		repos = strings.TrimSpace(repos)
 		tenant = strings.TrimSpace(tenant)
@@ -178,6 +202,11 @@ func ParseAPITokens(raw string) []APITokenScope {
 		}
 		if hasRepos && repos == "" {
 			warnBadEnv("ARGUS_API_TOKENS", part, "token:scope@repo-pattern（@ 后不能为空）")
+			continue
+		}
+		// 段值残留 ! 或 @ 说明条目形态非法（例如重复 !/@ 段）：拒绝而不是猜。
+		if strings.ContainsAny(tenant, "!@") || strings.ContainsAny(repos, "!@") {
+			warnBadEnv("ARGUS_API_TOKENS", part, "token:scope[!tenant][@repo-pattern][#expires]（段内容不得含 ! 或 @）")
 			continue
 		}
 		var expires time.Time

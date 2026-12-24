@@ -359,16 +359,6 @@ func (s *AuthStore) SessionSSORefresh(sess *Session) string {
 	return plain
 }
 
-// RevokeSession 撤销会话（登出）。
-func (s *AuthStore) RevokeSession(ctx context.Context, token string) error {
-	return s.withWrite(func() error {
-		now := time.Now()
-		return s.db.WithContext(ctx).Model(&Session{}).
-			Where("token_hash = ? AND revoked_at IS NULL", HashToken(token)).
-			Update("revoked_at", now).Error
-	})
-}
-
 // SeedBootstrapAdmin 创建引导 admin（幂等）：用户表为空、或指定用户名尚不存在
 // 时创建。已存在同名用户则跳过（不改密码、不提权）——防止误配环境变量覆盖既有
 // 账号。语义从「仅空库」放宽为「按用户名幂等」：存量实例（用户表非空）也能靠

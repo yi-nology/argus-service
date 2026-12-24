@@ -63,6 +63,37 @@ func TestParseAPITokens_Tenant(t *testing.T) {
 	}
 }
 
+// TestParseAPITokens_DocOrder 文档顺序 token:scope!tenant@repo#expires 必须解析出
+// 租户与仓库约束（#313）：旧实现先切 ! 会把 @repo 吞进 tenant 并静默丢失仓库约束。
+func TestParseAPITokens_DocOrder(t *testing.T) {
+	toks := ParseAPITokens("tok:ci!tenant-a@github:org/repo,other:read!tenant-b@gitlab:obs/*#2099-01-01")
+	if len(toks) != 2 {
+		t.Fatalf("解析条数 = %d, want 2: %+v", len(toks), toks)
+	}
+	if toks[0].Scope != "ci" || toks[0].Tenant != "tenant-a" || toks[0].Repos != "github:org/repo" {
+		t.Errorf("!tenant@repo 文档顺序解析错: %+v", toks[0])
+	}
+	if toks[1].Tenant != "tenant-b" || toks[1].Repos != "gitlab:obs/*" || toks[1].Expires.IsZero() {
+		t.Errorf("!tenant@repo#expires 解析错: %+v", toks[1])
+	}
+	// 既有兼容顺序 @repo!tenant 继续可用。
+	legacy := ParseAPITokens("b:read@github:o/r!tenant-b")
+	if len(legacy) != 1 || legacy[0].Repos != "github:o/r" || legacy[0].Tenant != "tenant-b" {
+		t.Errorf("兼容顺序 @repo!tenant 解析错: %+v", legacy)
+	}
+	// 残留分隔符（重复 !/@ 段）必须整条拒绝，而不是把脏值塞进 tenant/repos。
+	for _, bad := range []string{
+		"a:ci!t1!t2",
+		"b:ci!t@github:o/r@github:o/r",
+		"c:ci@github:o/r!t1!t2",
+		"d:ci@github:o/r@github:o/r",
+	} {
+		if got := ParseAPITokens(bad); len(got) != 0 {
+			t.Errorf("非法条目 %q 应拒绝: %+v", bad, got)
+		}
+	}
+}
+
 // TestNormalizeCompletenessPolicyDefaultDemote v6.3.0 契约：缺省与未知值
 // 一律 demote（合并门禁 fail-closed）；显式 annotate 才回退旧行为。
 // 回归锚：缺省翻转当时只改了 normalize，envStr 默认值漏改过一次。
