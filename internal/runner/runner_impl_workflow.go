@@ -264,6 +264,18 @@ func wireWorkflow(r *Runner, ctx context.Context, task *storage.Task, budget *ll
 	return wf
 }
 
+// refreshRepoGuideAfterPrepare prepareContext 之后的 RepoGuide 补拉（#304）：
+// wireWorkflow 先于 prepareContext 执行，API/CLI/评论触发任务当时
+// task.HeadSHA 为空 → RepoGuide 取到空串。拿到已解析的 pr.HeadSHA 后重取一次
+// （已有内容/无 pr 则跳过）。
+func refreshRepoGuideAfterPrepare(r *Runner, ctx context.Context, wf *requirement.Workflow,
+	pr *plugin.PRContext) {
+	if r == nil || wf == nil || pr == nil || wf.RepoGuide != "" {
+		return
+	}
+	wf.RepoGuide = r.RepoGuideFor(ctx, pr.Platform, pr.Owner, pr.Repo, pr.HeadSHA)
+}
+
 // execContext 的包级实现（转发壳见原文件）。
 func execContext(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget, taskCost *llm.CostTracker) context.Context {
 	// 终审 Critical：执行实例 nonce——stale 重跑（ResetRunningToPending 不 bump

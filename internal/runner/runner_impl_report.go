@@ -130,8 +130,9 @@ func buildReport(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.
 	}
 	// G1 上次审查后增量段：历史意见处置归因计数进脚注。取数失败只降级为
 	// 不渲染（零值）并留 warn 可观察，不阻塞报告发布。
-	if r.Store != nil {
-		if counts, err := r.Store.PrintResolutionCounts(ctx, pr.Platform, pr.Owner, pr.Repo); err == nil {
+	// #305：按当前 PR 统计（此前用仓库级跨 PR 计数，增量段数字与本 PR 无关）。
+	if r.Store != nil && pr != nil && strings.TrimSpace(pr.Number) != "" {
+		if counts, err := r.Store.PrintResolutionCountsForPR(ctx, pr.Platform, pr.Owner, pr.Repo, pr.Number); err == nil {
 			rep.PriorAddressed = int(counts.Addressed)
 			rep.PriorIgnored = int(counts.Ignored)
 			rep.PriorPending = int(counts.Pending)

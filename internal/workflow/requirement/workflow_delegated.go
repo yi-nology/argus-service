@@ -88,6 +88,9 @@ func (w *Workflow) RunDelegated(ctx context.Context, task plugin.Task, budget *l
 			return nil, fmt.Errorf("delegated: 需求基线序列化失败: %w", merr)
 		}
 		task.Artifacts[plugin.ArtifactRequirementBaseline] = string(raw)
+		// #292：冻结基线即落 R1 检查点——同任务重试直接复用同一基线，不重复
+		// 调 LLM 解析，也保证不同 attempt 的 AC 基线可复现。
+		w.checkpointSave(map[string]string{plugin.ArtifactCkptR1Spec: string(raw)})
 	}
 	// 审查范围在基线冻结后重建（RequiredACs 才完整），供 prompt 的分母约束
 	// 与 R5 完备性的独立对账共用。
@@ -104,6 +107,14 @@ func (w *Workflow) RunDelegated(ctx context.Context, task plugin.Task, budget *l
 	outcomes := w.Dispatcher.RunViaHarness(ctx, task, selList, budget)
 
 	spec, report, summary := delegatedEnvelope(outcomes)
+	// #293：evidence 必须落在变更集/可核实，编造证据降级 unverifiable（同 R3
+	// 防线 #2）；降级结果回写 artifact 供完备性门与报告消费。
+	if down := enforceDelegatedEvidence(w, report, task); down > 0 &&
+		len(outcomes) == 1 && outcomes[0].Result != nil && outcomes[0].Result.Artifact != nil {
+		if raw, e := json.Marshal(report); e == nil {
+			outcomes[0].Result.Artifact[plugin.ArtifactComplianceReport] = string(raw)
+		}
+	}
 	if mode == DelegatedModeRequirement {
 		if err := verifyBaselineCoverage(baseline, spec, report); err != nil {
 			return nil, fmt.Errorf("delegated: 需求基线核验失败: %w", err)

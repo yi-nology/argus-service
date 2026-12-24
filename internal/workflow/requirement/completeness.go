@@ -168,6 +168,11 @@ func checkPluginsMissing(sel []dispatch.Selection, outcomes []dispatch.Outcome, 
 	fail, pass func(check, detail string)) {
 	lockNames := map[string]bool{}
 	for _, s := range sel {
+		// #286：零值 Selection（Reg=nil）在跳过节点/降级调用方可能出现——
+		// 完备性裁判不得因此 nil 解引用 panic（未解析执行体不构成 lock 插件）。
+		if s.Reg == nil {
+			continue
+		}
 		if s.Reg.LockRepoConfig {
 			lockNames[s.Reg.Manifest.Name] = true
 		}

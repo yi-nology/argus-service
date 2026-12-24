@@ -27,6 +27,30 @@ func tenantLLMFor(r *Runner, ctx context.Context) (llm.Generator, error) {
 	return b.LLM, nil
 }
 
+// tenantLLMForBudget 按 ctx 租户解析生成器并绑定任务级预算（#303）：生产
+// models.Generate 构造的 Client 未绑定 Budget，UsedTokens 恒为 0（写作/CI
+// 归因/diff 预审 token 统计恒 0）；与 buildWorkflow 同源经 BudgetInjector 绑定。
+func tenantLLMForBudget(r *Runner, ctx context.Context, budget *llm.Budget) (llm.Generator, error) {
+	gen, err := tenantLLMFor(r, ctx)
+	if err != nil {
+		return nil, err
+	}
+	return bindTaskBudget(gen, budget), nil
+}
+
+// bindTaskBudget 给生成器绑定任务级预算（与 buildWorkflow 的 BudgetInjector
+// 同源；不支持注入的桩生成器原样返回）。绑定后 UsedTokens() 读任务预算账，
+// 而不是未绑定 Client 的恒 0（#303）。
+func bindTaskBudget(gen llm.Generator, budget *llm.Budget) llm.Generator {
+	if gen == nil || budget == nil {
+		return gen
+	}
+	if bi, ok := gen.(llm.BudgetInjector); ok {
+		return bi.WithBudget(budget)
+	}
+	return gen
+}
+
 // usedTokenDelta 计算本次调用的 token 增量（非负），避免把进程全局累计值记到单任务头上。
 func usedTokenDelta(g llm.Generator, before int) int {
 	if g == nil {
@@ -40,9 +64,9 @@ func usedTokenDelta(g llm.Generator, before int) int {
 
 // runWriting 的包级实现（转发壳见原文件）。
 func runWriting(r *Runner, ctx context.Context, task *storage.Task, pr *plugin.PRContext,
-	diff *plugin.DiffContext, start time.Time) error {
+	diff *plugin.DiffContext, budget *llm.Budget, start time.Time) error {
 
-	gen, err := tenantLLMFor(r, ctx)
+	gen, err := tenantLLMForBudget(r, ctx, budget)
 	if err != nil {
 		return err
 	}
@@ -128,12 +152,17 @@ func writeDescribe(r *Runner, ctx context.Context, task *storage.Task, pr *plugi
 	}
 	section := writing.RenderDescription(d, task.ID)
 	newDesc := writing.MergeDescription(pr.Body, section)
-	if _, err := prov.UpdateCR(ctx, pr.Owner, pr.Repo, pr.Number,
+	// G6 DryRun 零外部副作用（#302）：产物只落任务记录，不改写 PR 描述。
+	if task.DryRun {
+		r.Log.Info("argus.runner.describe_dryrun_skipped", "task", task.ID,
+			"pr", fmt.Sprintf("%s/%s#%s", pr.Owner, pr.Repo, pr.Number))
+	} else if _, err := prov.UpdateCR(ctx, pr.Owner, pr.Repo, pr.Number,
 		provider.UpdateCROptions{Description: newDesc}); err != nil {
 		return nil, fmt.Errorf("PR 描述写回失败: %w", err)
+	} else {
+		r.Log.Info("argus.runner.describe_written", "task", task.ID,
+			"pr", fmt.Sprintf("%s/%s#%s", pr.Owner, pr.Repo, pr.Number), "title", d.Title)
 	}
-	r.Log.Info("argus.runner.describe_written", "task", task.ID,
-		"pr", fmt.Sprintf("%s/%s#%s", pr.Owner, pr.Repo, pr.Number), "title", d.Title)
 	return &plugin.WorkflowOutput{
 		Verdict:    "comment",
 		PluginsRun: []string{"writing"},
@@ -153,13 +182,19 @@ func writeChangelog(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 	}
 	body := fmt.Sprintf("## 📝 Changelog 条目\n\n%s\n\n<!-- argus:changelog task_id=%s -->",
 		entry, task.ID)
-	idStr, err := prov.CreateDiscussion(ctx, pr.Owner, pr.Repo, pr.Number,
-		provider.DiscussionOptions{Body: body})
 	var commentID int64
-	if err != nil {
-		r.Log.Warn("argus.runner.changelog_comment_failed", "task", task.ID, "error", err.Error())
+	// G6 DryRun 零外部副作用（#302）：产物只落任务记录，不发表评论。
+	if task.DryRun {
+		r.Log.Info("argus.runner.changelog_dryrun_skipped", "task", task.ID,
+			"pr", fmt.Sprintf("%s/%s#%s", pr.Owner, pr.Repo, pr.Number))
 	} else {
-		commentID = parseCommentID(idStr)
+		idStr, cerr := prov.CreateDiscussion(ctx, pr.Owner, pr.Repo, pr.Number,
+			provider.DiscussionOptions{Body: body})
+		if cerr != nil {
+			r.Log.Warn("argus.runner.changelog_comment_failed", "task", task.ID, "error", cerr.Error())
+		} else {
+			commentID = parseCommentID(idStr)
+		}
 	}
 	return &plugin.WorkflowOutput{
 		Verdict:    "comment",
@@ -170,7 +205,7 @@ func writeChangelog(r *Runner, ctx context.Context, task *storage.Task, pr *plug
 }
 
 // runCIAnalysis 的包级实现（转发壳见原文件）。
-func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start time.Time) error {
+func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget, start time.Time) error {
 	prov, err := r.SDK.Provider(task.Platform)
 	if err != nil {
 		return fmt.Errorf("获取平台 provider 失败: %w", err)
@@ -190,7 +225,7 @@ func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start tim
 			Name: j.Name, Stage: j.Stage, WebURL: j.WebURL, Trace: j.Trace, Truncated: j.Truncated,
 		})
 	}
-	gen, err := tenantLLMFor(r, ctx)
+	gen, err := tenantLLMForBudget(r, ctx, budget)
 	if err != nil {
 		return err
 	}
@@ -203,7 +238,11 @@ func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start tim
 		return err
 	}
 	var commentID int64
-	if task.Number != "" {
+	// G6 DryRun 零外部副作用（#302）：归因产物只落任务记录，不发表评论。
+	if task.Number != "" && task.DryRun {
+		r.Log.Info("argus.runner.ci_analysis_dryrun_skipped", "task", task.ID,
+			"pr", fmt.Sprintf("%s/%s#%s", task.Owner, task.Repo, task.Number))
+	} else if task.Number != "" {
 		idStr, cerr := prov.CreateDiscussion(ctx, task.Owner, task.Repo, task.Number,
 			provider.DiscussionOptions{Body: writing.RenderCIAnalysis(analysis, task.ID)})
 		if cerr != nil {
@@ -246,8 +285,8 @@ func runCIAnalysis(r *Runner, ctx context.Context, task *storage.Task, start tim
 }
 
 // runDiffPreview 的包级实现（转发壳见原文件）。
-func runDiffPreview(r *Runner, ctx context.Context, task *storage.Task, start time.Time) error {
-	gen, err := tenantLLMFor(r, ctx)
+func runDiffPreview(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget, start time.Time) error {
+	gen, err := tenantLLMForBudget(r, ctx, budget)
 	if err != nil {
 		return err
 	}

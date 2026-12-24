@@ -72,6 +72,13 @@ type consensusMember struct {
 	ran       bool             // 至少完整执行过一次
 	lastErr   error
 	skipped   string // 非空 = 全程未执行（预算/熔断/解析失败）
+	// #291：跨轮累计的执行完整性元信息——成功轮按最差状态/覆盖并集/Notes/
+	// 用量/产物聚合，失败或被取消不得静默丢失这些信号。
+	status   plugin.ExecutionStatus
+	coverage *plugin.Coverage
+	notes    []string
+	usage    *plugin.HarnessUsage
+	artifact map[string]string
 }
 
 // consensusEnv 单成员 Act 执行环境（闭包捕获集显式化）。taskCtx 是任务级
@@ -131,9 +138,16 @@ func (d *Dispatcher) RunConsensus(ctx context.Context, task plugin.Task, sq plug
 
 	cr, err := blackboard.Convene(ctx, board, specialists, &blackboard.ConveneOptions{MaxRounds: consensusMaxRounds})
 	if err != nil {
-		// Convene 只在 Board/specialists 非法时报错（Act 失败已被上面转为 note），
-		// 已收集成果照常返回
-		d.log.Error("argus.squad.consensus_convene_failed", "squad", sq.Name, "error", err.Error())
+		// Convene 只在 Board/specialists 非法或 ctx 取消（首轮前）时报错（Act
+		// 失败已被上面转为 note），已收集成果照常返回。
+		redacted := logredact.Redact(err.Error())
+		d.log.Error("argus.squad.consensus_convene_failed", "squad", sq.Name, "error", redacted)
+		// #291：取消/召集失败不得让未执行成员落到空成功——显式标注未执行原因。
+		for _, m := range members {
+			if !m.ran && m.skipped == "" {
+				m.skipped = "共识召集中断：" + redacted
+			}
+		}
 	} else if anyConsensusContribution(members) {
 		d.log.Info("argus.squad.consensus_done", "squad", sq.Name,
 			"rounds", cr.Rounds, "board_entries", cr.Total,
@@ -266,6 +280,27 @@ func (d *Dispatcher) consensusAct(env *consensusEnv, actCtx context.Context,
 	}
 	brk.SuccessGen(gen)
 	st.ran = true
+	// #291：成功轮清空历史 lastErr，并累计最差状态/覆盖并集/Notes/用量/产物——
+	// 后续成功轮无新发现时不再被误判失败，partial/降级/覆盖信息也不丢失。
+	st.lastErr = nil
+	if res.Status != "" {
+		st.status = plugin.WorstStatus(st.status, res.Status)
+	}
+	st.coverage = mergeConsensusCoverage(st.coverage, res.Coverage)
+	if note := strings.TrimSpace(res.Notes); note != "" && !containsString(st.notes, note) {
+		st.notes = append(st.notes, note)
+	}
+	if res.Usage != nil && res.Usage.Reported {
+		st.usage = mergeConsensusUsage(st.usage, res.Usage)
+	}
+	if len(res.Artifact) > 0 {
+		if st.artifact == nil {
+			st.artifact = make(map[string]string, len(res.Artifact))
+		}
+		for k, v := range res.Artifact {
+			st.artifact[k] = v
+		}
+	}
 
 	// 指纹差分：只把新发现写上黑板（成员自述的重复报告在此拦下）
 	added := 0
@@ -282,33 +317,6 @@ func (d *Dispatcher) consensusAct(env *consensusEnv, actCtx context.Context,
 	d.log.Info("argus.squad.consensus_member_round", "squad", env.squad,
 		"member", name, "new_findings", added, "duration_ms", dur.Milliseconds())
 	return added > 0, nil
-}
-
-// fillConsensusOutcomes 收尾回填 Outcome：有发现 → plugin.Result；执行失败 → Err（Notes
-// 渲染降级注明）；全程未执行 → SkippedReason；跑了但零新发现 → 空 plugin.Result（参与过，
-// 计入 PluginsRun）。
-func fillConsensusOutcomes(members []*consensusMember, outcomes []Outcome) {
-	// 名字 → outcomes 下标（收尾回填）
-	idxByName := map[string]int{}
-	for i := range outcomes {
-		idxByName[outcomes[i].Name] = i
-	}
-	for _, m := range members {
-		i := idxByName[m.reg.Manifest.Name]
-		o := &outcomes[i]
-		switch {
-		case len(m.collected) > 0:
-			o.Result = &plugin.Result{Findings: m.collected}
-		case m.lastErr != nil:
-			// 跑过但后续轮次失败同样按失败终态回填——此前该分支静默落成
-			// 空 plugin.Result（"参与了但没新发现"），失败被吞、Degraded 无注明（深挖修复）
-			o.Err = m.lastErr
-		case !m.ran && m.skipped != "":
-			o.SkippedReason = m.skipped
-		default:
-			o.Result = &plugin.Result{}
-		}
-	}
 }
 
 // anyConsensusContribution 是否有成员真正贡献过发现（区分真收敛与全员无法贡献）。

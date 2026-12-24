@@ -62,6 +62,10 @@ func prepareContext(r *Runner, ctx context.Context, task *storage.Task, knobs ta
 		// 对该任务失效，重跑场景会重复审查——盲区变可见。
 		if err := r.Store.SetTaskHeadSHA(ctx, task.ID, pr.HeadSHA); err != nil {
 			r.Log.Warn("argus.runner.head_sha_write_failed", "task", task.ID, "error", err.Error())
+		} else {
+			// #304：内存任务对象同步 head SHA——后续接管检查（checkCancelled
+			// 以 task.HeadSHA=="" 直接放行）与 RepoGuide 注入据此生效。
+			task.HeadSHA = pr.HeadSHA
 		}
 	}
 	// G12 CODEOWNERS：变更路径 → 人工复核者（best-effort，落任务 artifacts）。

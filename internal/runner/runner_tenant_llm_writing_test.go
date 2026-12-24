@@ -80,7 +80,7 @@ func TestWritingAndDecisionTenantLLMIsolation(t *testing.T) {
 	if _, ok, err := store.ClaimNextPending(ctxA); err != nil || !ok {
 		t.Fatalf("claim failed: ok=%v err=%v", ok, err)
 	}
-	if err := r.runDiffPreview(ctxA, task, time.Now()); err != nil {
+	if err := r.runDiffPreview(ctxA, task, nil, time.Now()); err != nil {
 		t.Fatalf("runDiffPreview: %v", err)
 	}
 	if globalGen.calls.Load() != 0 {
@@ -96,7 +96,7 @@ func TestWritingAndDecisionTenantLLMIsolation(t *testing.T) {
 
 	// 3. 无 LLM 装配时不 panic
 	rNil := &Runner{Cfg: &config.Config{}}
-	if err := rNil.runDiffPreview(ctxA, task, time.Now()); err == nil {
+	if err := rNil.runDiffPreview(ctxA, task, nil, time.Now()); err == nil {
 		t.Fatal("未配置 LLM 时 runDiffPreview 应返回显式错误而非静默或 panic")
 	}
 }

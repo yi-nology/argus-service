@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/yi-nology/argus/internal/domain"
@@ -105,11 +106,29 @@ func reconcileAfterRound(s *Store, ctx context.Context, platform, owner, repo, n
 // （同 printRepoSummary 纪律）。GORM 链式复用会污染 builder（第二次 Where 累加），
 // 两个计数各取新 builder。
 func printResolutionCounts(s *Store, ctx context.Context, platform, owner, repo string) (ResolutionCounts, error) {
-	var out ResolutionCounts
-	base := func() *gorm.DB {
+	return resolutionCountsWhere(s, ctx, func() *gorm.DB {
 		return s.quietDB().WithContext(ctx).Model(&FindingPrint{}).
 			Where("platform = ? AND owner = ? AND repo = ?", platform, owner, repo)
+	})
+}
+
+// printResolutionCountsForPR 的包级实现（#305）：同 printResolutionCounts，
+// 但作用域收窄到单个 PR（FindingPrint.number）。number 为空返回零值——
+// 无 PR 坐标的任务宁可不渲染「上次审查后」段，也不展示全仓跨 PR 计数。
+func printResolutionCountsForPR(s *Store, ctx context.Context, platform, owner, repo, number string) (ResolutionCounts, error) {
+	number = strings.TrimSpace(number)
+	if number == "" {
+		return ResolutionCounts{}, nil
 	}
+	return resolutionCountsWhere(s, ctx, func() *gorm.DB {
+		return s.quietDB().WithContext(ctx).Model(&FindingPrint{}).
+			Where("platform = ? AND owner = ? AND repo = ? AND number = ?", platform, owner, repo, number)
+	})
+}
+
+// resolutionCountsWhere 共用计数体（base 每次返回全新的查询 builder）。
+func resolutionCountsWhere(s *Store, ctx context.Context, base func() *gorm.DB) (ResolutionCounts, error) {
+	var out ResolutionCounts
 	if err := base().Where("resolution = ?", ResolutionAddressed).Count(&out.Addressed).Error; err != nil {
 		return ResolutionCounts{}, err
 	}
