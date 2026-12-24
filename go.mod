@@ -34,7 +34,7 @@ require (
 	github.com/oekit/data v0.32.0
 	github.com/oekit/gormx v0.22.0
 	github.com/oekit/hertz v0.22.3
-	github.com/oekit/hertz/validatorh v0.1.2
+	github.com/oekit/hertz/validatorh v0.2.0
 	github.com/oekit/logx v0.19.0
 	github.com/oekit/metrics v0.8.0
 	github.com/oekit/middleware v0.34.1
