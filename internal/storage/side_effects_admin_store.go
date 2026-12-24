@@ -69,7 +69,7 @@ func (a *SideEffectAdminStore) ListUncertain(ctx context.Context, olderThan time
 		Where("status = ? AND updated_at < ?", sideEffectStatusUncertain, olderThan.UTC()).
 		Order("updated_at ASC").
 		Limit(limit).
-		Scan(&rows).Error
+		Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("storage: 列出未知态 side_effect 失败: %w", err)
 	}
@@ -122,7 +122,7 @@ func (a *SideEffectAdminStore) ListActiveLeases(ctx context.Context, limit int) 
 		Where("holder <> '' AND lease_until > ?", now).
 		Order("lease_until ASC").
 		Limit(limit).
-		Scan(&rows).Error
+		Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("storage: 列出活跃 side_effect 租约失败: %w", err)
 	}
@@ -198,7 +198,7 @@ func (a *SideEffectAdminStore) DryRunForceRelease(ctx context.Context, resource 
 		Select("effect_key", "resource", "holder", "fence", "status", "retry_safety", "reason", "updated_at", "lease_until").
 		Where(releaseAffectedWhere, resource).
 		Order("effect_key ASC").
-		Scan(&plan.Actions).Error; err != nil {
+		Find(&plan.Actions).Error; err != nil {
 		return plan, fmt.Errorf("storage: 列出受影响 side_effect 动作行失败: %w", err)
 	}
 	for _, act := range plan.Actions {

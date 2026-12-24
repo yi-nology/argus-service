@@ -7,6 +7,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -209,6 +210,54 @@ func TestAuthzRepoDenialMatrix(t *testing.T) {
 		if code, _ := authzDo(t, s, http.MethodGet,
 			"/repo-policy-binding?platform=gitea&owner=other&repo=secret", "e2e-token", ""); code != http.StatusOK {
 			t.Fatalf("无约束绑定读 = %d（期望 200）", code)
+		}
+	})
+
+	// #301：GET /agents?platform&owner&repo 读取目标仓库 .reviewagents.yaml，
+	// 必须过仓库授权门；越仓拒绝且不泄露配置内容。
+	t.Run("agents_repo_config_repo_gated", func(t *testing.T) {
+		s.fake.mu.Lock()
+		s.fake.files[".reviewagents.yaml"] = "use: [requirement-compliance]\nrouting:\n  - {paths: [\"leakprobe/**\"], use: [frontend-visual]}\n"
+		s.fake.mu.Unlock()
+
+		var env struct {
+			Data struct {
+				RepoConfig *struct {
+					Loaded   bool     `json:"loaded"`
+					Use      []string `json:"use"`
+					Warnings []string `json:"warnings"`
+				} `json:"repoConfig"`
+			} `json:"data"`
+		}
+		// 越仓：repoConfig 不加载、不泄露配置，并带授权拒绝告警。
+		code, body := authzDo(t, s, http.MethodGet, "/agents?platform=gitea&owner=other&repo=secret", "tok-r", "")
+		if code != http.StatusOK {
+			t.Fatalf("跨仓 /agents = %d body=%s（期望 200 + 拒绝态 repoConfig）", code, body)
+		}
+		if err := json.Unmarshal([]byte(body), &env); err != nil {
+			t.Fatalf("响应解析失败: %v\n%s", err, body)
+		}
+		rc := env.Data.RepoConfig
+		if rc == nil || rc.Loaded || len(rc.Use) != 0 {
+			t.Fatalf("跨仓 repoConfig 不应加载: %+v", rc)
+		}
+		var deniedWarn bool
+		for _, w := range rc.Warnings {
+			if strings.Contains(w, service.ErrAuthzDenied.Error()) {
+				deniedWarn = true
+			}
+		}
+		if !deniedWarn {
+			t.Fatalf("跨仓拒绝缺授权告警: %+v", rc.Warnings)
+		}
+		if strings.Contains(body, "leakprobe") {
+			t.Fatalf("越仓 /agents 泄露 .reviewagents.yaml 内容: %s", body)
+		}
+
+		// 约束内：正常加载配置（证明同一路径可读且夹具有效）。
+		code, body = authzDo(t, s, http.MethodGet, "/agents?platform=gitea&owner=myorg&repo=app", "tok-r", "")
+		if code != http.StatusOK || !strings.Contains(body, "leakprobe") {
+			t.Fatalf("约束内 repoConfig 应加载: code=%d body=%s", code, body)
 		}
 	})
 }

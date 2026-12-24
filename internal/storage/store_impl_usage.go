@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // recordUsageEvent 的包级实现（转发壳见原文件）。
@@ -44,9 +46,13 @@ func taskUsageEvents(s *Store, ctx context.Context, taskID string) ([]UsageEvent
 
 // reconcileUsageEvents 的包级实现（转发壳见原文件）。
 func reconcileUsageEvents(s *Store, ctx context.Context) (int, error) {
+	// 启动期对账是跨租户全局回填：显式 WithoutScope（否则只找回填 default
+	// 租户任务）。WithoutScope 也会跳过 Create 的租户回填，故补账事件必须
+	// 显式带任务行租户（tk.TenantID）。
+	ctx = tenant.WithoutScope(ctx)
 	var tasks []Task
 	if err := s.quietDB().WithContext(ctx).
-		Select("id", "platform", "owner", "repo", "attempt", "tokens_used", "created_at", "finished_at").
+		Select("id", "tenant_id", "platform", "owner", "repo", "attempt", "tokens_used", "created_at", "finished_at").
 		Where("status IN ? AND tokens_used > 0 "+
 			"AND NOT EXISTS (SELECT 1 FROM usage_events WHERE usage_events.task_id = tasks.id)",
 			[]string{StatusDone, StatusFailed, StatusStale}).
@@ -62,6 +68,7 @@ func reconcileUsageEvents(s *Store, ctx context.Context) (int, error) {
 		if err := s.RecordUsageEvent(ctx, &UsageEvent{
 			TaskID: tk.ID, AttemptID: strconv.Itoa(tk.Attempt),
 			InvocationID: "backfill:" + tk.ID,
+			TenantID:     tk.TenantID,
 			Platform:     tk.Platform, Owner: tk.Owner, Repo: tk.Repo,
 			Provider: "backfill", InputTokens: tk.TokensUsed,
 			Status: UsageSettled, OccurredAt: occurred,
@@ -76,14 +83,16 @@ func reconcileUsageEvents(s *Store, ctx context.Context) (int, error) {
 // backfillTaskUsageDelta 的包级实现（转发壳见原文件）。
 func backfillTaskUsageDelta(s *Store, ctx context.Context, taskID, platform, owner, repo string,
 	attempt, tokensUsed int, now time.Time) error {
-	var recorded int64
+	var agg struct {
+		Total int64 `gorm:"column:total"`
+	}
 	if err := s.quietDB().WithContext(ctx).Model(&UsageEvent{}).
 		Where("task_id = ? AND attempt_id = ? AND status = ?",
 			taskID, strconv.Itoa(attempt), UsageSettled).
-		Select("COALESCE(SUM(input_tokens + output_tokens),0)").Scan(&recorded).Error; err != nil {
+		Select("COALESCE(SUM(input_tokens + output_tokens),0) AS total").Find(&agg).Error; err != nil {
 		return err
 	}
-	delta := int64(tokensUsed) - recorded
+	delta := int64(tokensUsed) - agg.Total
 	if delta <= 0 {
 		return nil
 	}

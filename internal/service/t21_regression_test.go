@@ -75,7 +75,9 @@ func TestSessionAdminCannotTamperPeerAdmin(t *testing.T) {
 	}
 
 	s := &Service{Cfg: &config.Config{}, Store: st, Log: logx.Nop()}
-	sessAdminCtx := ContextWithSession(ctx, "admin-peer", storage.RoleAdmin)
+	// canManage 要求 admin scope：必须带 scope 才真正走到「同档 admin 互操作」
+	// 边界（不带 scope 的旧夹具在 canManage 就 403，测不到同档边界）。
+	sessAdminCtx := ContextWithSession(ContextWithScope(ctx, "admin"), "admin-peer", storage.RoleAdmin)
 
 	if _, status := s.SetMemberDisabled(sessAdminCtx, "admin-root", true); status != http.StatusForbidden {
 		t.Fatalf("会话管理员停用同档 admin 应 403，got %d", status)
@@ -85,6 +87,26 @@ func TestSessionAdminCannotTamperPeerAdmin(t *testing.T) {
 	}
 	if _, status := s.RevokeMemberSessions(sessAdminCtx, "admin-root"); status != http.StatusForbidden {
 		t.Fatalf("会话管理员强踢同档 admin 会话应 403，got %d", status)
+	}
+	if _, status := s.UpdateMemberRole(sessAdminCtx, "admin-root", storage.RoleViewer); status != http.StatusForbidden {
+		t.Fatalf("会话管理员修改同档 admin 角色应 403，got %d", status)
+	}
+	root, err := st.Auths().GetUserByUsername(ctx, "admin-root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root.Role != storage.RoleAdmin {
+		t.Fatalf("被拒后 admin-root 角色不应变化，got %q", root.Role)
+	}
+
+	// 非 admin 成员仍可被会话管理员调整角色（边界不外溢）。
+	if err := st.Auths().CreateUser(ctx, &storage.User{
+		Username: "member-viewer", PasswordHash: "x", Role: storage.RoleViewer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, status := s.UpdateMemberRole(sessAdminCtx, "member-viewer", storage.RoleOperator); status != http.StatusOK {
+		t.Fatalf("会话管理员调整非 admin 成员角色应 200，got %d", status)
 	}
 
 	// 静态部署超管（无会话）仍允许操作同档 admin。

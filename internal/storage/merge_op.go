@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // MergeOp status 词表（只有 merged/failed/expired 是稳定终态；uncertain 等对账）。
@@ -202,6 +204,8 @@ func reviewKindList() []string {
 // ExpireStalePendingMergeOps 把超龄 pending 候选标 expired（confirm 前远端
 // head 已漂移时由调用方在门内处理；本函数做周期清理兜底）。
 func (s *Store) ExpireStalePendingMergeOps(ctx context.Context, olderThan time.Duration) (int64, error) {
+	// 后台周期清理是全局卫生操作：显式 WithoutScope（非 default 租户同样过期）。
+	ctx = tenant.WithoutScope(ctx)
 	var n int64
 	err := s.withWrite(func() error {
 		cutoff := time.Now().Add(-olderThan)

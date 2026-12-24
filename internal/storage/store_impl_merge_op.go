@@ -6,6 +6,8 @@ package storage
 import (
 	"context"
 	"time"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // doneReviewVerdictsForHead 的包级实现（转发壳见 merge_op.go）。
@@ -26,6 +28,8 @@ func doneReviewVerdictsForHead(s *Store, ctx context.Context, platform, owner, r
 
 // pruneMergeOps 的包级实现（转发壳见 merge_op.go）。
 func pruneMergeOps(s *Store, ctx context.Context, olderThan time.Time) (int64, error) {
+	// 保留期清理是全局卫生操作：显式 WithoutScope（非 default 租户同样清理）。
+	ctx = tenant.WithoutScope(ctx)
 	var n int64
 	err := s.withWrite(func() error {
 		q := s.db.WithContext(ctx).Model(&MergeOp{}).

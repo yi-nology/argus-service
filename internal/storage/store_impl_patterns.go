@@ -210,6 +210,8 @@ func mergePatternInto(s *Store, ctx context.Context, platform, owner, repo strin
 
 // pruneStalePatterns 的包级实现（转发壳见原文件）。
 func pruneStalePatterns(s *Store, ctx context.Context, cutoff time.Time) (total int64, err error) {
+	// 保留期清理是全局卫生操作：显式 WithoutScope（非 default 租户同样清理）。
+	ctx = tenant.WithoutScope(ctx)
 	err = s.withWrite(func() error {
 		for {
 			var batch []uint

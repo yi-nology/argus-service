@@ -97,6 +97,10 @@ func updateMemberRole(s *Service, ctx context.Context, username, newRole string)
 	if hasSession && strings.EqualFold(actor, target) {
 		return map[string]any{"error": "禁止修改自身角色"}, http.StatusBadRequest
 	}
+	// 会话管理员不可篡改其他 admin 角色（与停用/重置/强踢同一边界）。
+	if errResp, status := rejectPeerAdminBySessionAdmin(ctx, s, target); status != 0 {
+		return errResp, status
+	}
 	// 非静态超管的会话管理员不得提权授予 admin（与邀请永不授 admin 同纪律）
 	if hasSession && actorRole == storage.RoleAdmin && role == storage.RoleAdmin {
 		return map[string]any{"error": "会话管理员不可授予 admin 角色（需由部署超管操作）"}, http.StatusForbidden

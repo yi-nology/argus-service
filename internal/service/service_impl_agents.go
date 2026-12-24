@@ -85,6 +85,13 @@ func repoConfigView(s *Service, ctx context.Context, platform, owner, repo strin
 	addWarn := func(msg string) {
 		view.Warnings = append(view.Warnings, msg)
 	}
+	// 该查询参数路径实际读取目标仓库 .reviewagents.yaml——必须过仓库授权，
+	// 否则带仓库约束 token 可读域外仓库配置（#301）。
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/agents")
+		addWarn(ErrAuthzDenied.Error())
+		return view
+	}
 	platform, _, ok := s.requirePlatform(platform)
 	if !ok {
 		addWarn("平台未接入: " + platform)
