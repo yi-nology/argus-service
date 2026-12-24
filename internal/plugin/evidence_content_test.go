@@ -116,7 +116,9 @@ func TestAssessEvidenceStatusFourStates(t *testing.T) {
 	if st := aligned("src/foo.go:2 对的 + src/missing.go:1 错的", lineTwo); st != domain.EvidenceInvalid {
 		t.Fatalf("聚合应取最差 invalid, got %q", st)
 	}
-	// 10. 多 ref：至少一个 ref 命中片段即算内容对账通过（其余 ref 仍须可定位）
+	// 10. 多 ref：至少一个 ref 命中片段即算内容对账通过（其余 ref 仍须可定位；
+	// 行号偏移的 ref 在 ±30 行窗口内唯一纠偏命中，见 relocateEvidenceLine）。
+	// 真正伪造（窗口内无匹配）由 TestAssessEvidenceStatusMultiRefForgedNotVerified 钉死。
 	if st := aligned("src/foo.go:2 与 src/foo.go:5 相关", lineTwo); st != domain.EvidenceVerified {
 		t.Fatalf("至少一个 ref 命中片段应 verified, got %q", st)
 	}

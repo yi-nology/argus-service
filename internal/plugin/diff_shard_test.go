@@ -33,3 +33,34 @@ func TestBuildDiffShardsCoversAllFiles(t *testing.T) {
 		t.Fatalf("补审后未审清单应为空，实得 %v", left)
 	}
 }
+
+// #322 回归：单片内单文件被 TruncRunes 截断时不得计为已覆盖。
+func TestCoveredByShardsExcludesTruncatedFile(t *testing.T) {
+	omitted := []DiffChunk{
+		{Path: "small.go", Text: strings.Repeat("x", 50)},
+		{Path: "huge.go", Text: strings.Repeat("y", 500)},
+	}
+	shards := BuildDiffShards(omitted, 200)
+	recorded := false
+	for _, sh := range shards {
+		for _, p := range sh.TruncatedPaths {
+			if p == "huge.go" {
+				recorded = true
+			}
+		}
+	}
+	if !recorded {
+		t.Fatalf("TruncatedPaths 应记录被截断文件: %+v", shards)
+	}
+	covered := CoveredByShards(shards)
+	if !covered["small.go"] {
+		t.Fatal("未截断文件应计为已覆盖")
+	}
+	if covered["huge.go"] {
+		t.Fatal("截断文件不得计为已覆盖")
+	}
+	left := UnreviewedExcept([]string{"small.go", "huge.go"}, covered)
+	if len(left) != 1 || left[0] != "huge.go" {
+		t.Fatalf("未审清单应只剩截断文件，实得 %v", left)
+	}
+}

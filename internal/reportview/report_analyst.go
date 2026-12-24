@@ -73,6 +73,9 @@ func renderAnalyst(r Report) string {
 		b.WriteString(r.TraceSection)
 	}
 	renderDegradedAndCompleteness(&b, r)
+	if line := abCompareLine(r.ABCompare); line != "" {
+		b.WriteString("\n" + line)
+	}
 
 	b.WriteString("\n### 结论: ")
 	b.WriteString(r.VerdictText)
@@ -252,18 +255,14 @@ func renderRiskChain(b *strings.Builder, r Report, risks []domain.Finding) {
 	b.WriteString("\n### 二、风险\n")
 	renderProblemTable(b, risks)
 	for i, f := range risks {
-		by := f.By
-		if by == "" {
-			by = "argus"
-		}
 		icon := "🟠"
 		if f.Severity == "critical" {
 			icon = "🔴"
 		}
-		comment := strings.ReplaceAll(strings.TrimSpace(fence.EscapeUntrusted(f.Comment)), "\n", "\n  ")
-		fmt.Fprintf(b, "\n#### %s R%d（%s）`%s:%d`\n\n%s — by %s\n",
+		fmt.Fprintf(b, "\n#### %s R%d（%s）`%s:%d`\n\n%s — by %s%s\n",
 			icon, i+1, strings.ToUpper(f.Severity),
-			fence.EscapeUntrusted(f.File), f.Line, comment, fence.EscapeUntrusted(by))
+			fence.EscapeUntrusted(f.File), f.Line, findingComment(f),
+			fence.EscapeUntrusted(findingBy(f)), findingFPNote(r, f))
 		b.WriteString(evidenceLine(f, "> "))
 		if chain := strings.TrimSpace(fence.EscapeUntrusted(f.Chain)); chain != "" {
 			chain = strings.ReplaceAll(chain, "\n", "\n> ")
@@ -286,9 +285,9 @@ func renderSmells(b *strings.Builder, r Report, smells []domain.Finding) {
 	b.WriteString("\n### 三、代码坏味\n")
 	renderProblemTable(b, smells)
 	for i, f := range smells {
-		comment := strings.ReplaceAll(strings.TrimSpace(fence.EscapeUntrusted(f.Comment)), "\n", "\n  ")
-		fmt.Fprintf(b, "\n%d. **`%s:%d`** — %s\n",
-			i+1, fence.EscapeUntrusted(f.File), f.Line, comment)
+		fmt.Fprintf(b, "\n%d. **`%s:%d`** — %s — by %s%s\n",
+			i+1, fence.EscapeUntrusted(f.File), f.Line, findingComment(f),
+			fence.EscapeUntrusted(findingBy(f)), findingFPNote(r, f))
 		b.WriteString(evidenceLine(f, "   "))
 		if f.SuggestedFix != "" {
 			n := codeFenceLen(f.SuggestedFix)
@@ -367,5 +366,13 @@ func renderDegradedAndCompleteness(b *strings.Builder, r Report) {
 		for _, c := range r.Completeness {
 			fmt.Fprintf(b, "- %s\n", fence.EscapeUntrusted(c))
 		}
+	}
+	// 技能互斥注记（#308）：让位/成团是刻意收口，折叠展示但不是覆盖缺口。
+	if len(r.MutexNotes) > 0 {
+		b.WriteString("\n<details><summary>技能互斥注记</summary>\n\n")
+		for _, m := range r.MutexNotes {
+			fmt.Fprintf(b, "- %s\n", fence.EscapeUntrusted(m))
+		}
+		b.WriteString("\n</details>\n")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // maxDeliveryAttempts 单条投递的总尝试上限（含首投）。计数口径与任务面
@@ -86,7 +87,11 @@ func RunOnce(ctx context.Context, store *storage.Store, log logx.Logger) {
 }
 
 func runOnceAt(ctx context.Context, store *storage.Store, log logx.Logger, now time.Time) {
-	rows, err := store.ClaimDueWebhookDeliveries(ctx, now, claimBatch, claimLease)
+	// #310：重试环是跨租户批处理（事件账本按行 TenantID 落租户），认领/查订阅/
+	// 状态回写统一走 WithoutScope——否则进程启动 ctx 无租户被回调补成 default，
+	// 非 default 租户的投递永远不可见、永久停在 pending。
+	sctx := tenant.WithoutScope(ctx)
+	rows, err := store.ClaimDueWebhookDeliveries(sctx, now, claimBatch, claimLease)
 	if err != nil {
 		log.Warn("argus.webhookout.claim_failed", "error", err.Error())
 		return
@@ -98,6 +103,8 @@ func runOnceAt(ctx context.Context, store *storage.Store, log logx.Logger, now t
 
 // deliverOne 单条投递的状态机（认领已在存储层完成，attempts 已 +1）。
 func deliverOne(ctx context.Context, store *storage.Store, log logx.Logger, row *storage.WebhookOutDelivery) {
+	// #310：订阅查询与状态回写按行账本跨租户进行（row.TenantID 才是归属真相）。
+	ctx = tenant.WithoutScope(ctx)
 	sub, err := store.GetWebhookSubscription(ctx, row.SubscriptionID)
 	if err != nil {
 		log.Warn("argus.webhookout.sub_lookup_failed", "delivery", row.ID, "error", err.Error())

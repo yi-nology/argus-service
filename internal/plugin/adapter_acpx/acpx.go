@@ -178,12 +178,32 @@ func (p *Plugin) invoke(ctx context.Context, task plugin.Task, onEvent func(acpx
 	for i := range findings {
 		findings[i].By = p.manifest.Name
 	}
+	// #323：legacy findings 路径同样回报用量并扣减预算（此前只有 envelope 路径
+	// 调 addTokens——acpx legacy 输出绕过预算门且成本账本漏记）。
+	usage := legacyUsage(res.Usage)
+	if usage != nil && addTokens != nil {
+		addTokens(int(usage.InputTokens + usage.OutputTokens))
+	}
 	p.log.Info("argus.acpx.run.end", "plugin", p.manifest.Name, "agent", p.agent.Name(),
 		"duration_ms", time.Since(start).Milliseconds(),
 		"findings", len(findings), "text_chars", utf8.RuneCountInString(res.Text),
 		"prompt_tokens", res.Usage.InputTokens, "completion_tokens", res.Usage.OutputTokens,
 		"cost_usd", res.Usage.CostUSD, "session_id", res.SessionID)
-	return plugin.Result{Findings: findings, Notes: fmt.Sprintf("%s(%s) 完成", p.manifest.Name, p.agent.Name()), Status: plugin.StatusCompleted}, nil
+	return plugin.Result{Findings: findings, Notes: fmt.Sprintf("%s(%s) 完成", p.manifest.Name, p.agent.Name()),
+		Status: plugin.StatusCompleted, Usage: usage}, nil
+}
+
+// legacyUsage 把 acpx CLI 自报用量映射为 HarnessUsage（#323）：双零 = CLI 未
+// 回报，返回 nil（不补零冒充 reported=true）。
+func legacyUsage(u acpx.Usage) *plugin.HarnessUsage {
+	if u.InputTokens <= 0 && u.OutputTokens <= 0 {
+		return nil
+	}
+	return &plugin.HarnessUsage{
+		Reported:     true,
+		InputTokens:  int64(u.InputTokens),
+		OutputTokens: int64(u.OutputTokens),
+	}
 }
 
 // ensureWorkDir 需要工作副本时 Ensure（失败降级为无目录纯 diff 审查，不失败）。

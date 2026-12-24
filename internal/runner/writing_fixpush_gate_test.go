@@ -133,7 +133,7 @@ func TestPushGateConcurrentSameKeyAppliesOnce(t *testing.T) {
 			_, _, err := r.pushEffectRunner().Do(context.Background(), act,
 				func(ctx context.Context, _ effect.Lease) (effect.Result, error) {
 					applies.Add(1)
-					if err := runFixGitPush(r, ctx, task, dir, gitSteps, "direct"); err != nil {
+					if err := runFixGitPush(r, ctx, task, dir, gitSteps, "direct", ""); err != nil {
 						return effect.Result{}, err
 					}
 					return effect.Result{Payload: []byte("ok")}, nil

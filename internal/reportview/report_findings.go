@@ -46,20 +46,25 @@ func renderFindings(b *strings.Builder, r Report) {
 }
 
 func renderFindingItem(b *strings.Builder, r Report, f domain.Finding) {
-	by := f.By
-	if by == "" {
-		by = "argus"
+	comment := findingComment(f)
+	fmt.Fprintf(b, "- `%s:%d` **[%s]** %s — by %s%s\n",
+		fence.EscapeUntrusted(f.File), f.Line, strings.ToUpper(f.Severity), comment,
+		fence.EscapeUntrusted(findingBy(f)), findingFPNote(r, f))
+	b.WriteString(evidenceLine(f, "  "))
+	renderSuggestedFix(b, f)
+}
+
+// findingBy 意见署名（空回落 argus；标准/分析师模板共用）。
+func findingBy(f domain.Finding) string {
+	if f.By == "" {
+		return "argus"
 	}
-	// 指纹短码：/findings/suppress 可按 fp 直达（必须消费 merger 写定的入库指纹 f.FP）。
-	fp := f.FP
-	if fp == "" {
-		fp = plugin.Fingerprint(f.File, f.Comment, f.Line)
-	}
-	fp = shortFingerprint(fp)
-	fpnote := fmt.Sprintf("（fp:%s）", fp)
-	if r.FixHint {
-		fpnote = fmt.Sprintf("（fp:%s，修复：`@argus fix fp:%s`）", fp, fp)
-	}
+	return f.By
+}
+
+// findingComment 评语 + 渲染层标注（best-of-N 采样/置信/沙箱验证/建议不阻断）。
+// 标准与分析师模板共用，避免 analyst 漏渲染这些已装配字段（#308）。
+func findingComment(f domain.Finding) string {
 	comment := strings.ReplaceAll(strings.TrimSpace(fence.EscapeUntrusted(f.Comment)), "\n", "\n  ")
 	if ann := dispatch.SamplesAnnotation(f); ann != "" {
 		comment += ann
@@ -73,11 +78,21 @@ func renderFindingItem(b *strings.Builder, r Report, f domain.Finding) {
 	if f.Advisory {
 		comment += "（建议，不阻断合入）"
 	}
-	fmt.Fprintf(b, "- `%s:%d` **[%s]** %s — by %s%s\n",
-		fence.EscapeUntrusted(f.File), f.Line, strings.ToUpper(f.Severity), comment,
-		fence.EscapeUntrusted(by), fpnote)
-	b.WriteString(evidenceLine(f, "  "))
-	renderSuggestedFix(b, f)
+	return comment
+}
+
+// findingFPNote 指纹短码注记：/findings/suppress 可按 fp 直达（必须消费 merger
+// 写定的入库指纹 f.FP）；FixHint 开时附 @argus fix 入口（标准/分析师模板共用，#308）。
+func findingFPNote(r Report, f domain.Finding) string {
+	fp := f.FP
+	if fp == "" {
+		fp = plugin.Fingerprint(f.File, f.Comment, f.Line)
+	}
+	fp = shortFingerprint(fp)
+	if r.FixHint {
+		return fmt.Sprintf("（fp:%s，修复：`@argus fix fp:%s`）", fp, fp)
+	}
+	return fmt.Sprintf("（fp:%s）", fp)
 }
 
 // shortFingerprint 指纹展示短码（前 8 rune）：直接 fp[:8] 在短指纹（历史/

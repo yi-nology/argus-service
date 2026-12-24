@@ -20,6 +20,7 @@ import (
 	"github.com/yi-nology/goagent-kernel/sideeffect"
 
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // CommentFinder 按任务身份查平台评论（poster.FindTaskComment /
@@ -162,6 +163,11 @@ func (r *CommentResolver) Resolve(ctx context.Context, u storage.UncertainSideEf
 	if !ok {
 		return sideeffect.Resolution{}, false, nil
 	}
+	// #312：对账由进程级 ticker 驱动，传入 ctx 不带租户；评论作者校验要按资源串
+	// 所属租户解析 bot 身份——从 Resource 租户前缀还原租户写入 ctx（无前缀
+	// legacy 串 = default），否则租户自定义 bot 名永远匹配不上。
+	tid, _, _, _, _ := ParseResourceTenant(u.Resource)
+	ctx = tenant.NewContext(ctx, tid)
 	find := r.finder.FindTaskComment
 	if ck.decision() {
 		find = r.finder.FindDecisionComment

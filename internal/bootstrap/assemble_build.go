@@ -26,6 +26,7 @@ import (
 	"github.com/yi-nology/argus/internal/runner"
 	"github.com/yi-nology/argus/internal/service"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 	"github.com/yi-nology/argus/internal/toolpool"
 )
 
@@ -178,7 +179,8 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 	}
 	sys.Dispatcher = dispatcher
 	sys.Merger = merger
-	sys.Poster = &poster.Poster{SDK: sdk, Store: store, Version: version, BotUsername: cfg.BotUsername, Log: log}
+	sys.Poster = &poster.Poster{SDK: sdk, Store: store, Version: version, BotUsername: cfg.BotUsername,
+		BotUsernameFor: tenantBotUsername(cfg), Log: log}
 	// 审计外送（v3.137.0，SIEM 对接旁路）：URL 配置时包一层转发 logger，
 	// audit.event 本地留痕之外再 POST JSON 一份；未配置 = 原样。
 	auditLoggerIn := log
@@ -197,6 +199,20 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 			"tenant_routes", len(fwd.Routes))
 	}
 	return audit.New(auditLoggerIn, "argus-audit")
+}
+
+// tenantBotUsername 租户感知 bot 身份解析器（#312）：ctx 租户 profile 配了
+// BotUsername 则覆盖，空回落全局 cfg.BotUsername（service.botUsernameOf 同口径）。
+func tenantBotUsername(cfg *config.Config) func(ctx context.Context) string {
+	return func(ctx context.Context) string {
+		if cfg == nil {
+			return ""
+		}
+		if p := cfg.ProfileFor(tenant.FromContext(ctx)); p.BotUsername != "" {
+			return p.BotUsername
+		}
+		return cfg.BotUsername
+	}
 }
 
 // hasTenantAuditRoute 是否存在任一配置了 audit_webhook 覆盖的租户 profile。

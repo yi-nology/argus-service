@@ -198,7 +198,7 @@ modules:
     managed: true
   - id: health
     roots: [internal/health]
-    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, learning]
+    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/logx, learning, tenant]
     owner: argus
     managed: true
   - id: impactview

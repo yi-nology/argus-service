@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// fixAuditTimeout 修复审计落库的独立时间上限（#325：不随修复 ctx 超时/取消失效）。
+const fixAuditTimeout = 5 * time.Second
+
 // fixAgentTimeout 的包级实现（转发壳见原文件）。
 func fixAgentTimeout(s *Service) time.Duration {
 	if s.Cfg.FixTimeout > 0 {
@@ -40,12 +43,16 @@ func serviceFixFinding(s *Service, ctx context.Context, platform, owner, repo, n
 	ctx, cancel := context.WithTimeout(ctx, s.fixAgentTimeout())
 	defer cancel()
 	res, ff, err := s.fixExec(ctx, platform, owner, repo, number, fp)
+	// #325：审计落库用独立短超时 ctx（脱离已超时/取消的修复 ctx）——修复硬超时
+	// 后原 ctx 已 deadline exceeded，GORM WithContext 直接失败，失败审计静默丢失。
+	actx, acancel := context.WithTimeout(context.WithoutCancel(ctx), fixAuditTimeout)
+	defer acancel()
 	if err != nil {
-		s.audit(ctx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
+		s.audit(actx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
 			"number", number, "fingerprint", fp, "ok", false, "channel", "mcp", "error", err.Error())
 		return nil, err
 	}
-	s.audit(ctx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
+	s.audit(actx, auditFindingFixDone, "platform", platform, "owner", owner, "repo", repo,
 		"number", number, "fingerprint", fp, "ok", res.Verified, "channel", "mcp", "agent", res.AgentName)
 	return fixResultMap(*ff, res), nil
 }

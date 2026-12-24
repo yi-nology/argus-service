@@ -42,7 +42,7 @@ func (p *Poster) FindTaskComment(ctx context.Context, platform, owner, repo, num
 	}
 	var found int64
 	for _, c := range comments {
-		if c == nil || !p.reportHeaderOwnedByBot(c.Author) {
+		if c == nil || !p.reportHeaderOwnedByBot(ctx, c.Author) {
 			continue
 		}
 		m := reportHeaderRe.FindStringSubmatch(c.Body)
@@ -74,7 +74,7 @@ func (p *Poster) FindDecisionComment(ctx context.Context, platform, owner, repo,
 	}
 	var found int64
 	for _, c := range comments {
-		if c == nil || !p.reportHeaderOwnedByBot(c.Author) {
+		if c == nil || !p.reportHeaderOwnedByBot(ctx, c.Author) {
 			continue
 		}
 		m := decisionHeaderRe.FindStringSubmatch(c.Body)
@@ -87,10 +87,11 @@ func (p *Poster) FindDecisionComment(ctx context.Context, platform, owner, repo,
 }
 
 // reportHeaderOwnedByBot 作者校验：未配置 BotUsername 时不校验（历史部署兼容），
-// 配置后缺作者/他人作者一律不认。
-func (p *Poster) reportHeaderOwnedByBot(author *model.CRUser) bool {
-	if p.BotUsername == "" {
+// 配置后缺作者/他人作者一律不认。bot 名按 ctx 租户解析（#312）。
+func (p *Poster) reportHeaderOwnedByBot(ctx context.Context, author *model.CRUser) bool {
+	bot := p.botUsername(ctx)
+	if bot == "" {
 		return true
 	}
-	return author != nil && author.Username == p.BotUsername
+	return author != nil && author.Username == bot
 }

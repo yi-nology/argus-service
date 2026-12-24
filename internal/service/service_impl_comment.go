@@ -154,16 +154,21 @@ func handleComment(s *Service, ctx context.Context, ev *model.NormalizedEvent, d
 	// 互相污染节流窗口；生产行为不变）。
 	// v5.3.0：指令撞冷却不再静默丢弃——回帖告知（有感知），自由文本保持静默防刷屏。
 	// #108：租户+平台段并入节流键——同坐标 PR 跨租户/跨平台不再互压冷却窗。
+	// #316：抑制类（suppress/restore）免节流——与 dispatchSuppression 文档同则，
+	// 误报反馈/恢复是低频运营动作，节流窗口会吞掉反馈；权限 gate 与 ack 语义照旧。
+	isSuppression := commentcmd.IsSuppressionCommand(question)
 	throttleKey := tenant.Key(tenant.FromContext(ctx), platform+"/"+ev.Repo.Owner+"/"+ev.Repo.Name+"/"+prNum)
-	if v, _ := s.qaThrottle().Get(ctx, throttleKey); v != nil {
-		if commentcmd.MatchAnyCommand(question) {
-			s.postQAError(ctx, platform, ev.Repo.Owner, ev.Repo.Name, prNum, commentcmd.ThrottleNoticeText)
-		} else {
-			s.log().Warn("argus.qa.throttled", "pr", prRef, "question", question)
+	if !isSuppression {
+		if v, _ := s.qaThrottle().Get(ctx, throttleKey); v != nil {
+			if commentcmd.MatchAnyCommand(question) {
+				s.postQAError(ctx, platform, ev.Repo.Owner, ev.Repo.Name, prNum, commentcmd.ThrottleNoticeText)
+			} else {
+				s.log().Warn("argus.qa.throttled", "pr", prRef, "question", question)
+			}
+			return
 		}
-		return
+		_ = s.qaThrottle().Set(ctx, throttleKey, &qaThrottled)
 	}
-	_ = s.qaThrottle().Set(ctx, throttleKey, &qaThrottled)
 
 	s.log().Info("argus.qa.received", "pr", prRef, "question", question,
 		"actor", ev.Actor.Username, "event_id", delivery)
