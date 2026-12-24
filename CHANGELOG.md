@@ -3,6 +3,32 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.3.3] — 2026-12-25
+
+### fix: 推送/报告/webhook/租户/证据 12 项 + 平台/插件/观测/检索 12 项 + 安全/策略 7 项缺陷清欠（#306–#336）
+
+- 推送/Runner/报告/租户/证据 12 项（PR #342）：#306 pushing 终态误报成功、早退/清场失败不落终态；
+  #307 推送后工作副本未 pin 回 PR head；#308 analyst 报告漏 finding 标注/指纹与
+  MutexNotes/ABCompare；#309 stale 轮仍发 check/sink；#310 webhook 重试环无租户作用域
+  （非 default 租户永久 pending）；#311 健康报告未用 RepoRef.Tenant；#312 Poster 作者校验/
+  对账用静态 BotUsername 且对账 ctx 无租户；#316 suppress/restore 被 30s 节流吞；#322 分片内
+  截断文件仍算已覆盖；#323 acpx legacy 路径不记用量/不扣预算；#324 多引用单条内容不符被
+  全局 matched 放行；#325 超时失败审计复用已过期 fix ctx 写不进审计行
+- 平台/插件/观测/检索 12 项（PR #343）：#320 harness 取消与 finish 置 nil 竞争；
+  #321 osbsandbox 流输出无界捕获且异常路径丢部分输出；#326 review_diff 超长截断未注记；
+  #328 bridge 覆盖多值响应头（Set-Cookie）；#329 qconsole RepoStatsRow JSON tag 与 storage
+  不一致；#330 obs 漏注册两个 eval 指标；#331 qconsole 数值解析不支持科学计数法且未拒
+  NaN/Inf/溢出；#332 跳过与失败混解析、缺标签 series 落空键；#333 脚本图谱扫描未过滤软链/
+  超大文件；#334 测试 import 合并依赖遍历顺序；#335 repomap 截断留悬挂边且 map 迭代无序；
+  #336 semsearch 零变更快路径未同步 truncated
+- 安全/策略/出站 7 项（PR #344）：#313 ARGUS_API_TOKENS 文档顺序 !tenant@repo 解析
+  （兼容旧顺序，拒残留 @/!）；#314 登出复用 StripBearer 且 RevokeSession 0 行返回
+  revoked=false；#315 OIDC 强制 discovery、清空/拒绝显式端点覆盖；#317 shell 选项后置
+  （sh -c -x）绕过；#318 -c 脚本反斜杠转义命令名绕过；#319 半可信拨号零值 Allow 严检 +
+  单次解析只拨已验证 IP；#327 get_capabilities 仅 admin 返回完整 repo_allowlist
+- 其余：health 依赖登记 tenant 并同步 llms.txt/ARCHITECTURE.md 生成物；oekit 依赖地板追平
+  （pkg v0.90.0 / data v0.32.0 / hertz / validatorh v0.2.0，PR #340/#341）
+
 ## [v10.3.2] — 2026-12-25
 
 ### fix: 编排/Runner 12 项 + 安全/租户 8 项缺陷清欠（#286–#305）+ 依赖地板与收编
