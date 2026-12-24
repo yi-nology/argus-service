@@ -33,6 +33,7 @@ type fakeOSB struct {
 	sseByArgv0    map[string]string // 按 argv[0] 应答 SSE 流
 	sseDefault    string            // 其余命令的 SSE 流
 	hangCommand   bool              // 命令流挂起（墙钟用例）
+	hangPrefix    string            // 挂起前先写出的部分流（中断/取消保留部分输出用例）
 }
 
 func (f *fakeOSB) handler(execdBase string) http.Handler {
@@ -98,9 +99,18 @@ func (f *fakeOSB) handler(execdBase string) http.Handler {
 			}
 		}
 		hang := f.hangCommand
+		prefix := f.hangPrefix
 		f.mu.Unlock()
 		if hang {
-			<-r.Context().Done() // 墙钟用例：挂住不给终态
+			if prefix != "" {
+				// 先写出并 flush 部分流，再挂起（模拟命令持续输出后超时/取消）。
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(prefix))
+				if fl, ok := w.(http.Flusher); ok {
+					fl.Flush()
+				}
+			}
+			<-r.Context().Done() // 墙钟/取消用例：挂住不给终态
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")

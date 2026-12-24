@@ -23,16 +23,19 @@ import (
 )
 
 // RepoStatsRow /stats/overview 行（服务端 storage.RepoStats 的 JSON 面）。
+// json tag 必须与 storage.RepoStats 逐字对齐（verdict_approve/verdict_comment/
+// verdict_request_changes/tokens_used/findings_suppressed）——否则 Snapshot
+// 直接 Unmarshal 服务端响应时这五个字段全部落零（#329）。
 type RepoStatsRow struct {
 	Platform   string `json:"platform"`
 	Owner      string `json:"owner"`
 	Repo       string `json:"repo"`
 	TasksDone  int64  `json:"tasks_done"`
-	Approved   int64  `json:"approved"`
-	Commented  int64  `json:"commented"`
-	Rejected   int64  `json:"rejected"`
-	Tokens     int64  `json:"tokens"`
-	Suppressed int64  `json:"suppressed"`
+	Approved   int64  `json:"verdict_approve"`
+	Commented  int64  `json:"verdict_comment"`
+	Rejected   int64  `json:"verdict_request_changes"`
+	Tokens     int64  `json:"tokens_used"`
+	Suppressed int64  `json:"findings_suppressed"`
 }
 
 // UsageRow /usage/monthly 行（quota 与 real 双账本同构）。
@@ -101,8 +104,11 @@ type Snapshot struct {
 	UsageRows   []UsageRow `json:"usage_rows"`
 	// 失败原因归类（/metrics：llmFailovers/pluginFailures/budgetExceeded/qaFailures 等）
 	FailReasons []ReasonCount `json:"fail_reasons"`
-	// 插件表现（/metrics：pluginFailures/pluginSkipped 按插件名聚合）
+	// 插件表现（/metrics：pluginFailures 按插件名聚合）
 	PluginRows []ReasonCount `json:"plugin_rows"`
+	// 插件跳过原因（/metrics：argus_plugin_skipped_total 标签 {reason,tenant}，
+	// 无 plugin 标签——按 reason 单列，不混入插件名行，#332）
+	PluginSkips []ReasonCount `json:"plugin_skips"`
 	// 租户维度（#110：/metrics 的 tenant label 展开成 per-tenant 运营行——
 	// SLO/告警按租户钉，混排视图的第一刀）。/metrics 缺位时为空。
 	TenantRows []TenantRow `json:"tenant_rows"`
@@ -125,14 +131,18 @@ var failReasonMetrics = []struct {
 	{"argus_migration_lease_lost_total", "迁移租约失守"},
 }
 
-// pluginMetrics 插件表现计数器（按 plugin 标签展开）。
+// pluginMetrics 插件表现计数器（按 plugin 标签展开）。argus_plugin_skipped_total
+// 的标签集是 {reason,tenant}（无 plugin 标签），单列在 pluginSkipsMetric——按
+// plugin 展开会产生空名插件行（#332）。
 var pluginMetrics = []struct {
 	metric string
 	label  string
 }{
 	{"argus_plugin_failures_total", "失败"},
-	{"argus_plugin_skipped_total", "跳过"},
 }
+
+// pluginSkipsMetric 插件跳过原因计数器（标签 {reason,tenant}，按 reason 维度展示）。
+const pluginSkipsMetric = "argus_plugin_skipped_total"
 
 // TenantRow 单租户运营行（计数器跨其余 label 组合求和；queue 深度取当前值）。
 type TenantRow struct {
@@ -209,6 +219,7 @@ func (h *HTTPSource) Snapshot(ctx context.Context, days int) (*Snapshot, error) 
 	if text, err := h.metricsText(ctx); err == nil {
 		snap.FailReasons = extractCounters(text, failReasonMetrics)
 		snap.PluginRows = pluginRows(text, pluginMetrics)
+		snap.PluginSkips = labeledRows(text, pluginSkipsMetric, "reason")
 		snap.TenantRows = tenantRows(text)
 	}
 	return snap, nil

@@ -2,7 +2,9 @@ package qconsole
 
 import (
 	"context"
+	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,31 +42,40 @@ func extractCounters(text string, defs []struct {
 	return out
 }
 
-// pluginRows 插件表现：按 plugin 标签展开成「插件 × 计数」行（失败/跳过等
-// 口径合并总量——插件维度的健康一眼面；明细钻取走 /metrics 原面）。
+// pluginRows 插件表现：按 plugin 标签展开成「插件 × 计数」行（失败等口径
+// 合并总量——插件维度的健康一眼面；明细钻取走 /metrics 原面）。缺 plugin
+// 标签的 series 由 parseMetricByLabel 跳过，不归入空名行（#332）。
 func pluginRows(text string, defs []struct {
 	metric string
 	label  string
 }) []ReasonCount {
-	agg := map[string]*ReasonCount{}
-	order := []string{}
+	agg := map[string]uint64{}
 	for _, d := range defs {
 		for name, count := range parseMetricByLabel(text, d.metric, "plugin") {
-			if count == 0 {
-				continue
-			}
-			r, ok := agg[name]
-			if !ok {
-				r = &ReasonCount{Name: name}
-				agg[name] = r
-				order = append(order, name)
-			}
-			r.Count += count
+			agg[name] += count
 		}
 	}
-	out := make([]ReasonCount, 0, len(order))
-	for _, name := range order {
-		out = append(out, *agg[name])
+	return sortedReasonCounts(agg)
+}
+
+// labeledRows 按指定 label 维度聚合单指标（#332：插件跳过按 reason 维度，
+// 不混入 plugin 行）；名称排序保证输出确定性、零值不上屏。
+func labeledRows(text, metric, labelKey string) []ReasonCount {
+	return sortedReasonCounts(parseMetricByLabel(text, metric, labelKey))
+}
+
+// sortedReasonCounts 计数表 → 排序后的展示行（过滤零值，名称字典序）。
+func sortedReasonCounts(agg map[string]uint64) []ReasonCount {
+	names := make([]string, 0, len(agg))
+	for name, count := range agg {
+		if count > 0 {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	out := make([]ReasonCount, 0, len(names))
+	for _, name := range names {
+		out = append(out, ReasonCount{Name: name, Count: agg[name]})
 	}
 	return out
 }
@@ -80,6 +91,7 @@ func parseMetricSum(text, metric string) uint64 {
 
 // parseMetricByLabel prom 文本解析：返回 series → label 值（labelKey 为空 =
 // series 原行计数）。容错口径：只认 `NAME{...} VALUE` 与 `NAME VALUE` 行。
+// labelKey 非空而 series 缺该键时明确跳过（#332：否则归入空键产生空名行）。
 func parseMetricByLabel(text, metric, labelKey string) map[string]uint64 {
 	out := map[string]uint64{}
 	for _, line := range strings.Split(text, "\n") {
@@ -98,7 +110,11 @@ func parseMetricByLabel(text, metric, labelKey string) map[string]uint64 {
 				continue
 			}
 			if labelKey != "" {
-				labelVal = labelValue(rest[1:end], labelKey)
+				v, found := labelValue(rest[1:end], labelKey)
+				if !found {
+					continue // 缺目标 label：不归属任何键（不归入空键）
+				}
+				labelVal = v
 			}
 			rest = rest[end+1:]
 		} else if labelKey != "" {
@@ -108,13 +124,24 @@ func parseMetricByLabel(text, metric, labelKey string) map[string]uint64 {
 		if len(fields) == 0 {
 			continue
 		}
-		v, err := strconv.ParseUint(fields[0], 10, 64)
-		if err != nil {
+		v, ok := parsePromValue(fields[0])
+		if !ok {
 			continue
 		}
 		out[labelVal] += v
 	}
 	return out
+}
+
+// parsePromValue Prometheus 文本样本值解析：expfmt 以 strconv 'g' 输出，≥1e6
+// 的值为科学计数法（如 1.234567e+06）——ParseUint 会把整条 series 静默丢弃
+// （#331）。改 ParseFloat 后转 uint64；NaN/Inf/负数/超出 uint64 范围视为无效。
+func parsePromValue(s string) (uint64, bool) {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f >= float64(^uint64(0)) {
+		return 0, false
+	}
+	return uint64(f), true
 }
 
 // cutMetric 切出指标名与其余部分。
@@ -126,17 +153,19 @@ func cutMetric(line string) (name, rest string, ok bool) {
 	return line[:i], line[i:], true
 }
 
-// labelValue label 文本里取指定键的值（naive 解析，prom 文本足够）。
-func labelValue(labels, key string) string {
+// labelValue label 文本里取指定键的值（naive 解析，prom 文本足够）。第二
+// 返回值表示键是否存在（#332：缺键与空串值语义不同——缺键 series 不能归入
+// 空键）。
+func labelValue(labels, key string) (string, bool) {
 	for _, part := range strings.Split(labels, ",") {
 		part = strings.TrimSpace(part)
 		if kv, ok := strings.CutPrefix(part, key+`="`); ok {
 			if v, ok2 := strings.CutSuffix(kv, `"`); ok2 {
-				return v
+				return v, true
 			}
 		}
 	}
-	return ""
+	return "", false
 }
 
 // tenantRows 租户维度展开（#110）：argus_* 关键指标的 tenant label 聚合成
@@ -173,8 +202,8 @@ func tenantRows(text string) []TenantRow {
 			continue
 		}
 		labels, val := rest[1:end], rest[end+1:]
-		t := labelValue(labels, "tenant")
-		if t == "" {
+		t, found := labelValue(labels, "tenant")
+		if !found || t == "" {
 			continue
 		}
 		r := get(t)
@@ -184,7 +213,8 @@ func tenantRows(text string) []TenantRow {
 			// status 维度折叠成 done/failed 两列（其余 status 忽略——运营行只
 			// 关心成败吞吐；中间态由队列深度列承载）。词表引 storage.Status
 			// 单源（metric status label 即任务状态取值，手抄被 word-table 拦）。
-			switch labelValue(labels, "status") {
+			st, _ := labelValue(labels, "status")
+			switch st {
 			case storage.StatusDone:
 				field = &r.TasksDone
 			case storage.StatusFailed:
@@ -207,8 +237,8 @@ func tenantRows(text string) []TenantRow {
 		if len(fields) == 0 {
 			continue
 		}
-		v, err := strconv.ParseUint(fields[0], 10, 64)
-		if err != nil {
+		v, ok := parsePromValue(fields[0])
+		if !ok {
 			continue
 		}
 		*field += v

@@ -5,6 +5,7 @@ package qconsole_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/yi-nology/argus/internal/qconsole"
+	"github.com/yi-nology/argus/internal/storage"
 )
 
 // stubArgus 既有聚合面桩（v6.9.0 双账本 + obs 计数器命名同款）。
@@ -28,8 +30,8 @@ func stubArgus(t *testing.T) *httptest.Server {
 		_, _ = w.Write([]byte(`{
 		  "window_days": 30,
 		  "repos": [
-		    {"platform":"gitea","owner":"acme","repo":"pay","tasks_done":10,"approved":4,"commented":4,"rejected":2,"tokens":5200,"suppressed":7},
-		    {"platform":"gitea","owner":"acme","repo":"web","tasks_done":6,"approved":5,"commented":1,"rejected":0,"tokens":1800,"suppressed":2}
+		    {"platform":"gitea","owner":"acme","repo":"pay","tasks_done":10,"verdict_approve":4,"verdict_comment":4,"verdict_request_changes":2,"tokens_used":5200,"findings_suppressed":7},
+		    {"platform":"gitea","owner":"acme","repo":"web","tasks_done":6,"verdict_approve":5,"verdict_comment":1,"verdict_request_changes":0,"tokens_used":1800,"findings_suppressed":2}
 		  ],
 		  "tasks_done": 16,
 		  "verdicts": {"approve":9,"comment":5,"request_changes":2},
@@ -56,10 +58,10 @@ func stubArgus(t *testing.T) *httptest.Server {
 argus_llm_failovers_total{reason="timeout"} 3
 argus_llm_failovers_total{reason="429"} 2
 # TYPE argus_plugin_failures_total counter
-argus_plugin_failures_total{plugin="sast"} 4
-argus_plugin_failures_total{plugin="semsearch"} 1
+argus_plugin_failures_total{plugin="sast",tenant="acme"} 4
+argus_plugin_failures_total{plugin="semsearch",tenant="acme"} 1
 # TYPE argus_plugin_skipped_total counter
-argus_plugin_skipped_total{plugin="sast"} 2
+argus_plugin_skipped_total{reason="circuit",tenant="acme"} 2
 # TYPE argus_budget_exceeded_total counter
 argus_budget_exceeded_total{repo="acme/pay"} 1
 `))
@@ -80,8 +82,13 @@ func TestSnapshotAggregation(t *testing.T) {
 	if snap.Tasks != 16 || snap.Suppressed != 9 || snap.Tokens != 7000 {
 		t.Fatalf("KPI: %+v", snap)
 	}
-	if len(snap.RepoRows) != 2 || snap.RepoRows[0].Suppressed != 7 {
+	if len(snap.RepoRows) != 2 {
 		t.Fatalf("repo rows: %+v", snap.RepoRows)
+	}
+	// 分仓字段对齐 storage.RepoStats 真实 JSON tag（#329）：五项不得落零。
+	pay := snap.RepoRows[0]
+	if pay.Approved != 4 || pay.Commented != 4 || pay.Rejected != 2 || pay.Tokens != 5200 || pay.Suppressed != 7 {
+		t.Fatalf("repo row 字段错配/落零（#329）: %+v", pay)
 	}
 	if snap.Verdicts.Approve != 9 || snap.Verdicts.Comment != 5 || snap.Verdicts.RequestChanges != 2 {
 		t.Fatalf("verdicts: %+v", snap.Verdicts)
@@ -100,13 +107,39 @@ func TestSnapshotAggregation(t *testing.T) {
 			t.Errorf("失败原因 %s = %d, want %d", name, gotReasons[name], want)
 		}
 	}
-	// 插件表现：sast 4+2=6、semsearch 1
+	// 插件表现：失败按 plugin 展开（sast 4、semsearch 1）；跳过无 plugin 标签，
+	// 按 reason 单列（circuit 2），不得产生空名插件行（#332）。
 	gotPlugins := map[string]uint64{}
 	for _, r := range snap.PluginRows {
+		if r.Name == "" {
+			t.Fatalf("插件表现出现空名行（#332）: %+v", snap.PluginRows)
+		}
 		gotPlugins[r.Name] = r.Count
 	}
-	if gotPlugins["sast"] != 6 || gotPlugins["semsearch"] != 1 {
+	if gotPlugins["sast"] != 4 || gotPlugins["semsearch"] != 1 || len(gotPlugins) != 2 {
 		t.Fatalf("插件表现: %+v", snap.PluginRows)
+	}
+	if len(snap.PluginSkips) != 1 || snap.PluginSkips[0].Name != "circuit" || snap.PluginSkips[0].Count != 2 {
+		t.Fatalf("插件跳过原因应按 reason 单列: %+v", snap.PluginSkips)
+	}
+}
+
+// TestRepoStatsRowMatchesStorageJSON 契约回归（#329）：qconsole.RepoStatsRow
+// 必须能解出 storage.RepoStats 真实序列化字段（旧 tag 让五项恒为 0）。
+func TestRepoStatsRowMatchesStorageJSON(t *testing.T) {
+	raw, err := json.Marshal(storage.RepoStats{
+		Platform: "gitea", Owner: "acme", Repo: "pay", TasksDone: 10,
+		Approved: 4, Commented: 3, Rejected: 2, Tokens: 5200, Suppressed: 7,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row qconsole.RepoStatsRow
+	if err := json.Unmarshal(raw, &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Approved != 4 || row.Commented != 3 || row.Rejected != 2 || row.Tokens != 5200 || row.Suppressed != 7 {
+		t.Fatalf("RepoStatsRow 与 storage.RepoStats JSON tag 错配: %+v / %s", row, raw)
 	}
 }
 
@@ -129,7 +162,7 @@ func TestMetricsMissingTolerated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("metrics 缺位应容忍: %v", err)
 	}
-	if len(snap.FailReasons) != 0 || len(snap.PluginRows) != 0 {
+	if len(snap.FailReasons) != 0 || len(snap.PluginRows) != 0 || len(snap.PluginSkips) != 0 {
 		t.Fatalf("缺位面应为空: %+v", snap)
 	}
 }
@@ -156,14 +189,14 @@ func TestRenderForms(t *testing.T) {
 		t.Error("静态页应自包含（无外部 script/link）")
 	}
 	for _, want := range []string{"误报反馈", "插件表现", "失败原因归类", "Token 消费", "质量趋势", "无新表", "mimo-v2",
-		"干净误报率", "Precision(受限)"} {
+		"干净误报率", "Precision(受限)", "跳过原因"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("静态页缺区块: %q", want)
 		}
 	}
 
 	txt := qconsole.RenderText(snap)
-	for _, want := range []string{"任务 16", "误报抑制 9", "LLM 降级切换", "sast", "稳定性 0.930"} {
+	for _, want := range []string{"任务 16", "误报抑制 9", "LLM 降级切换", "sast", "稳定性 0.930", "circuit"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("CLI 文本缺: %q", want)
 		}

@@ -13,12 +13,22 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/oekit/pkg/errors"
 )
 
 // errWallClock 墙钟预算到点的内部标记（经 context.Cause 传递）。
 var errWallClock = errors.New("osbsandbox: 作业超出墙钟预算")
+
+// 流式收流护栏（#321）：单路 stdout/stderr 捕获上限 8MB（与 pkgprocx
+// maxChildStdout 缺省同值）、单行长度上限 1MB（与 pkgprocx lineWriter
+// maxLineLen 同值——claude stream-json 每事件一行，单行无换行洪泛会绕过
+// 采集限容）。超限只丢内容不丢流：继续排空事件到终态，判据不因截断失真。
+const (
+	maxStreamCaptureBytes = 8 << 20
+	maxStreamLineBytes    = 1 << 20
+)
 
 // osbCommandBody execd 命令请求体。argv 与 command 二选一——本实现只用 argv
 // （与 backend.Job.Args 的 exec 形态对齐，不经 shell）。
@@ -54,6 +64,12 @@ type osbRunResult struct {
 	ok             bool
 	commandTimeout bool
 	terminalSeen   bool
+	// 流层捕获截断事实（#321）：超上限/超长行/待派发 data 溢出被丢弃。
+	// 经 Result.Detail 透给 Executor，与 pkgprocx RunResult 截断布尔对齐
+	// （任何返回路径都留痕）。
+	stdoutTruncated bool
+	stderrTruncated bool
+	streamTruncated bool
 }
 
 // pingExecd 执行面就绪探测（GET /ping）。
@@ -121,12 +137,14 @@ func (o *OpenSandbox) runCommand(ctx context.Context, execdURL string, headers m
 // 异常——「读到流尾」不等于「跑完了」，响亮报错，不装作成功也不装作失败。
 func osbParseCommandStream(r io.Reader) (osbRunResult, error) {
 	var (
-		res      osbRunResult
-		out      strings.Builder
-		errOut   strings.Builder
-		data     []string
-		terminal bool
-		first    = true
+		res       osbRunResult
+		out       strings.Builder
+		errOut    strings.Builder
+		data      []string
+		dataBytes int
+		dataOver  bool
+		terminal  bool
+		first     = true
 	)
 	handle := func(payload string) {
 		var ev osbSSEEvent
@@ -137,9 +155,13 @@ func osbParseCommandStream(r io.Reader) (osbRunResult, error) {
 		case "init":
 			res.cmdID = ev.Text
 		case "stdout":
-			out.WriteString(ev.Text)
+			if cappedWrite(&out, ev.Text, maxStreamCaptureBytes) {
+				res.stdoutTruncated = true
+			}
 		case "stderr":
-			errOut.WriteString(ev.Text)
+			if cappedWrite(&errOut, ev.Text, maxStreamCaptureBytes) {
+				res.stderrTruncated = true
+			}
 		case "execution_complete":
 			res.ok = true
 			if ev.ExitCode != nil {
@@ -156,45 +178,145 @@ func osbParseCommandStream(r io.Reader) (osbRunResult, error) {
 					res.commandTimeout = true
 				}
 				if ev.Error.Name != "" || ev.Error.Value != "" {
+					msg := ev.Error.Name + ": " + ev.Error.Value
 					if errOut.Len() > 0 {
-						errOut.WriteString("\n")
+						msg = "\n" + msg
 					}
-					errOut.WriteString(ev.Error.Name + ": " + ev.Error.Value)
+					if cappedWrite(&errOut, msg, maxStreamCaptureBytes) {
+						res.stderrTruncated = true
+					}
 				}
 			}
 			terminal = true
 		}
 	}
-	br := bufio.NewReader(r)
+	// 行读取走 ReadSlice 分片 + 有界累积（readLineLimited）：单行超长只丢弃不
+	// 放大内存，其余事件行照常切分；缓冲区取小值避免按行长预分配。
+	br := bufio.NewReaderSize(r, 64<<10)
 	for {
-		line, err := br.ReadString('\n')
-		line = strings.TrimRight(line, "\r\n")
+		raw, tooLong, rerr := readLineLimited(br, maxStreamLineBytes)
+		line := strings.TrimRight(string(raw), "\r\n")
 		if first {
 			line = strings.TrimPrefix(line, "\ufeff") // SSE 允许流首一个 BOM
 			first = false
 		}
 		switch {
-		case line == "" && len(data) > 0:
-			handle(strings.Join(data, "\n"))
+		case tooLong:
+			// 超长行整行丢弃（readLineLimited 已排空到行尾）：不进 data 累积，
+			// 也不触发 handle——截断事实留痕（streamTruncated）。
+			res.streamTruncated = true
+		case line == "":
+			if len(data) > 0 && !dataOver {
+				handle(strings.Join(data, "\n"))
+			}
 			data = data[:0]
+			dataBytes = 0
+			dataOver = false
 		case strings.HasPrefix(line, "{"):
 			handle(line) // NDJSON：逐行即事件，立即派发（不等空行）
 		case strings.HasPrefix(line, "data:"):
-			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+			part := strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
+			if !dataOver && dataBytes+len(part) > maxStreamLineBytes {
+				// 多行 data 帧累积上限：当前待派发事件超限即整帧丢弃到下一个空行，
+				// 防「只发 data: 不发空行」把内存无限撑大。
+				dataOver = true
+				data = data[:0]
+				dataBytes = 0
+				res.streamTruncated = true
+			}
+			if !dataOver {
+				data = append(data, part)
+				dataBytes += len(part)
+			}
 		}
-		if terminal || err != nil {
+		if terminal || rerr != nil {
 			break
 		}
 	}
-	if !terminal && len(data) > 0 {
+	if !terminal && len(data) > 0 && !dataOver {
 		handle(strings.Join(data, "\n")) // 流尾收口：尾事件不带空行也要认（SDK 同口径）
 	}
+	// 输出在任何返回路径都写回（#321）：无终态/中断/取消时已采集的半截输出
+	// 不丢弃，由 Exec 的墙钟收场与 Executor 错误路径原样带回排障。
+	res.stdout = out.String()
+	res.stderr = errOut.String()
 	if !terminal {
 		return res, errors.Wrap(ErrOpenSandboxCall,
 			"osbsandbox: execd 流未见终态事件（连接中断或服务端异常）——命令是否跑完不可判")
 	}
-	res.stdout = out.String()
-	res.stderr = errOut.String()
 	res.terminalSeen = true
 	return res, nil
+}
+
+// cappedWrite 向 builder 追加输出但不超过 capBytes：超限只保留能放下的前缀
+// （rune 对齐，不腰斩多字节）并返回截断事实；上限已满后不再增长（调用方继续
+// 排空事件流到终态，判据不因截断失真）。
+func cappedWrite(b *strings.Builder, s string, capBytes int) bool {
+	if s == "" {
+		return false
+	}
+	remain := capBytes - b.Len()
+	if remain <= 0 {
+		return true
+	}
+	if len(s) <= remain {
+		b.WriteString(s)
+		return false
+	}
+	cut := remain
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	b.WriteString(s[:cut])
+	return true
+}
+
+// readLineLimited 读取一行（含换行）但最多保留 max 字节：超过部分在本行内
+// 继续读到行尾后丢弃（tooLong=true），保证单行无换行洪泛不放大内存，后续
+// 事件行仍能正确切分。读到 EOF 返回已收内容与 io.EOF（与 ReadString 同）。
+func readLineLimited(br *bufio.Reader, max int) (line []byte, tooLong bool, err error) {
+	for {
+		frag, rerr := br.ReadSlice('\n')
+		if !tooLong {
+			room := max - len(line)
+			if len(frag) > room {
+				tooLong = true
+				if room > 0 {
+					line = append(line, frag[:room]...)
+				}
+			} else {
+				line = append(line, frag...)
+			}
+		}
+		if rerr == bufio.ErrBufferFull {
+			continue
+		}
+		if rerr != nil {
+			return line, tooLong, rerr
+		}
+		return line, tooLong, nil
+	}
+}
+
+// osbMarkTruncation 把流式捕获截断事实登记进 Result.Detail（与 budget_exceeded
+// 同面），供 Executor 对齐 pkgprocx RunResult 的截断布尔（任何返回路径都留痕）。
+func osbMarkTruncation(detail map[string]any, run osbRunResult) {
+	if run.stdoutTruncated {
+		detail["stdout_truncated"] = true
+	}
+	if run.stderrTruncated {
+		detail["stderr_truncated"] = true
+	}
+	if run.streamTruncated {
+		detail["stream_truncated"] = true
+	}
+}
+
+// appendWallClockStderr 墙钟收场 stderr：保留已采集的半截 stderr，再追加上
+// 墙钟预算标记（与 execd 服务端 CommandTimeout 的拼接口径一致）。
+func appendWallClockStderr(partial string) string {
+	if partial == "" {
+		return errWallClock.Error()
+	}
+	return partial + "\n" + errWallClock.Error()
 }

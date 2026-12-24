@@ -147,6 +147,54 @@ func TestRefreshModifiedFileBudget(t *testing.T) {
 	}
 }
 
+// TestRefreshFileCapNewFileMarksTruncated 满额后新增排在末尾的文件不得被
+// 零变更快路径绕过：新文件因文件数上限不索引，但 Truncated() 必须为 true（#336）。
+func TestRefreshFileCapNewFileMarksTruncated(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.go", "package a\n\nfunc A() {}\n")
+	write("b.go", "package a\n\nfunc B() {}\n")
+	ix := NewIndex(&stubEmbedder{})
+	ix.maxFiles = 2
+	if err := ix.Refresh(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if ix.Truncated() {
+		t.Fatal("恰好满额不应截断")
+	}
+	hasFile := func(rel string) bool {
+		ix.mu.Lock()
+		defer ix.mu.Unlock()
+		_, ok := ix.files[rel]
+		return ok
+	}
+	// 新增字典序排在末尾的第三个文件：found[:2] 与上次一致（旧实现在此走
+	// 零变更快路径 return nil，Truncated 恒 false）。
+	write("zzz_new.go", "package a\n\nfunc ZZZNew() {}\n")
+	if err := ix.Refresh(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if !ix.Truncated() {
+		t.Fatal("文件数超上限后 Truncated() 必须为 true（不得被零变更快路径绕过）")
+	}
+	if hasFile("zzz_new.go") {
+		t.Fatal("超过 maxFiles 的文件不应被索引（截断应如实生效）")
+	}
+	// 上限放宽后再次刷新应真正纳入新文件（截断不是永久丢失）。
+	ix.maxFiles = 3
+	if err := ix.Refresh(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if !hasFile("zzz_new.go") {
+		t.Fatal("上限放宽后新增文件应入索引")
+	}
+}
+
 // TestRefreshEmbedFailureAtomicity 验证 Embed 报错时不破坏既有索引快照与已删文件状态。
 func TestRefreshEmbedFailureAtomicity(t *testing.T) {
 	dir := t.TempDir()

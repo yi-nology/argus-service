@@ -13,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -38,20 +39,32 @@ type repoMapBuilder struct {
 	truncated bool
 }
 
-// addDir 幂等加目录节点（cap MaxMapDirs）。
+// addDir 幂等加目录节点（cap MaxMapDirs；触顶丢弃时置截断标记，不静默）。
 func (b *repoMapBuilder) addDir(d string) {
-	if _, ok := dirNode(b.s, d); !ok && len(b.s.Nodes) < MaxMapDirs {
-		label := d
-		if label == "." {
-			label = "(根)"
-		}
-		b.s.Nodes = append(b.s.Nodes, Node{ID: "pkg:" + d, Kind: KindPackage, Label: label, Detail: d})
+	if _, ok := dirNode(b.s, d); ok {
+		return
 	}
+	if len(b.s.Nodes) >= MaxMapDirs {
+		b.truncated = true
+		return
+	}
+	label := d
+	if label == "." {
+		label = "(根)"
+	}
+	b.s.Nodes = append(b.s.Nodes, Node{ID: "pkg:" + d, Kind: KindPackage, Label: label, Detail: d})
 }
 
 // addEdge 幂等加目录依赖边（同向去重、自环剔除、cap MaxMapEdges 触顶记截断）。
+// 端点未入图（节点触顶被丢弃）时不写边：悬挂边破坏「面无悬挂边」不变量（#335）。
 func (b *repoMapBuilder) addEdge(rel, from, to string) bool {
 	if from == to {
+		return false
+	}
+	if _, ok := dirNode(b.s, from); !ok {
+		return false
+	}
+	if _, ok := dirNode(b.s, to); !ok {
 		return false
 	}
 	e := Edge{From: "pkg:" + from, To: "pkg:" + to, Rel: rel}
@@ -102,18 +115,18 @@ func appendGoImportGraph(b *repoMapBuilder, dir string) {
 		if len(ws.modules) == 0 {
 			s.Notes = append(s.Notes, "未识别 go.mod，Go 包图缺失（非 Go 仓属正常）")
 		}
-		for fromDir, imports := range ws.imports {
-			for _, imp := range imports {
-				if b.addEdge(RelImport, fromDir, imp) {
-					b.addDir(fromDir)
-					b.addDir(imp)
-				}
+		// 排序遍历（目录名）：map 随机序会让封顶后的保留集每轮不同（#335）。
+		for _, fromDir := range slices.Sorted(maps.Keys(ws.imports)) {
+			for _, imp := range ws.imports[fromDir] {
+				b.addDir(fromDir)
+				b.addDir(imp)
+				b.addEdge(RelImport, fromDir, imp)
 			}
 		}
 		// v6.1.3 孤岛目录兜底：有 Go 文件但零依赖边的目录也入图——单包仓/无跨包
 		// import 的仓此前整图空 → 分享页 502「无可视化节点（空图）」（每个被审查
-		// 的单包仓都产出死链分享页）。cap 感知触顶记截断。
-		for d := range ws.fileCount {
+		// 的单包仓都产出死链分享页）。cap 感知触顶记截断；排序遍历保确定性。
+		for _, d := range slices.Sorted(maps.Keys(ws.fileCount)) {
 			if len(s.Nodes) >= MaxMapDirs {
 				b.truncated = true
 				s.Notes = append(s.Notes, "目录超封顶，孤岛目录未全量入图")
@@ -121,7 +134,7 @@ func appendGoImportGraph(b *repoMapBuilder, dir string) {
 			}
 			b.addDir(d)
 		}
-		for d := range ws.testFiles {
+		for _, d := range slices.Sorted(maps.Keys(ws.testFiles)) {
 			if len(s.Nodes) >= MaxMapDirs {
 				b.truncated = true
 				s.Notes = append(s.Notes, "目录超封顶，孤岛目录未全量入图")
@@ -141,8 +154,10 @@ func appendScriptGraphEdges(b *repoMapBuilder, dir string, deadline time.Time) {
 		return
 	}
 	indexReverse(sg) // sourcedBy/readsBy 反向索引由共享的 indexReverse 单源产出
-	for target, files := range sg.sourcedBy {
+	for _, target := range slices.Sorted(maps.Keys(sg.sourcedBy)) {
 		td := relDir(target)
+		files := append([]string(nil), sg.sourcedBy[target]...)
+		slices.Sort(files) // 源文件列表排序：封顶时边集确定（indexReverse 遍历 map）
 		for _, f := range files {
 			rel := RelImport
 			ext := strings.ToLower(filepath.Ext(f))
@@ -152,23 +167,25 @@ func appendScriptGraphEdges(b *repoMapBuilder, dir string, deadline time.Time) {
 				// 校准——此前误记 RelImport）。
 				rel = RelSource
 			}
-			if b.addEdge(rel, relDir(f), td) {
-				b.addDir(relDir(f))
-				b.addDir(td)
-			}
+			b.addDir(relDir(f))
+			b.addDir(td)
+			b.addEdge(rel, relDir(f), td)
 		}
 	}
 	// ---- SQL 表血缘（写方目录→读方目录聚合，多表合并为一条目录对边） ----
-	for t, readers := range sg.readsBy {
-		for _, w := range sg.byRel {
+	writerKeys := slices.Sorted(maps.Keys(sg.byRel))
+	for _, t := range slices.Sorted(maps.Keys(sg.readsBy)) {
+		readers := append([]string(nil), sg.readsBy[t]...)
+		slices.Sort(readers)
+		for _, wk := range writerKeys {
+			w := sg.byRel[wk]
 			if !containsStr(w.writesTbl, t) {
 				continue
 			}
 			for _, r := range readers {
-				if b.addEdge(RelLineage, relDir(w.rel), relDir(r)) {
-					b.addDir(relDir(w.rel))
-					b.addDir(relDir(r))
-				}
+				b.addDir(relDir(w.rel))
+				b.addDir(relDir(r))
+				b.addEdge(RelLineage, relDir(w.rel), relDir(r))
 			}
 		}
 	}
@@ -297,8 +314,25 @@ func expandSmallRepoFiles(b *repoMapBuilder, dir string) {
 	}
 }
 
-// finalizeRepoMap 空图注明 + 节点/边确定化排序 + 汇总注记 + 截断标记 + 耗时。
+// finalizeRepoMap 悬挂边裁剪 + 空图注明 + 节点/边确定化排序 + 汇总注记 +
+// 截断标记 + 耗时。
 func finalizeRepoMap(s *Snapshot, truncated bool, start time.Time) {
+	// 悬挂边裁剪：端点必须同时在节点集内（#335：节点触顶丢弃后旧实现保留指向
+	// 被丢节点的边，破坏「面无悬挂边」不变量）；裁剪发生即记截断。
+	present := make(map[string]bool, len(s.Nodes))
+	for _, n := range s.Nodes {
+		present[n.ID] = true
+	}
+	kept := s.Edges[:0]
+	for _, e := range s.Edges {
+		if present[e.From] && present[e.To] {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) != len(s.Edges) {
+		truncated = true
+	}
+	s.Edges = kept
 	if len(s.Nodes) == 0 {
 		s.Notes = append(s.Notes, "未扫描到 Go/词法面多语言（shell/py/js/ts/rust/jvm/c）/SQL 依赖，地图为空（纯文档/纯 yaml 仓？）")
 		return

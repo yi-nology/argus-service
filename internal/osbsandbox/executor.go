@@ -87,20 +87,15 @@ func (e *Executor) Exec(ctx context.Context, req pkgprocx.RunRequest) (pkgprocx.
 		job.Mounts = []backend.Mount{{Source: req.Dir, Target: req.Dir}} // 同路径挂载
 	}
 	res, err := e.backend.Exec(ctx, job)
+	got := e.runResult(res, req)
 	if err != nil {
+		// 错误/取消/超时路径同样裁剪并带回已采集输出与截断事实（#321：对齐
+		// pkgprocx RunResult「错误返回路径也结构化透出」的契约，排障现场不丢）。
 		if ctx.Err() != nil {
-			return pkgprocx.RunResult{ExitCode: -1},
-				fmt.Errorf("procx: %s %w: %w", name, pkgprocx.ErrCanceled, ctx.Err())
+			return got, fmt.Errorf("procx: %s %w: %w", name, pkgprocx.ErrCanceled, ctx.Err())
 		}
-		return pkgprocx.RunResult{ExitCode: -1}, fmt.Errorf("procx: %s 执行失败: %w", name, err)
+		return got, fmt.Errorf("procx: %s 执行失败: %w", name, err)
 	}
-	out, outTrunc := capStream(res.Stdout, req.MaxStdout)
-	errOut, errTrunc := capStream(res.Stderr, req.MaxStdout)
-	got := pkgprocx.RunResult{
-		Stdout: out, Stderr: errOut,
-		StdoutTruncated: outTrunc, StderrTruncated: errTrunc,
-	}
-	replayLines(out, req.OnLine)
 	switch {
 	case isBudgetExceeded(res.Detail):
 		got.ExitCode = -1
@@ -108,11 +103,43 @@ func (e *Executor) Exec(ctx context.Context, req pkgprocx.RunRequest) (pkgprocx.
 	case !res.OK:
 		got.ExitCode = res.ExitCode
 		return got, fmt.Errorf("procx: %s 执行失败: exit status %d: %s",
-			name, res.ExitCode, tailSnippet(errOut, 400))
+			name, res.ExitCode, tailSnippet(got.Stderr, 400))
 	default:
 		got.ExitCode = res.ExitCode
 		return got, nil
 	}
+}
+
+// runResult 后端结果 → pkgprocx.RunResult：采集上限裁剪、流层截断事实合并
+// （Detail 里的 stdout_truncated/stderr_truncated/stream_truncated——流层已
+// 截断时即便正文短于 MaxStdout 也如实置位，不把截断伪装成完整）与 OnLine 逐行补发。
+func (e *Executor) runResult(res backend.Result, req pkgprocx.RunRequest) pkgprocx.RunResult {
+	out, outTrunc := capStream(res.Stdout, req.MaxStdout)
+	errOut, errTrunc := capStream(res.Stderr, req.MaxStdout)
+	streamTrunc := detailBool(res.Detail, "stream_truncated")
+	if detailBool(res.Detail, "stdout_truncated") || streamTrunc {
+		outTrunc = true
+	}
+	if detailBool(res.Detail, "stderr_truncated") || streamTrunc {
+		errTrunc = true
+	}
+	got := pkgprocx.RunResult{
+		Stdout: out, Stderr: errOut,
+		StdoutTruncated: outTrunc, StderrTruncated: errTrunc,
+		ExitCode: -1,
+	}
+	replayLines(out, req.OnLine)
+	return got
+}
+
+// detailBool 读取 backend.Result.Detail 的布尔标记（缺失/类型不符 = false）。
+func detailBool(detail any, key string) bool {
+	m, ok := detail.(map[string]any)
+	if !ok {
+		return false
+	}
+	v, ok := m[key].(bool)
+	return ok && v
 }
 
 // imageFor 按 argv[0] 基名取镜像（agent CLI 与镜像同名是缺省约定），无映射

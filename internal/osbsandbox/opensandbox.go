@@ -301,14 +301,27 @@ func (o *OpenSandbox) Exec(ctx context.Context, j backend.Job) (backend.Result, 
 		// 墙钟到点 ⇒ 预算被强制兑现（作业没跑完是作业的失败）；
 		// 其余执行错误才是服务侧故障。
 		if errors.Is(context.Cause(runCtx), errWallClock) {
+			// 已采集的半截输出原样带回（#321）：墙钟截断不是丢现场的理由。
+			wlDetail := map[string]any{"budget_exceeded": "wall_clock"}
+			osbMarkTruncation(wlDetail, run)
 			return backend.Result{
 				OK:     false,
-				Stderr: errWallClock.Error(),
-				Detail: map[string]any{"budget_exceeded": "wall_clock"},
+				Stdout: run.stdout,
+				Stderr: appendWallClockStderr(run.stderr),
+				Detail: wlDetail,
 			}, nil
 		}
-		return backend.Result{}, err
+		// 中断/取消路径同样把已采集的半截输出随错误带回（#321：对齐本地
+		// procx「错误返回路径也结构化透出部分输出与截断事实」的契约）。
+		errDetail := map[string]any{}
+		osbMarkTruncation(errDetail, run)
+		return backend.Result{
+			Stdout: run.stdout,
+			Stderr: run.stderr,
+			Detail: errDetail,
+		}, err
 	}
+	osbMarkTruncation(detail, run)
 	if run.commandTimeout {
 		// execd 服务端墙钟到点（ename=CommandTimeout）：与客户端收场同判。
 		run.ok = false

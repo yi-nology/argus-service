@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -259,5 +261,41 @@ func TestHealthUsesProbe(t *testing.T) {
 	ok := newHarness(probePlugin{fakePlugin: base})
 	if health, _ := ok.Health(context.Background()); !health.OK {
 		t.Fatalf("探测通过应 OK=true：%+v", health)
+	}
+}
+
+// TestCancelConcurrentWithFinishNoPanicOrRace 并发取消与自然完成竞态（#320）：
+// Cancel 锁外直读 ex.cancel 与 finish 锁内置 nil 交错会构成数据竞争并在交错
+// 窗口发起 nil 调用 panic；-race 下反复对撞钉住修复。
+func TestCancelConcurrentWithFinishNoPanicOrRace(t *testing.T) {
+	for i := 0; i < 300; i++ {
+		release := make(chan struct{})
+		p := &fakePlugin{manifest: plugin.AgentManifest{Name: "req"}, invoke: func(context.Context, plugin.Task) (plugin.Result, error) {
+			<-release
+			return plugin.Result{Status: plugin.StatusCompleted}, nil
+		}}
+		h := FromPlugin(p, WithCancelDeadline(50*time.Millisecond))
+		id := fmt.Sprintf("race-%d", i)
+		if _, err := h.Start(context.Background(), Request{ExecutionID: id}); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, _ = h.Cancel(context.Background(), id)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			close(release)
+		}()
+		close(start)
+		wg.Wait()
+		if _, err := h.Result(context.Background(), id); err != nil {
+			t.Fatalf("执行 %s 未落终态: %v", id, err)
+		}
 	}
 }

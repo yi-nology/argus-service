@@ -309,7 +309,7 @@ func Init() {
 		migrationLeaseLost, authzDenied, eventsDropped, commentRedelivery, budgetExceeded, sideEffectMismatch,
 		sideEffectUnavailable, sideEffectReconcile,
 		breakerStateChange, breakerReject,
-		evalMatchRatio, evalCasesTotal, evalCasesPassed, evalResultsTimestamp,
+		evalMatchRatio, evalCasesTotal, evalCasesPassed, evalResultsTimestamp, evalFalsePositives, evalCleanApprove, // #330：北极星口径两 gauge 一并注册
 	)
 	plugin.HookTaskTotal = func(tenant, platform, kind, status string) {
 		tasksTotal.WithLabelValues(platform, kind, status, tenant).Inc()

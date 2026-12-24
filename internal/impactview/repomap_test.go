@@ -1,8 +1,10 @@
 package impactview
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +174,56 @@ func TestBuildRepoMapNonGoIsolatedDirs(t *testing.T) {
 	emptyHTML := RenderEmptyRepoHTML("obs/doc", []string{"地图为空"})
 	if !strings.Contains(emptyHTML, "Argus 仓库代码地图") || !strings.Contains(emptyHTML, "地图为空") {
 		t.Fatalf("空态页内容异常: %q", emptyHTML)
+	}
+}
+
+// TestBuildRepoMapCapNoDanglingEdgesDeterministic 目录数超 MaxMapDirs（#335）：
+// ① 触顶要置截断标记；② 不得留下端点不在 nodes 中的悬挂边；③ 保留节点/边
+// 确定（map 随机序会让两轮地图不同）。
+func TestBuildRepoMapCapNoDanglingEdgesDeterministic(t *testing.T) {
+	root := t.TempDir()
+	rmWrite(t, root, "go.mod", "module example.com/big\n\ngo 1.22\n")
+	const total = MaxMapDirs + 10
+	target := "example.com/big/" + fmt.Sprintf("d%03d", total-1)
+	for i := 0; i < total; i++ {
+		body := "package p\n\n"
+		if i != total-1 {
+			body += "import _ \"" + target + "\"\n"
+		}
+		rmWrite(t, root, fmt.Sprintf("d%03d/a.go", i), body)
+	}
+	a := BuildRepoMap(root, 30*time.Second)
+	b := BuildRepoMap(root, 30*time.Second)
+	if !a.Stats.Truncated || !b.Stats.Truncated {
+		t.Fatalf("目录触顶必须置 Truncated: a=%+v notes=%v", a.Stats, a.Notes)
+	}
+	if len(a.Nodes) > MaxMapDirs {
+		t.Fatalf("节点数超上限 %d: %d", MaxMapDirs, len(a.Nodes))
+	}
+	present := map[string]bool{}
+	for _, n := range a.Nodes {
+		present[n.ID] = true
+	}
+	for _, e := range a.Edges {
+		if !present[e.From] || !present[e.To] {
+			t.Fatalf("存在悬挂边（端点不在节点集）: %+v（nodes=%d）", e, len(a.Nodes))
+		}
+	}
+	nodeIDs := func(s *Snapshot) []string {
+		out := make([]string, 0, len(s.Nodes))
+		for _, n := range s.Nodes {
+			out = append(out, n.ID)
+		}
+		return out
+	}
+	edgeIDs := func(s *Snapshot) []string {
+		out := make([]string, 0, len(s.Edges))
+		for _, e := range s.Edges {
+			out = append(out, e.From+"->"+e.To+":"+e.Rel)
+		}
+		return out
+	}
+	if !slices.Equal(nodeIDs(a), nodeIDs(b)) || !slices.Equal(edgeIDs(a), edgeIDs(b)) {
+		t.Fatal("两次构建节点/边不一致（map 遍历随机序未收敛）")
 	}
 }

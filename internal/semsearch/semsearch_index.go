@@ -66,11 +66,22 @@ func (ix *Index) Refresh(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	// 文件数截断事实（#336）：必须参与快路径判断与截断位登记——满额后新增
+	// 排在末尾的文件时 found[:maxFiles] 与上次一致（dirty=false），此前直接
+	// 走零变更快路径 return nil，既不索引新文件也不置 Truncated，调用方无从得知。
+	truncatedByFiles := scanned > ix.maxFiles
 
 	// ① 短临界区快照当前文件指纹、计算精确剩余 chunk 预算（剔除待删除与待重嵌旧文件，避免重复计费）。
 	live, deleted, pending, remaining, truncatedByChunks, needAug, augSig := ix.planRefresh(found)
 	dirty := len(deleted) > 0 || len(pending) > 0
 	if !dirty && !truncatedByChunks && !needAug {
+		if truncatedByFiles {
+			// 仅文件数截断、无内容变更：登记截断位后返回（不重建，但 Truncated
+			// 必须如实为 true，调用方据此知悉索引不全）。
+			ix.mu.Lock()
+			ix.truncated = true
+			ix.mu.Unlock()
+		}
 		return nil // 零变更快路径：不重建 paths/graph、不触网
 	}
 
@@ -116,7 +127,7 @@ func (ix *Index) Refresh(ctx context.Context, dir string) error {
 	// ⑤ 短临界区原子提交 + 单次重建 paths 与 symGraph
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
-	if scanned > ix.maxFiles || truncatedByChunks {
+	if truncatedByFiles || truncatedByChunks {
 		ix.truncated = true
 	}
 	_ = live

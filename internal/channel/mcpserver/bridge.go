@@ -52,10 +52,17 @@ type bridgeWriter struct {
 
 func (w *bridgeWriter) Header() http.Header { return w.header }
 
+// flushHeaders 把内层响应头回写到 Hertz。多值头（多个 Set-Cookie、Link 等）
+// 必须逐个 Add 保留全部值与顺序：RequestContext.Header(k, v) 内部是
+// Response.Header.Set（空值还会 Del），多值会被覆盖成最后一个（#328）。
 func (w *bridgeWriter) flushHeaders() {
 	for k, vs := range w.header {
+		w.c.Response.Header.Del(k)
 		for _, v := range vs {
-			w.c.Header(k, v)
+			if v == "" {
+				continue // 与 Header(k, "") 的 Del 语义对齐
+			}
+			w.c.Response.Header.Add(k, v)
 		}
 	}
 }
