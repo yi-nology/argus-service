@@ -33,7 +33,7 @@ require (
 	github.com/oekit/core v0.25.0
 	github.com/oekit/data v0.31.1
 	github.com/oekit/gormx v0.22.0
-	github.com/oekit/hertz v0.22.2
+	github.com/oekit/hertz v0.22.3
 	github.com/oekit/hertz/validatorh v0.1.2
 	github.com/oekit/logx v0.19.0
 	github.com/oekit/metrics v0.8.0
