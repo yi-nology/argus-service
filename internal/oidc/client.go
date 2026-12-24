@@ -37,7 +37,9 @@ type Config struct {
 	Scopes string
 	// HTTPClient 可选（缺省 10s 超时）。
 	HTTPClient *http.Client
-	// 显式端点覆盖（可选，非标准兜底；仍强制 Discovery issuer 与 JWKS 校验）。
+	// 显式端点覆盖字段已废弃：标准 OIDC 一律以 Discovery 文档为准，New 会拒绝
+	// 任何非空的显式端点覆盖（防止旧 env/旧配置把授权/换票导向非 issuer 主机）。
+	// 字段保留仅避免调用方编译破坏。
 	AuthURL     string
 	TokenURL    string
 	UserInfoURL string
@@ -91,9 +93,9 @@ func New(cfg Config) (*Client, error) {
 		if strings.TrimSpace(raw) == "" {
 			continue
 		}
-		if err := validateSecureEndpointURL(raw); err != nil {
-			return nil, fmt.Errorf("oidc: %s 非法: %w", name, err)
-		}
+		// 显式端点覆盖一律拒绝：oidc provider 只能走 issuer 的 Discovery 文档，
+		// 不接受任何覆盖（fail-closed，避免残留配置静默改道）。
+		return nil, fmt.Errorf("oidc: 不接受显式端点覆盖 %s（oidc 一律走 Discovery）", name)
 	}
 	cli := cfg.HTTPClient
 	if cli == nil {
@@ -179,11 +181,12 @@ func (c *Client) validateDiscovery(doc discoveryDocument) (resolvedEndpoints, er
 	if doc.Issuer != c.cfg.IssuerURL {
 		return resolvedEndpoints{}, fmt.Errorf("oidc: discovery issuer 不匹配（期望 %q，实际 %q）", c.cfg.IssuerURL, doc.Issuer)
 	}
+	// 端点单源 = Discovery 文档（New 已拒绝显式端点覆盖：配置字段不会生效）。
 	ep := resolvedEndpoints{
-		authorizationURL: firstNonEmpty(c.cfg.AuthURL, doc.AuthorizationEndpoint),
-		tokenURL:         firstNonEmpty(c.cfg.TokenURL, doc.TokenEndpoint),
-		userInfoURL:      firstNonEmpty(c.cfg.UserInfoURL, doc.UserinfoEndpoint),
-		jwksURL:          firstNonEmpty(c.cfg.JWKSURL, doc.JwksURI),
+		authorizationURL: strings.TrimSpace(doc.AuthorizationEndpoint),
+		tokenURL:         strings.TrimSpace(doc.TokenEndpoint),
+		userInfoURL:      strings.TrimSpace(doc.UserinfoEndpoint),
+		jwksURL:          strings.TrimSpace(doc.JwksURI),
 		revocationURL:    strings.TrimSpace(doc.RevocationEndpoint),
 	}
 	for name, raw := range map[string]string{

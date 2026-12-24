@@ -39,7 +39,7 @@ func authTokens(s *Service) []authToken {
 func bearerMiddleware(s *Service) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		tokens := s.authTokens()
-		raw := stripBearer(string(c.GetHeader("Authorization")))
+		raw := StripBearer(string(c.GetHeader("Authorization")))
 		// fail-closed：配置 token 全空且未带任何凭证时 503（存量语义）。
 		if len(tokens) == 0 && raw == "" {
 			s.log().Warn("argus.auth.rejected_no_token",

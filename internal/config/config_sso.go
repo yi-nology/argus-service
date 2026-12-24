@@ -102,13 +102,22 @@ func loadSSOConfig() SSOConfig {
 			}
 		}
 	}
+	provider := strings.ToLower(strings.TrimSpace(os.Getenv("ARGUS_SSO_PROVIDER")))
+	authURL := strings.TrimSpace(os.Getenv("ARGUS_SSO_AUTH_URL"))
+	tokenURL := strings.TrimSpace(os.Getenv("ARGUS_SSO_TOKEN_URL"))
+	userInfoURL := strings.TrimSpace(os.Getenv("ARGUS_SSO_USERINFO_URL"))
+	if provider == "oidc" {
+		// 显式端点覆盖仅非 OIDC provider 可用；oidc 一律走 Discovery，
+		// 残留的旧 env 必须在装载期清空，防止后续代码误读旧主机（#315）。
+		authURL, tokenURL, userInfoURL = "", "", ""
+	}
 	return SSOConfig{
-		Provider:       strings.ToLower(strings.TrimSpace(os.Getenv("ARGUS_SSO_PROVIDER"))),
+		Provider:       provider,
 		DisplayName:    strings.TrimSpace(os.Getenv("ARGUS_SSO_DISPLAY_NAME")),
 		IssuerURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("ARGUS_SSO_ISSUER_URL")), "/"),
-		AuthURL:        strings.TrimSpace(os.Getenv("ARGUS_SSO_AUTH_URL")),
-		TokenURL:       strings.TrimSpace(os.Getenv("ARGUS_SSO_TOKEN_URL")),
-		UserInfoURL:    strings.TrimSpace(os.Getenv("ARGUS_SSO_USERINFO_URL")),
+		AuthURL:        authURL,
+		TokenURL:       tokenURL,
+		UserInfoURL:    userInfoURL,
 		ClientID:       strings.TrimSpace(os.Getenv("ARGUS_SSO_CLIENT_ID")),
 		ClientSecret:   strings.TrimSpace(os.Getenv("ARGUS_SSO_CLIENT_SECRET")),
 		RedirectURL:    strings.TrimSpace(os.Getenv("ARGUS_SSO_REDIRECT_URL")),

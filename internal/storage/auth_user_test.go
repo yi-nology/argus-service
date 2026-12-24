@@ -79,9 +79,16 @@ func TestInviteAcceptLoginSession(t *testing.T) {
 	if err != nil || gotUser == nil || gotUser.Username != "alice" || gotSess.Role != RoleMaintainer {
 		t.Fatalf("get session: sess=%+v user=%+v err=%v", gotSess, gotUser, err)
 	}
-	// 登出后失效
-	if err := st.Auths().RevokeSession(ctx, sessTok); err != nil {
+	// 登出后失效（首轮 1 行受影响；重复吊销 0 行且不报错）
+	n, err := st.Auths().RevokeSession(ctx, sessTok)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("revoke affected = %d, want 1", n)
+	}
+	if n2, err := st.Auths().RevokeSession(ctx, sessTok); err != nil || n2 != 0 {
+		t.Fatalf("repeat revoke = (%d, %v), want (0, nil)", n2, err)
 	}
 	if _, _, err := st.Auths().GetSessionByToken(ctx, sessTok); err == nil {
 		t.Fatal("revoked session should fail")

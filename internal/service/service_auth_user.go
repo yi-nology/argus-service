@@ -88,8 +88,7 @@ func authLogin(s *Service, ctx context.Context, req *argus.AuthLoginRequest) (*a
 }
 
 func authLogout(s *Service, ctx context.Context) (any, int) {
-	auth := bearerRaw(ctx) // 从 ctx 取不到 raw——改从 handler 传？见 authLogoutWithToken
-	// 实际 raw token 由 handler 注入 ctx。
+	// raw token 由 handler 注入 ctx（已与鉴权中间件同用 StripBearer 口径）。
 	raw := TokenRawFromContext(ctx)
 	if raw == "" || s.Store == nil {
 		return &argus.AuthLogoutResponse{Revoked: false}, http.StatusOK
@@ -100,10 +99,15 @@ func authLogout(s *Service, ctx context.Context) (any, int) {
 			revokeUpstreamSSO(s, ctx, refresh)
 		}
 	}
-	if err := s.Store.Auths().RevokeSession(ctx, raw); err != nil {
+	affected, err := s.Store.Auths().RevokeSession(ctx, raw)
+	if err != nil {
 		return apiErr("登出失败（会话吊销内部错误）"), http.StatusInternalServerError
 	}
-	_ = auth
+	if affected == 0 {
+		// 0 行 = 会话不存在/已撤销/已过期：如实返回 revoked=false，不伪装成功。
+		s.log().Warn("argus.auth.logout_not_revoked", "reason", "session_not_found_or_already_revoked")
+		return &argus.AuthLogoutResponse{Revoked: false}, http.StatusOK
+	}
 	return &argus.AuthLogoutResponse{Revoked: true}, http.StatusOK
 }
 
@@ -120,8 +124,6 @@ func TokenRawFromContext(ctx context.Context) string {
 	s, _ := ctxscope.From(ctx, tokenRawKey)
 	return s
 }
-
-func bearerRaw(ctx context.Context) string { return TokenRawFromContext(ctx) }
 
 func authMe(s *Service, ctx context.Context) (*argus.AuthMeResponse, int) {
 	username, role, ok := SessionFromContext(ctx)

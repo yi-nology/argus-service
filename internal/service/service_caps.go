@@ -9,4 +9,4 @@ import (
 )
 
 // Capabilities 能力面快照（纯读配置与装配态，零 IO）。
-func (s *Service) Capabilities(context.Context) map[string]any { return capabilities(s) }
+func (s *Service) Capabilities(ctx context.Context) map[string]any { return capabilities(s, ctx) }

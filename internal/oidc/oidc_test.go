@@ -213,6 +213,30 @@ func TestEndpointSchemeValidationMore(t *testing.T) {
 	}
 }
 
+// TestExplicitEndpointOverridesRejected 标准 OIDC 不接受显式端点覆盖（#315）：
+// auth/token/userinfo/jwks 任一非空都应 fail-closed，不能静默改道旧主机。
+func TestExplicitEndpointOverridesRejected(t *testing.T) {
+	base := Config{IssuerURL: "https://idp.example", ClientID: "c", RedirectURL: "https://rp/cb"}
+	cases := []struct {
+		name string
+		mut  func(*Config)
+	}{
+		{"auth_url", func(c *Config) { c.AuthURL = "https://old.example/authorize" }},
+		{"token_url", func(c *Config) { c.TokenURL = "https://old.example/token" }},
+		{"userinfo_url", func(c *Config) { c.UserInfoURL = "https://old.example/userinfo" }},
+		{"jwks_url", func(c *Config) { c.JWKSURL = "https://old.example/jwks" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base
+			tc.mut(&cfg)
+			if _, err := New(cfg); err == nil {
+				t.Fatalf("显式端点覆盖 %s 应被拒绝", tc.name)
+			}
+		})
+	}
+}
+
 func TestJWKSRefreshOnUnknownKid(t *testing.T) {
 	op := newFakeOP(t, nil)
 	cli := op.client(t)
