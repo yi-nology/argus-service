@@ -31,14 +31,14 @@ require (
 	github.com/oekit/bootstrap v0.9.2
 	github.com/oekit/concurrency v0.55.0
 	github.com/oekit/core v0.25.0
-	github.com/oekit/data v0.31.1
+	github.com/oekit/data v0.32.0
 	github.com/oekit/gormx v0.22.0
 	github.com/oekit/hertz v0.22.3
 	github.com/oekit/hertz/validatorh v0.1.2
 	github.com/oekit/logx v0.19.0
 	github.com/oekit/metrics v0.8.0
 	github.com/oekit/middleware v0.34.1
-	github.com/oekit/pkg v0.89.1
+	github.com/oekit/pkg v0.90.0
 	github.com/oekit/timertask v0.6.6
 	github.com/oekit/tracing v0.11.0
 	github.com/oekit/tracing/gormotel v0.1.1
