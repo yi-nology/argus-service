@@ -3,6 +3,7 @@
 package impactview
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,8 +27,8 @@ func scanScripts(dir string, deadline time.Time) *scriptGraph {
 		if time.Now().After(deadline) {
 			break
 		}
-		b, err := os.ReadFile(filepath.Join(dir, rel))
-		if err != nil || len(b) > maxScriptReadBytes {
+		b, ok := readScriptFile(filepath.Join(dir, rel))
+		if !ok {
 			continue
 		}
 		sg.byRel[rel] = parseScriptFileWithResolver(rel, string(b), fileSet, suffixIdx, crateSrc, resolver)
@@ -38,9 +39,30 @@ func scanScripts(dir string, deadline time.Time) *scriptGraph {
 	return sg
 }
 
+// readScriptFile 有界读取词法面单文件（上限 maxScriptReadBytes）：先判常规
+// 文件与大小，再用 LimitReader 兜底读入——不把超大文件/无 EOF 设备整读进
+// 内存（#333：旧实现 os.ReadFile 先整读再判长度，指向 /dev/zero 会无限膨胀）。
+func readScriptFile(path string) ([]byte, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxScriptReadBytes {
+		return nil, false
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxScriptReadBytes+1))
+	if err != nil || len(b) > maxScriptReadBytes {
+		return nil, false
+	}
+	return b, true
+}
+
 // scanScriptPaths 递归收集词法面文件相对路径（排除 .git/vendor/node_modules/
 // .zcode，封顶 MaxScriptFiles；外层错误恒弃，walkFn 逐项容错——失败即降级面，
-// 不阻断构建（P2-10 口径））。
+// 不阻断构建（P2-10 口径））。只收常规文件：符号链接文件会被 os.ReadFile
+// 跟随读仓外宿主文件（#333，与 semsearch/codesearch 的 IsRegular 守卫同口径）。
 func scanScriptPaths(dir string) []string {
 	var paths []string
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -52,6 +74,9 @@ func scanScriptPaths(dir string) []string {
 			case ".git", "vendor", "node_modules", ".zcode":
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		if hasScanExt(filepath.Ext(path)) {

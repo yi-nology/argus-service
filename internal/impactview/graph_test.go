@@ -83,6 +83,37 @@ func TestScanWorkspaceNestedModules(t *testing.T) {
 	}
 }
 
+// TestScanWorkspaceTestImportsOrderIndependent 测试文件字典序先于主文件时其
+// 跨包 import 不得丢失（#334：a_test.go 排在 z.go 前，旧单遍实现就地判
+// fileCount[pkgDir]>0 恒假，测试 import 被永久跳过）。
+func TestScanWorkspaceTestImportsOrderIndependent(t *testing.T) {
+	root := t.TempDir()
+	writeGoMod(t, root, ".", "example.com/m")
+	writeGoFile(t, root, "dep/d.go", "dep")
+	// 同目录：a_test.go 字典序在 z.go 之前。
+	writeGoFile(t, root, "pkg/a_test.go", "pkg", "example.com/m/dep")
+	writeGoFile(t, root, "pkg/z.go", "pkg")
+	ws, trunc := scanWorkspace(root)
+	if trunc {
+		t.Fatal("小仓库不应截断")
+	}
+	found := false
+	for _, p := range ws.imports["pkg"] {
+		if p == "dep" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("测试文件 import 丢失（依赖字典序遍历，#334）: %v", ws.imports["pkg"])
+	}
+	// 纯测试包不算独立依赖节点（既有语义保留）。
+	writeGoFile(t, root, "onlytest/x_test.go", "onlytest", "example.com/m/dep")
+	ws2, _ := scanWorkspace(root)
+	if _, ok := ws2.imports["onlytest"]; ok {
+		t.Fatalf("纯测试包不应产出独立依赖节点: %v", ws2.imports["onlytest"])
+	}
+}
+
 // TestResolveImportLongestPrefix 同前缀嵌套模块（kylin-insights 与
 // kylin-insights/server 并存）取最长命中，短模块不误吞长模块的包。
 func TestResolveImportLongestPrefix(t *testing.T) {

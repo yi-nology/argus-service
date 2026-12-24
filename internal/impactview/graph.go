@@ -49,6 +49,10 @@ func scanWorkspace(dir string) (*goMods, bool) {
 	fset := token.NewFileSet()
 	count := 0
 	truncated := false
+	// 测试文件 import 先暂存，walk 结束统一归并（#334）：单遍字典序下同目录
+	// 测试文件可能先于非测试文件出现（a_test.go 在 z.go 前），就地判
+	// fileCount[pkgDir] > 0 会把跨包依赖永久漏掉。
+	testImports := map[string][]string{}
 	// 目录序遍历保证确定性；单文件解析失败跳过（与 codeintel 同纪律）。
 	// 外层错误恒弃：walkFn 对每项已自行容错（err→nil 跳过），WalkDir 返回值
 	// 只会是 walkFn 的返回——失败即降级面（图少节点），不阻断渲染（P2-10 口径）。
@@ -85,11 +89,21 @@ func scanWorkspace(dir string) (*goMods, bool) {
 		if perr != nil {
 			return nil
 		}
-		if !isTest || m.fileCount[pkgDir] > 0 { // 纯测试包不算独立依赖节点，import 归并主包
-			m.imports[pkgDir] = mergeSortedUnique(m.imports[pkgDir], pkgImports(af.Imports, m.modules))
+		imps := pkgImports(af.Imports, m.modules)
+		if isTest {
+			testImports[pkgDir] = mergeSortedUnique(testImports[pkgDir], imps)
+		} else {
+			m.imports[pkgDir] = mergeSortedUnique(m.imports[pkgDir], imps)
 		}
 		return nil
 	})
+	// 两段式归并：仅并入含非 test .go 的包（纯测试包不算独立依赖节点）；
+	// 合并集与遍历顺序无关。
+	for pkgDir, imps := range testImports {
+		if m.fileCount[pkgDir] > 0 {
+			m.imports[pkgDir] = mergeSortedUnique(m.imports[pkgDir], imps)
+		}
+	}
 	m.dirs = slices.Sorted(maps.Keys(m.fileCount))
 	return m, truncated
 }

@@ -40,10 +40,12 @@ th{background:#eaeef2}
 {{range .RepoRows}}<tr><td>{{.Platform}}/{{.Owner}}/{{.Repo}}</td><td>{{.TasksDone}}</td><td>{{.Approved}}</td><td>{{.Commented}}</td><td>{{.Rejected}}</td><td>{{.Suppressed}}</td><td>{{.Tokens}}</td></tr>{{end}}
 </table>
 
-<h2>插件表现（失败/跳过合计，/metrics 活面）</h2>
-{{if .PluginRows}}<table><tr><th>插件</th><th>计数</th></tr>
+<h2>插件表现（失败按插件 / 跳过按原因，/metrics 活面）</h2>
+{{if .PluginRows}}<table><tr><th>插件</th><th>失败</th></tr>
 {{range .PluginRows}}<tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>{{end}}</table>
-{{else}}<p class="muted">无数据（/metrics 缺位或全部为零）</p>{{end}}
+{{else}}<p class="muted">无插件失败数据（/metrics 缺位或全部为零）</p>{{end}}
+{{if .PluginSkips}}<table><tr><th>跳过原因</th><th>次数</th></tr>
+{{range .PluginSkips}}<tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>{{end}}</table>{{end}}
 
 <h2>任务失败原因归类（LLM 降级 / 插件失败 / 预算超限 …）</h2>
 {{if .FailReasons}}<table><tr><th>原因</th><th>计数</th></tr>
@@ -122,11 +124,18 @@ func RenderText(s *Snapshot) string {
 		fmt.Fprintf(&b, "  %s/%s/%s  任务 %d  approve %d  comment %d  rc %d  抑制 %d  tokens %d\n",
 			r.Platform, r.Owner, r.Repo, r.TasksDone, r.Approved, r.Commented, r.Rejected, r.Suppressed, r.Tokens)
 	}
-	fmt.Fprintln(&b, "\n插件表现（失败/跳过合计）：")
+	fmt.Fprintln(&b, "\n插件表现（失败按插件）：")
 	if len(s.PluginRows) == 0 {
 		b.WriteString("  （无数据）\n")
 	}
 	for _, r := range s.PluginRows {
+		fmt.Fprintf(&b, "  %-24s %d\n", r.Name, r.Count)
+	}
+	fmt.Fprintln(&b, "\n插件跳过原因（按 reason）：")
+	if len(s.PluginSkips) == 0 {
+		b.WriteString("  （无数据）\n")
+	}
+	for _, r := range s.PluginSkips {
 		fmt.Fprintf(&b, "  %-24s %d\n", r.Name, r.Count)
 	}
 	fmt.Fprintln(&b, "\n失败原因归类：")

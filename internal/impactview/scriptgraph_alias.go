@@ -158,6 +158,9 @@ func buildJSImportResolver(dir string, files map[string]bool, deadline time.Time
 			}
 			return nil
 		}
+		if !d.Type().IsRegular() {
+			return nil // 符号链接/设备不读（#333 同口径：不跟随链接出仓）
+		}
 		name := d.Name()
 		if !isTSConfigName(name) && name != "package.json" {
 			return nil
@@ -165,8 +168,8 @@ func buildJSImportResolver(dir string, files map[string]bool, deadline time.Time
 		if configs >= maxConfigs {
 			return nil
 		}
-		b, rerr := os.ReadFile(path)
-		if rerr != nil || len(b) > maxScriptReadBytes {
+		b, ok := readScriptFile(path)
+		if !ok {
 			return nil
 		}
 		configs++

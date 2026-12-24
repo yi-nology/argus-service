@@ -114,6 +114,10 @@ func New(core Core, version string) *server.MCPServer {
 	return s
 }
 
+// reviewDiffMaxBytes review_diff 同步预审的 diff 入参字节上限（与 README /
+// 工具描述 / copilot CLI syncDiffCap 同源手写；改此须同步）。
+const reviewDiffMaxBytes = 120_000
+
 // registerReviewTools 注册审查发起面：review_pr / review_diff（本地预审，
 // v3.74.1，argus-copilot review 子命令消费）/ requirement_compliance。
 func registerReviewTools(s *server.MCPServer, core Core) {
@@ -124,17 +128,24 @@ func registerReviewTools(s *server.MCPServer, core Core) {
 	// review_diff（v3.74.1）：DiffReviewer 可选能力，模型未配置时不挂载该工具。
 	if dr, ok := core.(DiffReviewer); ok {
 		s.AddTool(mcp.NewTool("review_diff",
-			mcp.WithDescription("本地预审一段 diff（提交前检查）。入参 diff 为完整 diff 文本（≤120KB），返回 markdown 审查意见。"),
+			mcp.WithDescription("本地预审一段 diff（提交前检查）。入参 diff 为完整 diff 文本（≤120KB；超限截断并在结果头部标注未审范围），返回 markdown 审查意见。"),
 			mcp.WithString("diff", mcp.Required(), mcp.Description("完整 diff 文本")),
 		), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			diff, _ := req.GetArguments()["diff"].(string)
 			if strings.TrimSpace(diff) == "" {
 				return mcp.NewToolResultError("diff 为空"), nil
 			}
-			diff, _ = textutil.TruncBytes(diff, 120_000)
+			fullLen := len(diff)
+			diff, truncated := textutil.TruncBytes(diff, reviewDiffMaxBytes)
 			out, err := dr.ReviewDiff(ctx, diff)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
+			}
+			if truncated {
+				// #326：截断不得静默——显式标注截断字节数与未审范围，调用方/模型
+				// 才能判断结论只覆盖前段 diff，而不是误当全量「未发现问题」。
+				out = fmt.Sprintf("> ⚠️ 入参 diff 共 %d 字节，超过 %d 字节上限：已截断 %d 字节，截断点之后的文件/hunk 未参与审查，以下结论仅覆盖已审部分。\n\n%s",
+					fullLen, reviewDiffMaxBytes, fullLen-len(diff), out)
 			}
 			return mcp.NewToolResultText(out), nil
 		})

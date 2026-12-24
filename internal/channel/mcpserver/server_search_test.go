@@ -56,6 +56,57 @@ func TestSearchCode(t *testing.T) {
 	}
 }
 
+// fakeDiffReviewer 实现 DiffReviewer（review_diff 同步预审数据面）。
+type fakeDiffReviewer struct {
+	fakeCore
+	gotDiff string
+	out     string
+	err     error
+}
+
+func (f *fakeDiffReviewer) ReviewDiff(_ context.Context, diff string) (string, error) {
+	f.gotDiff = diff
+	return f.out, f.err
+}
+
+// TestReviewDiffTruncationAnnotated 超 120KB diff 不得静默截断（#326）：
+// 传进数据面的 diff 不超上限，且返回文本显式标注已截断与未审范围。
+func TestReviewDiffTruncationAnnotated(t *testing.T) {
+	dr := &fakeDiffReviewer{out: "审查意见：未发现问题"}
+	srv := New(dr, "v-test")
+
+	// 小 diff：原样透传、不注记。
+	text, isErr := callTool(t, srv, "review_diff", map[string]any{"diff": "diff --git a/x b/x\n+ok\n"})
+	if isErr || text != "审查意见：未发现问题" {
+		t.Fatalf("小 diff 应原样返回: isErr=%v text=%s", isErr, text)
+	}
+	if len(dr.gotDiff) == 0 {
+		t.Fatal("diff 未传入 ReviewDiff")
+	}
+
+	// 超 120KB：截断 + 显式注记。
+	big := strings.Repeat("+line\n", 30_000) // 180KB
+	text, isErr = callTool(t, srv, "review_diff", map[string]any{"diff": big})
+	if isErr {
+		t.Fatalf("超限应截断而非报错: %s", text)
+	}
+	if len(dr.gotDiff) > 120_000 {
+		t.Fatalf("传入 ReviewDiff 的 diff 仍超上限: %d", len(dr.gotDiff))
+	}
+	if !strings.Contains(text, "已截断") || !strings.Contains(text, "未参与审查") {
+		t.Fatalf("超限截断未向调用方标注: %s", text)
+	}
+	if !strings.Contains(text, "审查意见：未发现问题") {
+		t.Fatalf("审查意见正文丢失: %s", text)
+	}
+
+	// 空 diff 仍先拦。
+	_, isErr = callTool(t, srv, "review_diff", map[string]any{"diff": "   "})
+	if !isErr {
+		t.Fatal("空 diff 应 isError")
+	}
+}
+
 // fakeDiffTaskCreator 实现 DiffTaskCreator。
 type fakeDiffTaskCreator struct {
 	fakeCore

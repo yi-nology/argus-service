@@ -66,8 +66,15 @@ func (h *PluginHarness) Cancel(_ context.Context, executionID string) (bool, err
 		return false, nil
 	}
 	ex.canceled = true
+	// 锁内捕获 cancel 再解锁调用：finish 会在锁内置 ex.cancel=nil 并在解锁后
+	// 调用它（fromplugin_exec.go finish）。锁外直读 ex.cancel 既与 finish 的
+	// 置空构成数据竞争，又可能在交错窗口拿到 nil 后发起 nil 函数调用 panic；
+	// 捕获到局部变量即与 finish 解耦（context.CancelFunc 幂等，重复调用安全）。
+	cancel := ex.cancel
 	ex.mu.Unlock()
-	ex.cancel()
+	if cancel != nil {
+		cancel()
+	}
 	ex.armTimer(h.cancelDeadline, plugin.StatusCancelled, context.Canceled)
 	return true, nil
 }
