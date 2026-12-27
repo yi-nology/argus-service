@@ -88,8 +88,8 @@ jobs:
       - name: Cross compile
         run: make crossbuild
 
-  # 模块面门禁：replace 只允许两条已登记项（钉 thrift 版本 / 纯 Go sqlite
-  # 垫片），仓内出现 go.work 或 go mod verify 失败即红。
+  # 模块面门禁：上游依赖零 replace（#352 清零，允许清单为空），
+  # 仓内出现 go.work 或 go mod verify 失败即红。
   modcheck:
     name: Module check (replace allowlist)
     runs-on: ubuntu-latest

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"github.com/oagentkit/queue/pglease"
 	"github.com/oekit/gormx"
 	"github.com/oekit/gormx/postgresdrv"
+	"github.com/yi-nology/argus/internal/sqlitex"
 	gormLogger "gorm.io/gorm/logger"
 )
 
@@ -73,7 +73,8 @@ func Open(dsn string) (*Store, error) {
 		}
 		s.db, s.dialect = db, DialectMySQL
 	} else {
-		// glebarez/sqlite 纯 Go 驱动；缺省注入 busy_timeout + WAL + synchronous=NORMAL
+		// 纯 Go 驱动（modernc.org/sqlite，经 internal/sqlitex dialector）；缺省注入
+		// busy_timeout + WAL + synchronous=NORMAL
 		// （§5.2 并发注意）。WAL 缺省 synchronous=FULL，每次提交都 fsync——SD 卡
 		// 部署上 leader_leases 心跳 UPDATE 实测 200ms~1.1s 尖刺（10s 一次的选主
 		// 续租都能踩）。NORMAL 在 WAL 下应用崩溃不丢已提交事务，仅 OS/断电崩溃
@@ -90,7 +91,7 @@ func Open(dsn string) (*Store, error) {
 		// 进程内 writeMu + busy_timeout(10s) 兜底；幂等/去重正确性来自唯一索引
 		// 与事务，不依赖连接数=1。池走 gormx.Open 统一配置面（4/4，不设连接
 		// 寿命——单文件单连接，文件替换由 OS 语义保证一致性）。
-		db, err := gormx.Open(sqlite.Open(dsn),
+		db, err := gormx.Open(sqlitex.Open(dsn),
 			gormx.WithLogger(storageDBLogger()),
 			gormx.WithConnectionPool(4, 4, 0),
 		)

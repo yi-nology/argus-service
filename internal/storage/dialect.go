@@ -29,7 +29,7 @@ const (
 // 文案只作类型被中间层抹掉时的精确兜底，不加裸子串宽匹配）——上游判定面
 // 严格更宽：多 gorm.ErrDuplicatedKey（TranslateError 形态）、mysql
 // "Duplicate entry" 文案兜底、pg "(SQLSTATE 23505)" 码邻接形态；其 sqlite
-// 分支即以本仓同款 glebarez 纯 Go 驱动实证（gormx 集成测试同驱动）。
+// 分支即以纯 Go SQLite 驱动实证（gormx 集成测试同驱动）。
 //
 // 历史注记（v6.2.0）：此前只认 MySQL+SQLite——生产方言 pg（v5.4.8 起）撞
 // 唯一键会被当普通错误上抛，MarkCommentDelivery 的幂等命中误报失败、

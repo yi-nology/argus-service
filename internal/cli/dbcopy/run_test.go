@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/glebarez/sqlite"
+	"github.com/yi-nology/argus/internal/sqlitex"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -37,11 +37,11 @@ func TestCopyAllCopiesNonLegacyTables(t *testing.T) {
 		t.Fatalf("seed webhook_sub: %v", err)
 	}
 
-	srcDB, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	srcDB, err := gorm.Open(sqlitex.Open(srcPath), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dstDB, err := gorm.Open(sqlite.Open(dstPath), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	dstDB, err := gorm.Open(sqlitex.Open(dstPath), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
 	}

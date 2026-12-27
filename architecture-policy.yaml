@@ -85,7 +85,7 @@ modules:
     notes: Review Workflow 配置契约（V13-a）——schema/DAG/模板零 internal 依赖；Bot 信任锚在 service/runner
   - id: cli
     roots: [internal/cli]
-    requires: [config, egress, execx, learning, ocrshim, qconsole, storage, waitctx, ext:github.com/glebarez/sqlite, ext:github.com/mark3labs/mcp-go, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/tools/cover, ext:gorm.io/driver, ext:gorm.io/gorm, ext:gopkg.in/yaml.v3]
+    requires: [config, egress, execx, learning, ocrshim, qconsole, sqlitex, storage, waitctx, ext:github.com/mark3labs/mcp-go, ext:github.com/oekit/concurrency, ext:github.com/oekit/core, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/oagentkit/goagent-kernel, ext:golang.org/x/tools/cover, ext:gorm.io/driver, ext:gorm.io/gorm, ext:gopkg.in/yaml.v3]
     owner: argus
     managed: true
     notes: 单二进制子命令入口（服务启动仍在仓根 main.go）
@@ -100,7 +100,7 @@ modules:
     owner: argus
   - id: tenant
     roots: [internal/tenant]
-    requires: [ext:gorm.io/gorm]
+    requires: [ext:gorm.io/gorm, sqlitex]
     owner: argus
     managed: true
     notes: 多租户贯穿维度基元（#80 母票地基）——叶子包只依赖 gorm（Scoped）与 stdlib；Normalize/Key/WithoutScope 单源
@@ -397,9 +397,15 @@ modules:
     managed: true
   - id: storage
     roots: [internal/storage]
-    requires: [bot, domain, ext:github.com/glebarez/sqlite, ext:github.com/go-sql-driver/mysql, ext:github.com/jackc/pgx, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/pkg, ext:gorm.io/driver, ext:gorm.io/gorm, hprofile, learning, progress, reviewflow, tenant, waitctx]
+    requires: [bot, domain, ext:github.com/go-sql-driver/mysql, ext:github.com/jackc/pgx, ext:github.com/oagentkit/goagent-kernel, ext:github.com/oagentkit/queue, ext:github.com/oagentkit/textx, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/pkg, ext:gorm.io/driver, ext:gorm.io/gorm, hprofile, learning, progress, reviewflow, sqlitex, tenant, waitctx]
     owner: argus
     managed: true
+  - id: sqlitex
+    roots: [internal/sqlitex]
+    requires: [ext:gorm.io/gorm, ext:modernc.org/sqlite]
+    owner: argus
+    managed: true
+    notes: 仓内 GORM SQLite dialector（直接建在 modernc.org/sqlite 上）——消除 glebarez/go-sqlite 与 modernc 双注册 "sqlite" 冲突，#352 零 replace 后替代 third_party/gosqliteshim
   - id: toolpool
     roots: [internal/toolpool]
     requires: [ext:github.com/cloudwego/eino, ext:github.com/oagentkit/mcpkit, ext:github.com/oekit/logx, plugin]
@@ -439,12 +445,12 @@ dependency_direction:
   desc: internal 包逐包登记；未登记包即红（数量随模块增减漂移，不钉数字）
   # 只登记**入库且含 Go 文件**的目录：kernel 自校验要求每条 ignore_dirs
   # 在干净 checkout/CI 里真实存在（未入库的本地目录会让自检红）。
-  ignore_dirs: [biz, test, third_party]
+  ignore_dirs: [biz, test]
   ext_prefixes:
     - github.com/cloudwego/eino
     - github.com/cloudwego/eino-ext
     - github.com/cloudwego/hertz
-    - github.com/glebarez/sqlite
+    - modernc.org/sqlite
     - github.com/go-sql-driver/mysql
     - github.com/jackc/pgx
     - github.com/mark3labs/mcp-go
@@ -677,6 +683,7 @@ thresholds:
     - internal/semsearch
     - internal/service
     - internal/sink
+    - internal/sqlitex
     - internal/storage
     - internal/tenant
     - internal/toolpool
