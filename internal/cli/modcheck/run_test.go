@@ -26,19 +26,16 @@ func modJSONFromContent(t *testing.T, content string) []byte {
 	return out
 }
 
-// 两条登记项（块形态）放行。
-func TestCheckAllowsRegisteredReplaces(t *testing.T) {
+// 零 replace 口径（#352）：无 replace 的 go.mod 放行，任何 replace 都拒绝。
+func TestCheckAllowsNoReplaces(t *testing.T) {
 	json := modJSONFromContent(t, `module example.com/m
 
 go 1.22
 
-replace (
-	github.com/apache/thrift => github.com/apache/thrift v0.13.0
-	github.com/glebarez/go-sqlite => ./third_party/gosqliteshim
-)
+require github.com/apache/thrift v0.13.0
 `)
 	if bad := check(json, nil, nil); len(bad) != 0 {
-		t.Fatalf("登记项应放行，实得 %v", bad)
+		t.Fatalf("无 replace 应放行，实得 %v", bad)
 	}
 }
 
@@ -59,7 +56,7 @@ go 1.22
 	}
 }
 
-// `replace (...)` 块形态下的未登记项同样命中，且已登记项不误报。
+// `replace (...)` 块形态逐条命中：零允许清单下历史登记项也不再放行。
 func TestCheckCatchesBlockReplace(t *testing.T) {
 	json := modJSONFromContent(t, `module example.com/m
 
@@ -72,8 +69,13 @@ replace (
 )
 `)
 	bad := check(json, nil, nil)
-	if len(bad) != 1 || !strings.Contains(bad[0], "github.com/evil/b") {
-		t.Fatalf("块形态应只命中未登记项，实得 %v", bad)
+	if len(bad) != 3 {
+		t.Fatalf("零允许清单下块形态三条 replace 均应拒绝，实得 %v", bad)
+	}
+	if !strings.Contains(bad[0], "github.com/apache/thrift") ||
+		!strings.Contains(bad[1], "github.com/glebarez/go-sqlite") ||
+		!strings.Contains(bad[2], "github.com/evil/b") {
+		t.Fatalf("违例应按声明顺序列出: %v", bad)
 	}
 }
 

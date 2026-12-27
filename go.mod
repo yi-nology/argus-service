@@ -9,36 +9,35 @@ require (
 	github.com/cloudwego/hertz v0.10.6
 	github.com/dustin/go-humanize v1.1.0
 	github.com/eino-contrib/jsonschema v1.0.3
-	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.10.0
 	github.com/oagentkit/agent v0.18.3
-	github.com/oagentkit/guardx v0.34.0
+	github.com/oagentkit/guardx v0.34.2
 	github.com/oagentkit/llm v0.27.4
-	github.com/oagentkit/mcpkit v0.16.2
+	github.com/oagentkit/mcpkit v0.16.3
 	github.com/oagentkit/obs v0.12.0
 	github.com/oagentkit/queue v0.13.3
 	github.com/oagentkit/rag v0.13.5
 	github.com/oagentkit/runtime v0.15.0
 	github.com/oagentkit/skillkit v0.10.10
-	github.com/oagentkit/textx v0.16.0
+	github.com/oagentkit/textx v0.17.1
 	github.com/oagentkit/textx/gotyped v0.13.0
-	github.com/oagentkit/toolgate v0.19.0
+	github.com/oagentkit/toolgate v0.19.2
 	github.com/oagentkit/toolname v0.2.1
-	github.com/oagentkit/tools v0.21.0
+	github.com/oagentkit/tools v0.22.1
 	github.com/oekit/authx v0.24.0
 	github.com/oekit/bootstrap v0.9.2
-	github.com/oekit/concurrency v0.55.0
+	github.com/oekit/concurrency v0.55.2
 	github.com/oekit/core v0.25.0
 	github.com/oekit/data v0.32.0
 	github.com/oekit/gormx v0.22.0
 	github.com/oekit/hertz v0.22.3
 	github.com/oekit/hertz/validatorh v0.2.0
-	github.com/oekit/logx v0.19.0
+	github.com/oekit/logx v0.19.1
 	github.com/oekit/metrics v0.8.0
 	github.com/oekit/middleware v0.34.1
-	github.com/oekit/pkg v0.90.0
+	github.com/oekit/pkg v0.92.0
 	github.com/oekit/timertask v0.6.6
 	github.com/oekit/tracing v0.11.0
 	github.com/oekit/tracing/gormotel v0.1.1
@@ -59,6 +58,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
+	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
 )
 
@@ -109,7 +109,6 @@ require (
 	github.com/fxamacker/cbor/v2 v2.10.0 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/getsentry/sentry-go v0.50.1 // indirect
-	github.com/glebarez/go-sqlite v1.23.0 // indirect
 	github.com/go-fed/httpsig v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -269,12 +268,5 @@ require (
 	modernc.org/libc v1.83.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.2 // indirect
-	modernc.org/sqlite v1.64.0 // indirect
 	sigs.k8s.io/json v0.0.0-20260909141634-11ed52e25bc5 // indirect
 )
-
-replace github.com/apache/thrift => github.com/apache/thrift v0.13.0
-
-replace github.com/glebarez/go-sqlite => ./third_party/gosqliteshim
-
-replace github.com/oagentkit/tools => ./third_party/oagentkit-tools

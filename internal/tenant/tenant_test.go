@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/glebarez/sqlite"
+	"github.com/yi-nology/argus/internal/sqlitex"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -101,7 +101,7 @@ func TestWithDeleted(t *testing.T) {
 // TestScoped gorm scope 谓词注入（#94 机制面）：有声明 → tenant_id 过滤；
 // WithoutScope 逃生门 → 原样放行（不追加任何条件）。
 func TestScoped(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+	db, err := gorm.Open(sqlitex.Open(":memory:"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {

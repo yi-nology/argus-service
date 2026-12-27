@@ -16,7 +16,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/storage"
 
-	"github.com/glebarez/sqlite"
+	"github.com/yi-nology/argus/internal/sqlitex"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -74,7 +74,7 @@ func Run(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: ARGUS_SRC_DSN=<sqlite path> ARGUS_DST_DSN=<postgres dsn> argus dbcopy")
 		return 2
 	}
-	sdb, err := gorm.Open(sqlite.Open(src+"?_pragma=busy_timeout(10000)"), &gorm.Config{
+	sdb, err := gorm.Open(sqlitex.Open(src+"?_pragma=busy_timeout(10000)"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {

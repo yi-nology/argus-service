@@ -3,7 +3,7 @@
 > 基准：`main@7cb4baf2`（最新发布 `v10.3.3`，2026-12-25）。
 > 口径：`✅` = 代码/契约已接线且有测试背书；`❌` = 未声明 / 未接线；`—` = 不适用或无数据。
 > 能力与协议单源在 `internal/harness/`、`internal/plugin/harnesswire*.go`、`internal/plugin/adapter_acpx/`、
-> `third_party/oagentkit-tools/acpx/`（分叉 SDK）；版本边界取自 `CHANGELOG.md`。
+> `github.com/oagentkit/tools/acpx/`（上游模块）；版本边界取自 `CHANGELOG.md`。
 > 能力口径与接入约束见 [harness-integration.md](harness-integration.md)；领域词表见
 > [review-domain-protocol.md](review-domain-protocol.md)。
 
@@ -54,7 +54,7 @@
 
 ## 3. acpx agent 子矩阵（v10.3.3）
 
-`acpx.NewRegistry` 缺省注册 11 家（`third_party/oagentkit-tools/acpx/registry.go`）；`plugins.yaml` 的 `kind: acpx` + `agent: <名>` 选择其一。所有 acpx 条目：envelope/delegated 自 v10.1.0 起可用；流式/会话接线自 v10.3.0 起可用。
+`acpx.NewRegistry` 缺省注册 11 家（`github.com/oagentkit/tools/acpx/registry.go`）；`plugins.yaml` 的 `kind: acpx` + `agent: <名>` 选择其一。所有 acpx 条目：envelope/delegated 自 v10.1.0 起可用；流式/会话接线自 v10.3.0 起可用。
 
 | agent（注册名） | CLI 二进制 | acpx `Capability`（Model/Session/MaxTurns/AllowedTools/Sandbox） | Resume | 正常输出流事件（OnEvent） | 用量（RunResult.Usage） | 工具权限 | 实弹验证 |
 |---|---|---|---|---|---|---|---|

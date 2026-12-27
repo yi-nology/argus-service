@@ -18,7 +18,7 @@ docker pull ghcr.io/yi-nology/argus:latest
 ## Docker 运行
 
 镜像为多阶段静态构建（golang-alpine 构建层 → 运行层仅含 git 与 ca-certificates；
-CGO_ENABLED=0 纯 Go，glebarez/sqlite 内嵌）。开箱即跑：
+CGO_ENABLED=0 纯 Go，modernc.org/sqlite 内嵌）。开箱即跑：
 
 ```bash
 docker run -d --name argus -p 8899:8899 \

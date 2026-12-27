@@ -116,7 +116,7 @@ crossbuild:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./...
 
-# 模块面门禁：replace 只允许两条已登记项（钉 thrift 版本 / 纯 Go sqlite 垫片），
+# 模块面门禁：上游依赖零 replace（#352 清零，允许清单为空），
 # 任何新增 replace、仓内 go.work 或 go mod verify 失败即红。判据走
 # `go mod edit -json` 的 AST（internal/cli/modcheck），前导空格与 replace(...) 块形态
 # 同样被看见——文本 grep 的等价写法绕过面在此关闭。
