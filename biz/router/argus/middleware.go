@@ -670,3 +670,11 @@ func _deletereviewpolicybindingMw() []app.HandlerFunc {
 func _usagecostMw() []app.HandlerFunc {
 	return authMw() // 🔒 #354 成本与配额视图（read 档 + 行过滤在 service 层）
 }
+
+func _listtaskeventsMw() []app.HandlerFunc {
+	return authMw() // 🔒 #348 持久化执行事件补读（read 档；任务可见性/租户在 service 内判定）
+}
+
+func _handofftaskMw() []app.HandlerFunc {
+	return authMw() // 🔒 #346 主动接管（admin 档 + canDecide 裁定档由 requiredScope/方法内收口）
+}

@@ -507,3 +507,22 @@ service UsageCostService {
     usage_cost.UsageCostResponse UsageCost(
         1: optional string month (api.query="month")) (api.get="/usage/cost")
 }
+// —— V14-b 接管协议（canDecide 档；独立 service 块：hz 对既有 service 新方法
+// 不补路由，新块全量生成）——
+service TaskHandoffService {
+    // 主动接管运行中任务：租约 epoch+1 并置接管标记，任务回 pending 由接管方
+    // 重跑；旧执行体下个续约/围栏点被拒即优雅退场（不硬杀），审计落 control_plane_audits。
+    task.TaskHandoffResponse HandoffTask(
+        1: string taskId (api.path="taskId"),
+        2: optional string to (api.query="to"),
+        3: optional string reason (api.query="reason")) (api.post="/tasks/:taskId/handoff")
+}
+
+// —— V14-d 执行事件持久化补读（任务读面同档鉴权 + 租户约束）——
+service TaskEventsService {
+    // 按游标补读持久化执行事件（after = 最后消费的 seq，空/0 = 从头）；
+    // 游标过旧返回 truncated 哨兵（不静默丢）。
+    task.TaskEventsResponse ListTaskEvents(
+        1: string taskId (api.path="taskId"),
+        2: optional i64 after (api.query="after")) (api.get="/tasks/:taskId/events")
+}

@@ -84,6 +84,10 @@ func requiredStaticScope(method, path string) (string, bool) {
 	case strings.HasPrefix(path, "/repo-settings") &&
 		(method == http.MethodPut || method == http.MethodDelete):
 		return "admin", true
+	case method == http.MethodPost && strings.HasPrefix(path, "/tasks/") && strings.HasSuffix(path, "/handoff"):
+		// V14-b 主动接管（#346）：接管是业务裁定面（canDecide = admin 档 +
+		// 维护者/部署超管），POST 兜底 ci 档不放行；仓库维度在方法内 taskVisible。
+		return "admin", true
 	case path == "/agents/set-enabled":
 		// v9.4.0 插件能力开关：Hub 管控面写入（POST 语义不落 ci 兜底——
 		// fail-closed 纪律：新增写路由显式收口 admin）。

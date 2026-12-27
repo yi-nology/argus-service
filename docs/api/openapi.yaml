@@ -3225,6 +3225,74 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /tasks/{taskId}/handoff:
+    post:
+      summary: "TaskHandoffService.HandoffTask"
+      operationId: "TaskHandoffService_HandoffTask"
+      parameters:
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: reason
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        description: "原始 JSON 请求体（不经 IDL struct 绑定，见端点说明）"
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/TaskHandoffResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
+  /tasks/{taskId}/events:
+    get:
+      summary: "TaskEventsService.ListTaskEvents"
+      operationId: "TaskEventsService_ListTaskEvents"
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/TaskEventsResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -4799,6 +4867,48 @@ components:
       type: object
     EventsResponse:
       type: object
+    TaskHandoffResponse:
+      type: object
+      required: [taskId, status]
+      properties:
+        taskId:
+          type: string
+        status:
+          type: string
+        handoffFrom:
+          type: string
+        handoffTo:
+          type: string
+        epoch:
+          type: integer
+          format: int64
+    TaskEvent:
+      type: object
+      required: [seq, type]
+      properties:
+        seq:
+          type: integer
+          format: int64
+        type:
+          type: string
+        at:
+          type: integer
+          format: int64
+        payload:
+          type: string
+    TaskEventsResponse:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskEvent"
+        truncated:
+          type: boolean
+        nextAfter:
+          type: integer
+          format: int64
     UsageCostResponse:
       type: object
     WebhookResponse:

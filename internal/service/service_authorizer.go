@@ -98,6 +98,8 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"GET", "/tasks/:taskId", AuthzGateTask, "taskVisible（v3.140.0 已接）"},
 	{"GET", "/tasks/:taskId/impact", AuthzGateTask, "taskVisible（service_impact 已接）"},
 	{"GET", "/tasks/:taskId/stages", AuthzGateTask, "taskVisible（v8.6 阶段时间线，service_agents 已接）"},
+	{"GET", "/tasks/:taskId/events", AuthzGateTask, "taskVisible（#348 V14-d 持久化执行事件补读）"},
+	{"POST", "/tasks/:taskId/handoff", AuthzGateTask, "canDecide 档 + taskVisible 仓库维度（#346 V14-b 主动接管）"},
 	{"POST", "/tasks", AuthzGateRepo, "repoAllowedFor（建任务写面已接）"},
 	{"POST", "/findings/suppress", AuthzGateRepo, "仓库三元组判定（v6.7.0 补：HTTP 写面此前无仓库维度）"},
 	{"POST", "/findings/restore", AuthzGateRepo, "仓库三元组判定（v6.7.0 补，同 suppress）"},

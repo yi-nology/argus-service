@@ -857,11 +857,13 @@ CREATE TABLE IF NOT EXISTS `review_policy_bindings` (
 CREATE TABLE IF NOT EXISTS `exec_leases` (
     `task_id`    VARCHAR(40)  NOT NULL,
     `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
-    `holder`     VARCHAR(64)  NOT NULL,
-    `epoch`      BIGINT       NOT NULL DEFAULT 1,
-    `expires_at` DATETIME(3)  NOT NULL,
-    `created_at` DATETIME(3)  DEFAULT NULL,
-    `updated_at` DATETIME(3)  DEFAULT NULL,
+    `holder`       VARCHAR(64)  NOT NULL,
+    `epoch`        BIGINT       NOT NULL DEFAULT 1,
+    `handoff_from` VARCHAR(64)  DEFAULT NULL,
+    `handoff_at`   DATETIME(3)  DEFAULT NULL,
+    `expires_at`   DATETIME(3)  NOT NULL,
+    `created_at`   DATETIME(3)  DEFAULT NULL,
+    `updated_at`   DATETIME(3)  DEFAULT NULL,
     PRIMARY KEY (`task_id`),
     INDEX `idx_exec_leases_tenant_id` (`tenant_id`),
     INDEX `idx_exec_leases_expires_at` (`expires_at`)

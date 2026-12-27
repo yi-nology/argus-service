@@ -112,7 +112,6 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 }
 
 // run 的包级实现（转发壳见原文件）。
-// run 的包级实现（转发壳见原文件）。
 // 阶段拆分防超长函数（原 135 行单体）：早退分派 → 上下文准备 → 工作流执行
 // → 报告验证 → 回帖决策。#48 操作员终止检查点（①-⑤）位置与拆分前逐字对齐。
 func run(r *Runner, ctx context.Context, task *storage.Task, wf *requirement.Workflow,
@@ -219,6 +218,9 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		r.Log.Info("argus.runner.task_cancelled_by_operator", "task", task.ID,
 			"cause", classifyRunEnd(ctx, runErr),
 			"action", "控制面已置 failed，跳过终态写入/公告/重试")
+		return
+	}
+	if handleLeaseLostIfNeeded(r, ctx, task, budget, runErr) {
 		return
 	}
 	if errors.Is(runErr, ErrTaskSuperseded) {

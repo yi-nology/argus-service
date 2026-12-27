@@ -129,3 +129,29 @@ struct QualityConsoleResponse {}
 
 struct EventsResponse {}
 
+// TaskHandoffResponse 主动接管回执（V14-b）：交接后任务回 pending、租约 epoch
+// 前进一次（接管方领取时再 +1）；handoff_from/to/epoch 同时写入任务 artifacts。
+struct TaskHandoffResponse {
+    1: required string taskId,
+    2: required string status,      // pending
+    3: optional string handoffFrom, // 原持有者 RunnerID
+    4: optional string handoffTo,   // 目标副本提示（空 = 任意）
+    5: optional i64 epoch,          // 交接后的租约 epoch
+}
+
+// TaskEvent 一条持久化执行事件（V14-d 断连补读面）：seq 任务级单调递增、
+// 不跳号；payload 为原始事件字节的 UTF-8 文本（空载荷为空串）。
+struct TaskEvent {
+    1: required i64 seq,
+    2: required string type,       // started|output|tool|finished|failed|truncated
+    3: optional i64 at,            // Unix 毫秒
+    4: optional string payload,
+}
+
+// TaskEventsResponse GET /tasks/:taskId/events 游标补读结果。
+struct TaskEventsResponse {
+    1: required list<TaskEvent> events, // 升序；游标过旧时首条为 truncated 哨兵
+    2: optional bool truncated,         // 游标过旧（历史已被裁剪，非静默丢失）
+    3: optional i64 nextAfter,          // 本次返回的最大 seq（下一次补读游标）
+}
+
