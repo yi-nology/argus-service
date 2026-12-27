@@ -666,3 +666,7 @@ func _createreviewpolicyMw() []app.HandlerFunc {
 func _deletereviewpolicybindingMw() []app.HandlerFunc {
 	return authMw() // 🔒 #16 后半 /repo-policy-binding DELETE 解绑（admin 档由 requiredScope 收口）
 }
+
+func _usagecostMw() []app.HandlerFunc {
+	return authMw() // 🔒 #354 成本与配额视图（read 档 + 行过滤在 service 层）
+}

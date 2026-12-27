@@ -185,6 +185,7 @@ func Register(r *server.Hertz) {
 	}
 	{
 		_usage := root.Group("/usage", _usageMw()...)
+		_usage.GET("/cost", append(_usagecostMw(), argus.UsageCost)...)
 		_usage.GET("/monthly", append(_usagemonthlyMw(), argus.UsageMonthly)...)
 	}
 	{

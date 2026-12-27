@@ -3197,6 +3197,34 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/Envelope"
+  /usage/cost:
+    get:
+      summary: "UsageCostService.UsageCost"
+      operationId: "UsageCostService_UsageCost"
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "成功（信封 code=0）"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UsageCostResponse"
+      default:
+        description: "失败（信封 code≠0，data=null）"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Envelope"
   /healthz:
     get:
       summary: "health.PingHandler"
@@ -4770,6 +4798,8 @@ components:
     QualityConsoleResponse:
       type: object
     EventsResponse:
+      type: object
+    UsageCostResponse:
       type: object
     WebhookResponse:
       type: object

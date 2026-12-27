@@ -111,6 +111,7 @@ var routeAuthzMatrix = []RouteAuthzRow{
 	{"GET", "/console", AuthzGateRowFilter, "质量控制台聚合 stats/usage（#27；行过滤在 StatsOverview/UsageMonthly 内）"},
 	{"GET", "/console/options", AuthzGateRowFilter, "控制台选项聚合（v8.7.0）：词表全量透出 + repos 行过滤（租户谓词 + AuthorizeRowFilter）"},
 	{"GET", "/usage/monthly", AuthzGateRowFilter, "聚合行过滤（v6.7.0 补：跨仓用量元数据缺口）"},
+	{"GET", "/usage/cost", AuthzGateRowFilter, "成本与配额视图（#354）：仓库/Bot/步骤三账聚合行过滤（Token 仓约束同 /usage/monthly）"},
 	{"GET", "/repo-settings", AuthzGateRowFilter, "清单行过滤（v6.7.0 补）"},
 	{"GET", "/repo-settings/:platform/:owner/*repo", AuthzGateRepo, "仓库三元组判定（v6.7.0 补）"},
 	{"PUT", "/repo-settings/:platform/:owner/*repo", AuthzGateRepo, "admin 档之上的仓库维度（约束内 admin 才可写）"},
