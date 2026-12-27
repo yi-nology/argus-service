@@ -39,6 +39,7 @@ include "reviewbot.thrift"
 include "reviewflow.thrift"
 include "hprofile.thrift"
 include "rpolicy.thrift"
+include "usage_cost.thrift"
 service TaskService {
     task.CreateTaskResponse CreateTask(1: task.CreateTaskRequest request) (api.post="/tasks")
     task.GetTaskResponse GetTask(1: string taskId (api.path="taskId")) (api.get="/tasks/:taskId")
@@ -497,4 +498,12 @@ service ReviewPolicyService {
         1: string policyId (api.query="policy_id"),
         2: optional i32 limit (api.query="limit"),
         3: optional i32 offset (api.query="offset")) (api.get="/repo-policy-bindings")
+}
+
+// —— #354 成本与配额视图读面（V12 余项；read 档 + 仓库行过滤）——
+// 独立 service 块（hz 对既有 service 新方法不补路由，RepoSettingsService 先例）。
+service UsageCostService {
+    // 按仓库 / Bot / 工作流步骤展示成本与预算占用（三账口径同 /usage/monthly）。
+    usage_cost.UsageCostResponse UsageCost(
+        1: optional string month (api.query="month")) (api.get="/usage/cost")
 }
