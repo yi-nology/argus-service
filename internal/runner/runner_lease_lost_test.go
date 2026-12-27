@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"github.com/oekit/logx"
 	"gorm.io/gorm"
 
+	"github.com/yi-nology/argus/internal/sqlitex"
 	"github.com/yi-nology/argus/internal/storage"
 )
 
@@ -102,7 +102,7 @@ func TestHandleRunFailureLeaseLostFencedZeroWrite(t *testing.T) {
 // 跨 TTL 等待不现实，过期是 TTL 语义的唯一可控注入点；测试导入不进生产依赖面）。
 func expireExecLeaseRow(t *testing.T, dbPath, taskID string) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	db, err := gorm.Open(sqlitex.Open(dbPath), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("raw sqlite open: %v", err)
 	}
