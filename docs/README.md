@@ -13,6 +13,9 @@
 | [`guide/plugin-authoring.md`](guide/plugin-authoring.md) | 现行 | 插件编写指南 |
 | [`guide/github-app-setup.md`](guide/github-app-setup.md) | 现行 | GitHub App 配置 |
 | [`guide/qconsole.md`](guide/qconsole.md) | 现行 | 质量控制台 CLI 用法 |
+| [`guide/review-domain-protocol.md`](guide/review-domain-protocol.md) | 现行 | 审查领域协议（findings schema / severity / 证据 / 执行状态七值，单源导航） |
+| [`guide/harness-integration.md`](guide/harness-integration.md) | 现行 | Harness 接入指南（能力声明 / envelope v1 / resume / 权限约束 / 负向测试） |
+| [`guide/harness-compatibility-matrix.md`](guide/harness-compatibility-matrix.md) | 现行 | Harness 类型 × 能力 × Argus 版本兼容矩阵 |
 
 ## Ops（运维与交付）
 

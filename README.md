@@ -12,7 +12,10 @@ R1-R5 全管线 + 24 个 MCP 工具 + 消歧符号图/语义检索/影响面视�
 开源镜像：https://github.com/yi-nology/argus-service（脱敏快照）。架构深读见
 [docs/design/architecture-deep-dive.md](docs/design/architecture-deep-dive.md)；review 闭环设计见
 [docs/design/review-closed-loop-design.md](docs/design/review-closed-loop-design.md)；演进路线见
-[docs/design/roadmap.md](docs/design/roadmap.md)。
+[docs/design/roadmap.md](docs/design/roadmap.md)。审查领域协议 / Harness 接入 / 版本兼容矩阵见
+[docs/guide/review-domain-protocol.md](docs/guide/review-domain-protocol.md) ·
+[docs/guide/harness-integration.md](docs/guide/harness-integration.md) ·
+[docs/guide/harness-compatibility-matrix.md](docs/guide/harness-compatibility-matrix.md)。
 
 ---
 
