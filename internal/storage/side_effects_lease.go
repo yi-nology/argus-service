@@ -37,12 +37,17 @@ func (s *SideEffectStore) Complete(ctx context.Context, act sideeffect.Action, l
 		if err := intentOwnerErr(act, lease, a); err != nil {
 			return err
 		}
+		now := s.now()
+		// Commit（Complete）校验执行 epoch 未易主（#347）：僵尸被拒而非降级。
+		if err := s.execEpochErr(tx, ctx, a, now); err != nil {
+			return err
+		}
 		payload := copyBytes(res.Payload)
 		a.Status = sideEffectStatusDone
 		a.Result = payload
 		a.Reason = ""
 		a.Holder, a.Fence, a.LeaseUntil = nil, nil, nil
-		now := s.now()
+		a.Epoch = 0
 		if err := s.writeAction(tx, a, now); err != nil {
 			return err
 		}
@@ -87,6 +92,7 @@ func (s *SideEffectStore) Abandon(ctx context.Context, act sideeffect.Action, le
 			return err
 		}
 		a.Holder, a.Fence, a.LeaseUntil = nil, nil, nil
+		a.Epoch = 0
 		now := s.now()
 		if err := s.writeAction(tx, a, now); err != nil {
 			return err
@@ -117,6 +123,10 @@ func (s *SideEffectStore) Renew(ctx context.Context, act sideeffect.Action, leas
 			return err
 		}
 		now := s.now()
+		// Confirm（Renew，施加前资格检查）校验执行 epoch 未易主（#347）。
+		if err := s.execEpochErr(tx, ctx, a, now); err != nil {
+			return err
+		}
 		// 过期即资格终止：租约已过期而无人接管时，旧持有者不得复活它。
 		if rr.LeaseUntil == nil || !rr.LeaseUntil.After(now) {
 			return fmt.Errorf("storage: 租约已过期且无人接管——到期即资格终止（要继续做请重新 Acquire）: %w", sideeffect.ErrFenceStale)
@@ -156,6 +166,7 @@ func (s *SideEffectStore) MarkUncertain(ctx context.Context, act sideeffect.Acti
 		a.Status = sideEffectStatusUncertain
 		a.Reason = reason
 		a.Holder, a.Fence, a.LeaseUntil = nil, nil, nil
+		a.Epoch = 0
 		return s.writeAction(tx, a, s.now())
 	})
 }

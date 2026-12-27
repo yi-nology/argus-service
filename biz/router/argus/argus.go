@@ -96,6 +96,8 @@ func Register(r *server.Hertz) {
 	_tasks := root.Group("/tasks", _tasksMw()...)
 	{
 		_taskid := _tasks.Group("/:taskId", _taskidMw()...)
+		_taskid.GET("/events", append(_listtaskeventsMw(), argus.ListTaskEvents)...)
+		_taskid.POST("/handoff", append(_handofftaskMw(), argus.HandoffTask)...)
 		_taskid.GET("/impact", append(_taskimpactMw(), argus.TaskImpact)...)
 		_taskid.GET("/stages", append(_taskstagesMw(), argus.TaskStages)...)
 	}

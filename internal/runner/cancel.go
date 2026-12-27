@@ -28,6 +28,11 @@ var ErrTaskCancelled = errors.New("runner: 任务已被操作员终止")
 // 566 万 tokens 后仍被判 stale）。
 var ErrTaskSuperseded = errors.New("runner: 任务已被同 PR 更晚任务接管")
 
+// ErrExecLeaseLost 本执行体的任务执行租约已失效（V14-b 主动接管 / 失租过期）：
+// 围栏点检查发现执行归属已转移。优雅退场（取消 + 尝试降级落 failed，终态写入
+// 受 epoch 围栏保护 → 主动接管场景零外部写），不硬杀进程。
+var ErrExecLeaseLost = errors.New("runner: 任务执行租约已失效（被接管或过期）")
+
 // steerFireKey 协作中止触发器的 ctx 键（execute 注入）。
 var steerFireKey = ctxscope.NewKey[context.CancelFunc]("argus/runner.steer_fire")
 
@@ -59,6 +64,19 @@ func (r *Runner) checkCancelled(ctx context.Context, task *storage.Task) error {
 		// steer 吸收：先发协作中止，再报终止——下游能区分「被终止」与「进程挂了」。
 		fireSteer(ctx)
 		return ErrTaskCancelled
+	}
+	// V14-b 接管/失租围栏点：执行租约仍归本执行体（holder + epoch 匹配且未过期）？
+	// 主动接管后 holder 清空、epoch 前进；租约过期即失租——都先发协作中止再报
+	// 失租（handleRunFailure 走优雅退场：终态写入被围栏拒绝，零外部写）。
+	// 查询失败 fail-open（与终止检查同纪律：正确性由写面围栏承担）。
+	if task.ExecEpoch > 0 && r.Store.RunnerID != "" {
+		held, lerr := r.Store.ExecLeaseHeld(ctx, task.ID, r.Store.RunnerID, task.ExecEpoch)
+		if lerr != nil {
+			r.Log.Warn("argus.runner.exec_lease_check_failed", "task", task.ID, "error", lerr.Error())
+		} else if !held {
+			fireSteer(ctx)
+			return ErrExecLeaseLost
+		}
 	}
 	// 接管检查（与 poster staleness 门控同判据）：带 head 的在途任务若发现同 PR
 	// 已存在更晚创建的正式任务，立刻返回 ErrTaskSuperseded 提前退出——这是协作

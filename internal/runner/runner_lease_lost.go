@@ -1,0 +1,50 @@
+// runner_lease_lost.go —— V14-b 失租/被接管的优雅退场（不硬杀进程）。
+//
+// 围栏点（checkCancelled）发现执行租约失效后走到这里：不发公告、不投 webhook、
+// 不记终态指标——终态写入只经 FinishTaskFencedWithOpts（status + runner_id +
+// exec_epoch 条件更新）。主动接管场景任务已回 pending 且 epoch 前进，本次写入
+// 必然 fenced（零外部写）；单纯租约过期且未被接管时落 failed（退避后由接管方重跑）。
+package runner
+
+import (
+	"context"
+	"errors"
+
+	"github.com/oagentkit/llm"
+
+	"github.com/yi-nology/argus/internal/storage"
+)
+
+// execLeaseLostReason 失租退场 failed 原因（仅任务仍归本执行体时才会落库）。
+const execLeaseLostReason = "执行权已转移（主动接管或租约过期），本执行体优雅退场；任务将由接管方重跑"
+
+// handleLeaseLostIfNeeded 失租分派：命中 ErrExecLeaseLost 则走优雅退场并返回 true
+// （handleRunFailure 早退，不再落 ErrTaskSuperseded/ctx.Err 分派）。
+func handleLeaseLostIfNeeded(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget, runErr error) bool {
+	if !errors.Is(runErr, ErrExecLeaseLost) {
+		return false
+	}
+	handleExecLeaseLost(r, ctx, task, budget)
+	return true
+}
+
+// handleExecLeaseLost 失租退场的收口：只做带围栏的 failed 降级写入（可被围栏拒绝）。
+func handleExecLeaseLost(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget) {
+	used := 0
+	if budget != nil {
+		used = budget.Used()
+	}
+	r.Log.Warn("argus.runner.exec_lease_lost", "task", task.ID, "epoch", task.ExecEpoch,
+		"action", "优雅退场（取消 + 尝试降级 failed；写面受 epoch 围栏保护）")
+	fenced, err := r.Store.FinishTaskFencedWithOpts(context.WithoutCancel(ctx), task.ID, storage.StatusFailed,
+		"", "", "", execLeaseLostReason, used, 0,
+		storage.FinishOptions{ExecEpoch: task.ExecEpoch})
+	if err != nil {
+		r.Log.Warn("argus.runner.exec_lease_lost_finish_failed", "task", task.ID, "error", err.Error())
+		return
+	}
+	if fenced {
+		r.Log.Warn("argus.runner.finish_fenced", "task", task.ID,
+			"hint", "执行权已转移（接管），失租终态写入被 epoch 围栏拒绝（零外部写）")
+	}
+}

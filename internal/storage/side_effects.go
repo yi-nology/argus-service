@@ -49,6 +49,9 @@ type sideEffectRow struct {
 	Holder      *string    `gorm:"column:holder;size:64"`
 	Fence       *int64     `gorm:"column:fence"`
 	LeaseUntil  *time.Time `gorm:"column:lease_until"`
+	// Epoch 授予执行意图时执行体的执行 epoch（V14-c，#347）：0 = 存量行/
+	// 无执行围栏路径（行为不变）；>0 时 Complete/Renew 校验它未易主。
+	Epoch       int64      `gorm:"column:epoch;not null;default:0"`
 	Result      []byte     `gorm:"column:result"`
 	Reason      string     `gorm:"column:reason"`
 	ReconHolder *string    `gorm:"column:recon_holder;size:64"`
@@ -234,6 +237,7 @@ func (s *SideEffectStore) writeAction(tx *gorm.DB, a *sideEffectRow, now time.Ti
 		"holder":       a.Holder,
 		"fence":        a.Fence,
 		"lease_until":  a.LeaseUntil,
+		"epoch":        a.Epoch,
 		"result":       a.Result,
 		"reason":       a.Reason,
 		"recon_holder": a.ReconHolder,

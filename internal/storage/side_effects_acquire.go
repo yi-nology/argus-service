@@ -70,6 +70,7 @@ func (s *SideEffectStore) Acquire(ctx context.Context, act sideeffect.Action, tt
 			}
 			intentFence := *a.Fence
 			a.Holder, a.Fence, a.LeaseUntil = nil, nil, nil
+			a.Epoch = 0 // 旧意图作废：epoch 绑定随之清除
 			// 意图与资源持有是同一次尝试的两个投影：作废意图时，若资源闸仍是
 			// 这次尝试的那份，一并作废（没人接管时令牌没变，不清的话
 			// 「尝试已转入未知态」在资源侧看不出来）。
@@ -104,6 +105,8 @@ func (s *SideEffectStore) Acquire(ctx context.Context, act sideeffect.Action, tt
 		}
 		a.Status = sideEffectStatusPending
 		a.Holder, a.Fence, a.LeaseUntil = &holder, i64ptr(rr.Fence), &until
+		// Prepare（Acquire）写入当前执行 epoch（#347）：无执行围栏记 0 兼容。
+		a.Epoch = grantEpoch(ctx)
 		if err := s.writeAction(tx, a, now); err != nil {
 			return err
 		}

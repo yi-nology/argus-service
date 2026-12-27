@@ -857,15 +857,33 @@ CREATE TABLE IF NOT EXISTS `review_policy_bindings` (
 CREATE TABLE IF NOT EXISTS `exec_leases` (
     `task_id`    VARCHAR(40)  NOT NULL,
     `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
-    `holder`     VARCHAR(64)  NOT NULL,
-    `epoch`      BIGINT       NOT NULL DEFAULT 1,
-    `expires_at` DATETIME(3)  NOT NULL,
-    `created_at` DATETIME(3)  DEFAULT NULL,
-    `updated_at` DATETIME(3)  DEFAULT NULL,
+    `holder`       VARCHAR(64)  NOT NULL,
+    `epoch`        BIGINT       NOT NULL DEFAULT 1,
+    `handoff_from` VARCHAR(64)  DEFAULT NULL,
+    `handoff_at`   DATETIME(3)  DEFAULT NULL,
+    `expires_at`   DATETIME(3)  NOT NULL,
+    `created_at`   DATETIME(3)  DEFAULT NULL,
+    `updated_at`   DATETIME(3)  DEFAULT NULL,
     PRIMARY KEY (`task_id`),
     INDEX `idx_exec_leases_tenant_id` (`tenant_id`),
     INDEX `idx_exec_leases_expires_at` (`expires_at`)
 );
+
+-- ============================================================
+-- exec_events —— 持久化执行事件（V14-d #348：断连/换副本/重启补读；
+-- 任务级 seq 不跳号，保留口径与 harness 进程内环一致 4096）。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `exec_events` (
+    `task_id`    VARCHAR(40)  NOT NULL,
+    `seq`        BIGINT       NOT NULL,
+    `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `type`       VARCHAR(32)  NOT NULL,
+    `payload`    LONGBLOB,
+    `created_at` DATETIME(3)  DEFAULT NULL,
+    PRIMARY KEY (`task_id`, `seq`),
+    INDEX `idx_exec_events_tenant_id` (`tenant_id`),
+    INDEX `idx_exec_events_created_at` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
 -- sso_ephemerals —— 企业 SSO 一次性状态/换票票据（跨副本共享；多副本必需）。

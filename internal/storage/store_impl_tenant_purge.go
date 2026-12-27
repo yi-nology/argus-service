@@ -44,6 +44,8 @@ var purgeTargets = []string{
 	// 租户数据面：仓登记 / 合并操作 / 修复审批票 / webhook 订阅与投递档案。
 	// V14-a 执行租约（runtime 态随任务清理）。
 	"exec_leases",
+	// V14-d 持久化执行事件（随任务清理；#348）。
+	"exec_events",
 	"tenant_repos", "merge_operations", "fix_approval_tickets",
 	"webhook_subscriptions", "webhook_out_deliveries", "webhook_inbound_payloads",
 }

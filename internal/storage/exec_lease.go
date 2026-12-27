@@ -25,13 +25,18 @@ const ExecLeaseTTL = 2 * time.Minute
 
 // ExecLease 任务执行租约：一任务一行；epoch 每次领取单调递增（僵尸围栏锚）。
 type ExecLease struct {
-	TaskID    string    `gorm:"column:task_id;primaryKey;size:40"`
-	TenantID  string    `gorm:"column:tenant_id;size:64;not null;default:default;index"`
-	Holder    string    `gorm:"column:holder;size:64;not null"`
-	Epoch     int64     `gorm:"column:epoch;not null;default:1"`
-	ExpiresAt time.Time `gorm:"column:expires_at;not null;index"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	TaskID   string `gorm:"column:task_id;primaryKey;size:40"`
+	TenantID string `gorm:"column:tenant_id;size:64;not null;default:default;index"`
+	Holder   string `gorm:"column:holder;size:64;not null"`
+	Epoch    int64  `gorm:"column:epoch;not null;default:1"`
+	// HandoffFrom / HandoffAt 主动接管标记（V14-b）：handoff_at 非空 = 控制面
+	// 已接管作废本租约（holder 清空、epoch 前进）；下一次领取（acquireExecLeaseTx）
+	// 清空标记并换新 holder。旧执行体在续约/围栏点被拒即优雅退场。
+	HandoffFrom string     `gorm:"column:handoff_from;size:64"`
+	HandoffAt   *time.Time `gorm:"column:handoff_at"`
+	ExpiresAt   time.Time  `gorm:"column:expires_at;not null;index"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // TableName exec_leases。
@@ -58,7 +63,11 @@ func acquireExecLeaseTx(tx *gorm.DB, taskID, tenantID, holder string, now time.T
 			"holder":     holder,
 			"epoch":      epoch,
 			"expires_at": now.Add(ExecLeaseTTL),
-			"updated_at": now,
+			// 领取换新 holder：清主动接管标记（V14-b 标记只描述「上一个持有者
+			// 已被接管作废」这一事实，新持有者不再继承）。
+			"handoff_from": "",
+			"handoff_at":   nil,
+			"updated_at":   now,
 		}
 		if err := tx.Model(&ExecLease{}).Where("task_id = ?", taskID).Updates(updates).Error; err != nil {
 			return 0, err

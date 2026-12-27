@@ -223,6 +223,10 @@ type execution struct {
 
 	maxEvents int
 	now       func() time.Time
+	// V14-d 持久化出口（best-effort）：taskID 为空或 sink nil 时跳过。
+	taskID    string
+	sink      EventSink
+	recordCtx context.Context
 
 	mu            sync.Mutex
 	state         State
@@ -284,7 +288,7 @@ func (ex *execution) finish(status plugin.ExecutionStatus, res plugin.Result, er
 	if err == nil && (status == plugin.StatusCompleted || status == plugin.StatusPartial) {
 		evType = EventFinished
 	}
-	ex.appendLocked(evType, nil, nowAt)
+	ev := ex.appendLocked(evType, nil, nowAt)
 	ex.finished = true
 	ex.finishedAt = ex.state.EndedAt
 	for _, t := range ex.timers {
@@ -295,6 +299,7 @@ func (ex *execution) finish(status plugin.ExecutionStatus, res plugin.Result, er
 	ex.cancel = nil
 	close(ex.done)
 	ex.signalLocked()
+	ex.recordLocked(ev)
 	ex.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -320,20 +325,31 @@ func (ex *execution) armTimer(d time.Duration, status plugin.ExecutionStatus, er
 func (ex *execution) publish(typ string, payload []byte) {
 	nowAt := ex.now()
 	ex.mu.Lock()
-	ex.appendLocked(typ, payload, nowAt)
+	ev := ex.appendLocked(typ, payload, nowAt)
 	ex.signalLocked()
+	ex.recordLocked(ev)
 	ex.mu.Unlock()
 }
 
+// recordLocked 持久化事件（V14-d）：best-effort——追加失败不影响环内事件与执行
+// （装配层 sink 记告警），taskID 为空（非任务执行）或无 sink 直接跳过。
+func (ex *execution) recordLocked(ev Event) {
+	if ex.sink == nil || ex.taskID == "" {
+		return
+	}
+	_ = ex.sink.AppendExecEvent(ex.recordCtx, ex.taskID, ev.Type, ev.Payload, ev.At)
+}
+
 // appendLocked 追加事件并按上限环形裁剪：终态事件在尾部，永远不会被裁掉。
-func (ex *execution) appendLocked(typ string, payload []byte, at time.Time) {
+func (ex *execution) appendLocked(typ string, payload []byte, at time.Time) Event {
 	ex.nextSeq++
-	ex.events = append(ex.events, Event{
+	ev := Event{
 		Seq:     ex.nextSeq,
 		Type:    typ,
 		At:      at,
 		Payload: payload,
-	})
+	}
+	ex.events = append(ex.events, ev)
 	if limit := ex.maxEvents; limit > 0 && len(ex.events) > limit {
 		drop := len(ex.events) - limit
 		ex.droppedBefore = ex.events[drop-1].Seq
@@ -341,6 +357,7 @@ func (ex *execution) appendLocked(typ string, payload []byte, at time.Time) {
 		copy(rest, ex.events[drop:])
 		ex.events = rest
 	}
+	return ev
 }
 
 func (ex *execution) signalLocked() {

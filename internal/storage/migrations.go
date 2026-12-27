@@ -92,6 +92,10 @@ func (s *Store) ensureSideEffectTables() error {
 			return err
 		}
 	}
+	// epoch 列存量补齐（V14-c #347）：老库 side_effects 无该列——默认 0 兼容。
+	if err := ensureEpochColumn(s); err != nil {
+		return err
+	}
 	for _, stmt := range rest {
 		if err := s.db.Exec(stmt).Error; err != nil {
 			return fmt.Errorf("storage: side_effect 索引引导失败: %w", err)
@@ -100,55 +104,76 @@ func (s *Store) ensureSideEffectTables() error {
 	return nil
 }
 
-// ensureTenantColumn 探测并补齐一张表的 tenant_id 列（存量库升级面；新库
-// CREATE TABLE 已含本列，探测命中即零成本跳过）。
-func (s *Store) ensureTenantColumn(table string) error {
-	exists := false
+// columnExists 三方言探测表列是否存在（table/column 均为常量调用点）。
+func columnExists(s *Store, table, column string) (bool, error) {
 	switch {
 	case s.isSQLite():
 		rows, err := s.db.Raw("PRAGMA table_info(" + table + ")").Rows()
 		if err != nil {
-			return fmt.Errorf("storage: 探测 %s 列失败: %w", table, err)
+			return false, fmt.Errorf("storage: 探测 %s 列失败: %w", table, err)
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var cid, notnull, pk int
 			var name, typ string
 			var dflt any
-			if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err == nil && name == "tenant_id" {
-				exists = true
+			if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err == nil && name == column {
+				return true, nil
 			}
 		}
+		return false, nil
 	case s.dialect == DialectPostgres:
 		var n int64
 		if err := s.db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS "+
-			"WHERE TABLE_SCHEMA = CURRENT_SCHEMA() AND TABLE_NAME = ? AND COLUMN_NAME = 'tenant_id'",
-			table).Scan(&n).Error; err != nil {
-			return fmt.Errorf("storage: 探测 %s.tenant_id 失败: %w", table, err)
+			"WHERE TABLE_SCHEMA = CURRENT_SCHEMA() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+			table, column).Scan(&n).Error; err != nil {
+			return false, fmt.Errorf("storage: 探测 %s.%s 失败: %w", table, column, err)
 		}
-		exists = n > 0
+		return n > 0, nil
 	default: // MySQL：CURRENT_SCHEMA() 是 PG 专属函数，MySQL 用 DATABASE()。
 		var n int64
 		if err := s.db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS "+
-			"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'tenant_id'",
-			table).Scan(&n).Error; err != nil {
-			return fmt.Errorf("storage: 探测 %s.tenant_id 失败: %w", table, err)
+			"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+			table, column).Scan(&n).Error; err != nil {
+			return false, fmt.Errorf("storage: 探测 %s.%s 失败: %w", table, column, err)
 		}
-		exists = n > 0
+		return n > 0, nil
+	}
+}
+
+// ensureColumn 探测并补齐列（存量库升级面；新库 CREATE TABLE 已含本列即零成本）。
+func ensureColumn(s *Store, table, column, colType string) error {
+	exists, err := columnExists(s, table, column)
+	if err != nil {
+		return err
 	}
 	if exists {
 		return nil
 	}
-	ddl := "ALTER TABLE " + table + " ADD COLUMN tenant_id "
-	if s.isMySQL() {
-		ddl += "VARCHAR(64) NOT NULL DEFAULT 'default'"
-	} else {
-		ddl += "TEXT NOT NULL DEFAULT 'default'"
-	}
+	ddl := "ALTER TABLE " + table + " ADD COLUMN " + column + " " + colType
 	if err := s.db.Exec(ddl).Error; err != nil {
-		return fmt.Errorf("storage: %s 补 tenant_id 列失败: %w", table, err)
+		return fmt.Errorf("storage: %s 补 %s 列失败: %w", table, column, err)
 	}
 	return nil
+}
+
+// ensureTenantColumn 探测并补齐一张表的 tenant_id 列（#87）。
+func (s *Store) ensureTenantColumn(table string) error {
+	colType := "TEXT NOT NULL DEFAULT 'default'"
+	if s.isMySQL() {
+		colType = "VARCHAR(64) NOT NULL DEFAULT 'default'"
+	}
+	return ensureColumn(s, table, "tenant_id", colType)
+}
+
+// ensureEpochColumn 探测并补齐 side_effects.epoch 列（V14-c #347）：存量行
+// 默认 0（无执行围栏语义），新库建表已含。
+func ensureEpochColumn(s *Store) error {
+	colType := "BIGINT NOT NULL DEFAULT 0"
+	if s.isSQLite() {
+		colType = "INTEGER NOT NULL DEFAULT 0"
+	}
+	return ensureColumn(s, "side_effects", "epoch", colType)
 }
 
 // sideEffectDDL 三方言建表/建索引语句（tables 先行，indexes 后置）。
@@ -174,6 +199,7 @@ func sideEffectDDL(d Dialect) (tables, indexes []string) {
 				holder VARCHAR(64) NULL,
 				fence BIGINT NULL,
 				lease_until DATETIME(3) NULL,
+				epoch BIGINT NOT NULL DEFAULT 0,
 				result LONGBLOB NULL,
 				reason TEXT NULL,
 				recon_holder VARCHAR(64) NULL,
@@ -203,6 +229,7 @@ func sideEffectDDL(d Dialect) (tables, indexes []string) {
 				holder VARCHAR(64),
 				fence BIGINT,
 				lease_until TIMESTAMPTZ,
+				epoch BIGINT NOT NULL DEFAULT 0,
 				result BYTEA,
 				reason TEXT,
 				recon_holder VARCHAR(64),
@@ -233,6 +260,7 @@ func sideEffectDDL(d Dialect) (tables, indexes []string) {
 				holder TEXT,
 				fence INTEGER,
 				lease_until DATETIME,
+				epoch INTEGER NOT NULL DEFAULT 0,
 				result BLOB,
 				reason TEXT,
 				recon_holder TEXT,
