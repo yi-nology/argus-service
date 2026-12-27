@@ -3,6 +3,36 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.4.0] — 2026-12-27
+
+### feat: V14 分布式执行三件套（#346/#347/#348）+ 成本配额视图（#354）+ 依赖零 replace（#352）+ 领域文档补齐（#353）
+
+- V14-b 主动接管协议（PR #358，6d566724）：新增 `POST /tasks/:taskId/handoff`（admin + canDecide 档
+  + 仓库维度可见性），单事务把 exec_leases epoch+1、置接管标记（handoff_from/handoff_at）、任务回
+  pending（exec_epoch 同步前进）、artifacts 记 handoff_from/to/epoch/at/reason、释放未核销预算预留；
+  旧执行体在续约/围栏点经 ExecLeaseHeld 检测失租 → 优雅退场（ErrExecLeaseLost + 带 epoch 围栏的
+  failed 降级，不发公告/webhook/效果 Intent，零外部写）；审计落 control_plane_audits + 结构化日志；
+  被动接管（staleAfter 复位重领）语义不变
+- V14-c epoch × Intent 强绑定（821cf369）：side_effects 增 epoch 列（三方言 DDL + 存量库补列，默认 0）；
+  Prepare 写入当前执行 epoch；Confirm/Commit 校验 ctx 执行围栏 + exec_leases 仍归该 epoch 且租约
+  未过期，失配返回 ErrFenceStale（僵尸被拒而非降级）；Abandon/MarkUncertain/ResolveUncertain 对账
+  路径不受影响
+- V14-d 执行事件持久化与断连补读（ec392b3b）：exec_events(task_id, seq, type, payload, created_at)
+  （AutoMigrate / schema.sql / purgeTargets 三面同步，保留口径 4096 与 harness 进程内环一致，任务级
+  seq 单调不跳号）；harness publish/finish best-effort 追加（失败只告警不阻断执行）；读面
+  `GET /tasks/:taskId/events?after=<seq>`（任务读面同档鉴权/租户约束，过旧游标返回 truncated 哨兵，
+  非法 after 400）；进程内 ring 保留为 Watch 实时权威
+- 成本与配额视图读面（PR #356，39503d44）：新增 `GET /usage/cost?month=YYYY-MM`——配额账/实销/
+  预留三账 + repos/bots/workflow_steps 三维明细，口径与既有预算表及 /usage/monthly 一致（wf_step
+  成本权重归因、租户隔离 + 仓库行过滤）；前端 argus-frontend PR #37 新增 /cost 页面展示
+- 上游依赖零 replace（PR #357，b8be1614）：oagentkit/tools 升至 v0.22.1（fork 补丁已上游化为
+  oagentkit/tools#301）并删除 third_party/oagentkit-tools；glebarez/go-sqlite 垫片改为仓内
+  internal/sqlitex（直接建在 modernc.org/sqlite 上的 GORM dialector），删除 third_party/gosqliteshim
+  与 glebarez 依赖；冗余的 apache/thrift 钉版 replace 删除；modcheck 允许清单置空（保留拒绝机制）
+- 领域文档补齐（PR #355，7567c0bf）：新增 docs/guide/review-domain-protocol.md、
+  harness-integration.md、harness-compatibility-matrix.md，docs/README 与 README 挂接入口，
+  协议/状态词表/契约均指向代码单源
+
 ## [v10.3.3] — 2026-12-25
 
 ### fix: 推送/报告/webhook/租户/证据 12 项 + 平台/插件/观测/检索 12 项 + 安全/策略 7 项缺陷清欠（#306–#336）
