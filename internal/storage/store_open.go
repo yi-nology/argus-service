@@ -207,6 +207,8 @@ func autoMigrateModels() []any {
 		&ReviewPolicy{}, &ReviewPolicyVersion{}, &ReviewPolicyBinding{},
 		// V14-a 分布式执行平面：任务执行租约（领取授租 + 心跳续约 + epoch 围栏）。
 		&ExecLease{},
+		// V14-d 执行事件持久化（断连/换副本/重启补读；#348）。
+		&ExecEvent{},
 		// 企业 SSO 一次性状态/换票票据（跨副本共享，多副本登录必需）。
 		&SSOEphemeral{}}
 }

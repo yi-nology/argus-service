@@ -153,7 +153,7 @@ func buildOrchestration(cfg *config.Config, log logx.Logger, store *storage.Stor
 	dispatcher := dispatch.NewDispatcher(reg, log).WithSquads(squads).
 		// V13.1：Harness 登记簿（delegated 走 Start/Result 生命周期；
 		// AgentPlugin 退为兼容适配器，不维护两套执行语义）。
-		WithHarnesses(buildHarnessRegistry(reg, log)).
+		WithHarnesses(buildHarnessRegistry(reg, log, store)).
 		// 技能互斥组模式（#OCR 适配）：exclusive 收口重复技能 / ab 对比评估。
 		WithMutexMode(mutexMode).
 		// 覆盖层接线（v9.4.0 /agents 能力开关）：每次审查读一次 plugin_overrides
@@ -228,10 +228,15 @@ func hasTenantAuditRoute(cfg *config.Config) bool {
 // buildHarnessRegistry 把装配期插件登记为 Harness（V13.1）：delegated/外部
 // 执行体统一走 Start/Get/Watch/Cancel/Result，插件 Invoke 只是兼容适配器。
 // 登记失败不阻断启动（插件仍可走 native Invoke），但会告警。
-func buildHarnessRegistry(reg *dispatch.Registry, log logx.Logger) *harness.Registry {
+func buildHarnessRegistry(reg *dispatch.Registry, log logx.Logger, store *storage.Store) *harness.Registry {
 	hr := harness.NewRegistry()
+	// V14-d 事件持久化出口（#348）：publish 同步 best-effort 落 exec_events。
+	var opts []harness.Option
+	if sink := newHarnessEventSink(store, log); sink != nil {
+		opts = append(opts, harness.WithEventSink(sink))
+	}
 	for _, r := range reg.Snapshot() {
-		if err := hr.Register(r.Manifest.Name, harness.FromPlugin(r.Plugin)); err != nil {
+		if err := hr.Register(r.Manifest.Name, harness.FromPlugin(r.Plugin, opts...)); err != nil {
 			log.Warn("argus.boot.harness_register_failed",
 				"plugin", r.Manifest.Name, "error", err.Error())
 		}

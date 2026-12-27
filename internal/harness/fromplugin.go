@@ -68,6 +68,18 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// EventSink 执行事件持久化出口（V14-d，#348）：进程内环仍是 Watch 实时权威；
+// 持久化供断连重连/换副本/进程重启后补读（GET /tasks/:taskId/events）。
+// 实现方负责任务级单调 seq；返回错误只作观测——publish 不因追加失败阻断执行。
+type EventSink interface {
+	AppendExecEvent(ctx context.Context, taskID, typ string, payload []byte, at time.Time) error
+}
+
+// WithEventSink 注入执行事件持久化出口（nil = 不持久化，仅进程内环）。
+func WithEventSink(sink EventSink) Option {
+	return func(h *PluginHarness) { h.sink = sink }
+}
+
 // WithTimeoutGrace 设置超时后强制收口的宽限期（测试注入短值；<=0 用缺省）。
 func WithTimeoutGrace(d time.Duration) Option {
 	return func(h *PluginHarness) {
@@ -84,6 +96,7 @@ func WithTimeoutGrace(d time.Duration) Option {
 // 不做「尽力而为」。
 type PluginHarness struct {
 	plugin plugin.AgentPlugin
+	sink   EventSink
 
 	maxExecutions  int
 	maxEvents      int
@@ -224,6 +237,10 @@ func (h *PluginHarness) Start(ctx context.Context, req Request) (Handle, error) 
 		cancel:    cancel,
 		maxEvents: h.maxEvents,
 		now:       h.now,
+		taskID:    req.Task.ID,
+		sink:      h.sink,
+		// 持久化用不随调用方取消的 ctx（保留租户等值），断连也把已产生的事件落完。
+		recordCtx: context.WithoutCancel(ctx),
 		state: State{
 			Handle:    Handle{ExecutionID: id, AttemptID: req.AttemptID, SessionID: req.SessionID},
 			Status:    "", // 尚未终态
