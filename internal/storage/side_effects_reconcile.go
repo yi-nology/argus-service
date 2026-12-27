@@ -88,6 +88,7 @@ func (s *SideEffectStore) applyResolution(tx *gorm.DB, a *sideEffectRow, res sid
 	}
 	// 裁决即结论：执行意图与对账占用一并撤销。
 	a.Holder, a.Fence, a.LeaseUntil = nil, nil, nil
+	a.Epoch = 0
 	a.ReconHolder, a.ReconUntil = nil, nil
 	if res.Applied {
 		payload := copyBytes(res.Result.Payload)

@@ -23,7 +23,6 @@ import (
 	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/argus/internal/storage"
-	"github.com/yi-nology/argus/internal/tenant"
 	"github.com/yi-nology/argus/internal/toolpool"
 	"github.com/yi-nology/argus/internal/workflow/requirement"
 )
@@ -36,7 +35,7 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	}
 	// 租户注入（#84/#88）：任务执行全程（记忆索引/知识检索/副作用/计费）按
 	// 任务归属租户走存储谓词与命名空间——ctx 是唯一的贯穿载体。
-	ctx = tenant.NewContext(ctx, task.TenantID)
+	ctx = withTaskExecContext(ctx, task)
 	// 单任务级工作副本克隆失败短路门：避免 5 个注入点重复退避且把降级显式写进报告。
 	ctx = withWorkcopyGate(ctx)
 	// 任务级 trace 根（D2）：HTTP 的 X-Trace-Id 是请求级，串不起跨重试的整次
