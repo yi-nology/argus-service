@@ -241,6 +241,11 @@ func addOpsTickers(ctx context.Context, wm *oekitbootstrap.WorkerManager, sys *S
 			!obs.IsNotExistRefreshErr(err) && !obs.IsIncompleteRefreshErr(err) {
 			log.Warn("argus.boot.eval_metrics_refresh_failed", "error", err.Error())
 		}
+		// V15 #350：Bot 维度 benchmark 指标同 ticker 刷新（缺报告属常态，静默跳过）。
+		if err := obs.RefreshIntelReport(cfg.IntelReportPath); err != nil &&
+			!obs.IsNotExistRefreshErr(err) {
+			log.Warn("argus.boot.intel_metrics_refresh_failed", "error", err.Error())
+		}
 	}
 	refreshEvalMetrics()
 	addTicker(wm, log, "eval-results", 5*time.Minute, func(ctx context.Context) { refreshEvalMetrics() })

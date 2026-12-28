@@ -176,6 +176,10 @@ type Config struct {
 	// eval/results/latest.json）：eval-real 离线落盘，服务侧周期加载暴露
 	// argus_eval_* gauge；文件不存在属常态（该部署未跑过评测），静默跳过。
 	EvalResultsPath string
+	// IntelReportPath V15 Review Intelligence benchmark 报告（ARGUS_INTEL_REPORT_PATH，
+	// 默认 eval/results/intel-latest.json）：make eval-intel/线上跑批落盘，服务侧周期
+	// 加载暴露 argus_eval_bot_* gauge 并作为 runner 风险路由的历史统计来源；缺文件静默。
+	IntelReportPath string
 
 	// WebhookMaxBody Webhook 请求体上限（字节）；默认 1MB。
 	// Hertz WithMaxRequestBodySize + Content-Length 双重防护。

@@ -10,7 +10,7 @@ OEKIT_VER  := github.com/oekit/core/version
 LDFLAGS    := -s -w -X main.version=$(VERSION) -X $(OEKIT_VER).Version=$(VERSION) -X $(OEKIT_VER).BuildCommit=$(GIT_COMMIT) -X $(OEKIT_VER).BuildBranch=$(GIT_BRANCH) -X $(OEKIT_VER).BuildTime=$(BUILD_TIME)
 GOFILES := $(shell find . -name "*.go")
 
-.PHONY: help build run test race vet lint fmt arch arch-baseline cover cover-baseline docs docs-check crossbuild modcheck verify e2e it eval eval-real eval-baseline eval-baseline-real eval-candidates quality-report chaos chaos-container check docker compose-up compose-down k8s-apply deploy-latest clean openapi-gen
+.PHONY: help build run test race vet lint fmt arch arch-baseline cover cover-baseline docs docs-check crossbuild modcheck verify e2e it eval eval-real eval-baseline eval-baseline-real eval-intel eval-candidates quality-report chaos chaos-container check docker compose-up compose-down k8s-apply deploy-latest clean openapi-gen
 
 help:
 	@echo "make build   - 编译二进制（静态，可跨平台）"
@@ -24,6 +24,7 @@ help:
 	@echo "make eval    - golden PR 评测集·打桩回归（编排语义固化，不联网）"
 	@echo "make eval-real - golden PR 评测·真实模型 A/B（ARGUS_EVAL=1，verdict 命中率）"
 	@echo "make eval-baseline - 基准集评测跑批·打桩（P2-02 #25，指标报告样例）"
+	@echo "make eval-intel - Review Intelligence V15 benchmark（#350：≥2 Harness 可复现对比报告）"
 	@echo "make eval-baseline-real - 基准集评测跑批·真实模型（ARGUS_EVAL=1，Precision/Recall/稳定性）"
 	@echo "make eval-candidates - 误报/回归候选清单（Phase 4，人工合入金标准）"
 	@echo "make quality-report - 批次质量环比报告（Phase 4，同口径纪律）"
@@ -155,6 +156,12 @@ eval-real:
 # 分名防覆盖）；指标口径单源见 docs/ops/eval-baseline.md（不联网，CI 常跑）。
 eval-baseline:
 	go test ./test/evalq/ -run TestEvalPipelineStub -count=1 -v
+
+# Review Intelligence V15 benchmark（#350）：固定数据集（eval/intel + eval/golden）
+# 对比 ≥2 Harness 的质量/成本/时延，产出可复现 JSON/Markdown 报告；打桩跑批
+# 校验 fixture（eval/intel/example-report.*）并写 eval/results/intel-stub.*。
+eval-intel:
+	go test ./test/reviewintel/ -count=1 -v
 
 # 基准集评测跑批·真实模型（P2-02，#25）：单发审查 Reviewer 装配真实模型
 # （ARGUS_EVAL=1 + lacus/.env 的 OPENAI_*，形态照 eval-real）；裁决稳定性轮数

@@ -6,7 +6,7 @@
 
 - module: `github.com/yi-nology/argus`
 - go: `1.27.5`
-- internal packages: 80
+- internal packages: 81
 - MCP tools: 24
 - architecture policy: `architecture-policy.yaml`
 
@@ -98,6 +98,7 @@
 | internal/reportview | dispatch, domain, ext:github.com/oagentkit/guardx, plugin, reporttmpl | - |
 | internal/reposettings | severity | - |
 | internal/reviewflow | （无） | Review Workflow 配置契约（V13-a）——schema/DAG/模板零 internal 依赖；Bot 信任锚在 service/runner |
+| internal/reviewintel | evalq, ext:gopkg.in/yaml.v3 | V15 Review Intelligence（#350）——Harness benchmark 数据集/编排/报告（evalq 指标单源）+ 人工反馈统计 + 风险路由选择策略；纯计算层，不直连存储/LLM |
 | internal/rpolicy | severity | ReviewPolicy 审查策略契约（#16 后半 / V13.4）——schema v1 严格解析，词表复用 severity 单源；发布/绑定编排与信任锚在 service/存储层 |
 | internal/runner | archanalysis, argusctx, bot, codeowners, config, dispatch, domain, hprofile, effect, execx, ext:github.com/cloudwego/eino, ext:github.com/oagentkit/guardx, ext:github.com/oagentkit/llm, ext:github.com/oagentkit/obs, ext:github.com/oagentkit/rag, ext:github.com/oagentkit/runtime, ext:github.com/oagentkit/skillkit, ext:github.com/oagentkit/textx, ext:github.com/oagentkit/tools, ext:github.com/oekit/concurrency, ext:github.com/oekit/data, ext:github.com/oekit/logx, ext:github.com/oekit/pkg, ext:github.com/yi-nology/go-git-platform, fixverifier, gitdeepen, impactview, langfuseobs, learning, llmnoop, memorykernel, notify, obs, ocrdeleg, plugin, poster, progress, reportmode, reporttmpl, reportview, reposettings, severity, requirement, reviewflow, rpolicy, sastscan, semsearch, sink, storage, tenant, toolpool, writing, gakloop, platformcheck, webhookout, waitctx | - |
 | internal/sastscan | dispatch, domain, ext:github.com/oagentkit/tools, plugin | - |
