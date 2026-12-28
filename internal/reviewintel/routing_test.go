@@ -1,6 +1,7 @@
 package reviewintel
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -221,7 +222,7 @@ func TestRouteConfigNormalizeAndWeights(t *testing.T) {
 		t.Fatal("clamp01 不符")
 	}
 	// 报告生成时钟可注入（routing 测试顺带覆盖零值场景）
-	rep, err := Run(nil, nil, nil, nil, Options{Now: func() time.Time { return time.Unix(0, 0) }})
+	rep, err := Run(context.Background(), nil, nil, nil, Options{Now: func() time.Time { return time.Unix(0, 0) }})
 	if err == nil || rep != nil {
 		t.Fatalf("非法入参应报错: rep=%v err=%v", rep, err)
 	}
