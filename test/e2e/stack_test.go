@@ -789,6 +789,7 @@ func newStack(t TestingT, opt stackOpts) *stack {
 	service.RegisterLearningsRoutes(h, svc)
 	service.RegisterWebhookInboundRoutes(h, svc)
 	service.RegisterFindingsAttributionRoutes(h, svc)
+	service.RegisterFeedbackRoutes(h, svc)
 	service.RegisterTelemetryRoutes(h, svc)
 	service.RegisterPlatformsRoutes(h, svc)
 	service.RegisterAuthManageRoutes(h, svc)

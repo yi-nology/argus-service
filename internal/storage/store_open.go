@@ -211,7 +211,9 @@ func autoMigrateModels() []any {
 		// V14-d 执行事件持久化（断连/换副本/重启补读；#348）。
 		&ExecEvent{},
 		// 企业 SSO 一次性状态/换票票据（跨副本共享，多副本登录必需）。
-		&SSOEphemeral{}}
+		&SSOEphemeral{},
+		// V15 误报反馈账本（#350；人工标注入库，供 Bot 评测/风险路由消费）。
+		&FindingFeedback{}}
 }
 
 // autoMigrateAll 全表 AutoMigrate + MySQL LONGTEXT 升级（迁移租约内执行）。

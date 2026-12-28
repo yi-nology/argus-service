@@ -107,6 +107,7 @@ func requiredRegistrationScope(method, path string) (string, bool) {
 		"/workflows", "/workflow-templates",
 		"/harness-profiles",
 		"/review-policies", "/repo-policy",
+		"/feedback", // V15 误报反馈：读=read、写（提交/删除）=admin
 	) {
 		return readOrAdminByMethod(method), true
 	}

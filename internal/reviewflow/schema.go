@@ -32,6 +32,8 @@ const (
 	MaxEvents = 16
 	// MaxTriggerValueBytes 单个条件值上限。
 	MaxTriggerValueBytes = 512
+	// MaxCandidates 单步风险路由候选 Bot 上限（V15）。
+	MaxCandidates = 8
 )
 
 // Config 工作流配置（schema v1）。步骤按 needs 组成 DAG。
@@ -53,6 +55,40 @@ type Step struct {
 	Needs      []string `json:"needs,omitempty"`
 	InputFrom  []string `json:"input_from,omitempty"` // 仅 cross_review：读取哪些步骤的 findings
 	When       When     `json:"when,omitempty"`
+	// Candidates 风险路由候选 Bot slug 列表（V15；bot 必须在列，且恒为默认回落：
+	// 生效顺序以 bot 打头，其余按配置顺序）。为空 = 单 Bot 既有行为（向后兼容）。
+	Candidates []string `json:"candidates,omitempty"`
+	// RoutePolicy 步骤级风险路由策略覆盖（V15；仅配置 candidates 时允许）。
+	RoutePolicy *RoutePolicy `json:"route_policy,omitempty"`
+}
+
+// RoutePolicy 步骤级风险路由策略（V15）：基于历史 benchmark 报告 + 线上反馈
+// 统计对 candidates 排序选优；未配置字段沿用 reviewintel 缺省策略。
+type RoutePolicy struct {
+	// RiskLevel 固定风险档（low|medium|high）；空 = 按运行期影响面风险。
+	RiskLevel string `json:"risk_level,omitempty"`
+	// MaxCostUSD >0 时过滤平均成本高于上限的候选。
+	MaxCostUSD float64 `json:"max_cost_usd,omitempty"`
+	// MinAccuracy >0 时过滤 verdict 准确率低于下限的候选。
+	MinAccuracy float64 `json:"min_accuracy,omitempty"`
+	// MinCases 历史样本数下限（0 = 沿用缺省 1）。
+	MinCases int `json:"min_cases,omitempty"`
+	// FeedbackWeight 线上人工反馈误报率混入权重 [0,1]；nil = 沿用缺省。
+	FeedbackWeight *float64 `json:"feedback_weight,omitempty"`
+	// Weights 显式评分权重（配置后对所有风险档统一生效）。
+	Weights *RouteWeights `json:"weights,omitempty"`
+}
+
+// RouteWeights 风险路由评分权重（非负）。
+type RouteWeights struct {
+	Accuracy      float64 `json:"accuracy"`
+	FalsePositive float64 `json:"false_positive"`
+	Cost          float64 `json:"cost"`
+	Latency       float64 `json:"latency"`
+}
+
+func (w RouteWeights) sum() float64 {
+	return w.Accuracy + w.FalsePositive + w.Cost + w.Latency
 }
 
 // When 确定性条件：同类型值 OR；类型间由 Match 控制——

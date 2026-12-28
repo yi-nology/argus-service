@@ -489,6 +489,8 @@ func registerCustom(h *server.Hertz, store *storage.Store, cfg *config.Config, s
 	service.RegisterTaskRunRoutes(h, svc)
 	service.RegisterWebhookInboundRoutes(h, svc)
 	service.RegisterFindingsAttributionRoutes(h, svc)
+	// V15 误报反馈闭环（#350）：标注提交/查询/删除。
+	service.RegisterFeedbackRoutes(h, svc)
 	service.RegisterTelemetryRoutes(h, svc)
 	// v8.11.0 平台账户管理面（/platforms CRUD + 连接测试）。
 	service.RegisterPlatformsRoutes(h, svc)
