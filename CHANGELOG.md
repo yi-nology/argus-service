@@ -3,6 +3,21 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.5.1] — 2026-12-28
+
+### fix: 接管后执行体自保续期 + 同进程重领避让 + 失租统一收口（#366）
+
+- 根因（主动接管实弹抓到的组合缺陷）：运行中任务被主动接管后同副本立即重领，旧执行体先退出使它掉出上游 `worker.Pool` 的续期集（`oagentkit/queue#208`，已另发 v0.13.8 修复）；新执行体租约/心跳停止续期 → 到期自我围栏 → stale 复位循环 → 任务 failed。本版在 argus 侧**独立自保**（不依赖升级 `oagentkit/queue`，仍 v0.13.3）。
+- 执行体自保续期（PR #373，ff43458d）：execute 生命周期内周期调用 `storage.RenewExecLease`，按 task_id + holder + epoch + 未过期守卫只续仍持有的租约，同事务续心跳与预算预留；失租（接管 / epoch 前进 / 过期）即停止，不续死租。
+- 同进程重领避让：Store 记录本进程在跑 taskID 引用计数，`ClaimNextPending` 排除这些任务——旧执行体未退场前本进程不重领，留给其它副本或等旧执行体退场。
+- 失租统一收口：`handleRunFailure` 在回队/steered 分支前以 `ExecLeaseHeld` 兜底判定，运行中被接管（含下游 steer 取消吞掉错误）统一走 `exec_lease_lost` / `finish_fenced`，日志 cause 与 steered 词表区分；`OnStage` 遇 `ErrExecLeaseLost` 取消阶段并带出错误。
+- 死信文案：带接管审计（`handoff_at`）的任务多次重领失败时，原因如实指向「主动接管后多次重领仍未完成」。
+- 架构阈值收束（5a48f0e5）：活跃登记与自保续期改为包级函数（不新增 `Store` 方法，god-object 阈值 25）；`runner_impl_execute.go` 收纳入 400 行内。
+- 回归测试：storage 三测 + runner 两测（旧执行体阻塞 LLM + 接管 + 同进程避让/重领 + 旧执行体先退场，断言新执行体续租不断、任务 done、公告仅一次）。
+- 说明：20 环境接管场景实弹复测本版未做（以本地回归测试 + 全量 CI 为准）。
+
+关联问题单：yi-nology/argus-service#366、oagentkit/queue#208。
+
 ## [v10.5.0] — 2026-12-28
 
 ### feat: V15 Review Intelligence 切片 1/2（#350）+ V14 双副本实弹验收（#349）+ 双真实 Harness 同 MR 实弹（#351）
@@ -35,7 +50,7 @@
 
 ### fix: execpolicy 引号混合转义命令名绕过回归修复（#360）+ 函数级 diff 工作副本读取守卫（#361）
 
-- execpolicy 内层 innerBasenameVerdict 按 Word 的每个 part 静态重建 shell 展开后的命令名（Lit 消去反斜杠转义、SglQuoted 原样、DblQuoted 减 \$ \` " 与 \\），动态 part fail-closed 抬到 Prompt；v10.4.0 回归的引号混合绕过（`'r'\m` / `"r"\m` / `'ch'\mod`）重新被拒绝（PR #362，6ea1bd4d）
+- execpolicy 内层 innerBasenameVerdict 按 Word 的每个 part 静态重建 shell 展开后的命令名（Lit 消去反斜杠转义、SglQuoted 原样、DblQuoted 减 \$ ` " 与 \\），动态 part fail-closed 抬到 Prompt；v10.4.0 回归的引号混合绕过（`'r'\m` / `"r"\m` / `'ch'\mod`）重新被拒绝（PR #362，6ea1bd4d）
 - impactview 函数级 diff 工作副本侧 diskScriptFuncs 改走有界读取 readDiskScript：先 Lstat 判常规文件（不跟随 symlink）再按 maxScriptReadBytes 上限读取 + LimitReader 兜底，非常规/超限落降级 note（PR #363，5a97dca5）
 
 关联问题单：yi-nology/argus-service#360、yi-nology/argus-service#361。
