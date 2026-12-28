@@ -13,10 +13,13 @@ package storage
 // 的写面仍由 epoch 围栏拒绝——租约管「该不该继续跑」，围栏管「能不能写」。
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // ExecLeaseTTL 执行租约 TTL：worker 心跳周期（15~30s 级）按 TTL/3 续约，TTL 给
@@ -99,6 +102,52 @@ func renewExecLeasesFor(db *gorm.DB, holder string, taskIDs []string, now time.T
 		Where("holder = ? AND task_id IN ? AND expires_at > ?", holder, taskIDs, now).
 		Update("expires_at", now.Add(ExecLeaseTTL))
 	return res.RowsAffected, res.Error
+}
+
+// RenewExecLease 单执行体自保续期（#366）：执行体在自己的生命周期内按周期调用，
+// 只续「本执行体仍持有」的租约——task_id + holder + epoch 匹配且未过期。被接管
+// （holder 清空、epoch 前进）或租约过期时返回 held=false 且不续（不帮死租/新租续命）。
+// 续约成功时同事务续任务行 heartbeat_at（status=running + runner_id + exec_epoch
+// 同锚）与预算预留，与 TouchHeartbeatsFor 同点保活；不依赖 worker 池的在途集合。
+func (s *Store) RenewExecLease(ctx context.Context, taskID string, epoch int64) (bool, error) {
+	return renewExecLease(s, ctx, taskID, epoch)
+}
+
+// renewExecLease 的包级实现（转发壳见 RenewExecLease）。
+func renewExecLease(s *Store, ctx context.Context, taskID string, epoch int64) (bool, error) {
+	if s == nil || taskID == "" || epoch <= 0 || s.RunnerID == "" {
+		return false, nil
+	}
+	ctx = tenant.WithoutScope(ctx)
+	var held bool
+	err := s.withWrite(func() error {
+		now := time.Now()
+		res := s.db.WithContext(ctx).Model(&ExecLease{}).
+			Where("task_id = ? AND holder = ? AND epoch = ? AND expires_at > ?", taskID, s.RunnerID, epoch, now).
+			Updates(map[string]any{"expires_at": now.Add(ExecLeaseTTL), "updated_at": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil // 失租（被接管/epoch 前进/已过期）：不续
+		}
+		hb := s.db.WithContext(ctx).Model(&Task{}).
+			Where("id = ? AND status = ? AND runner_id = ? AND exec_epoch = ?",
+				taskID, StatusRunning, s.RunnerID, epoch).
+			Update("heartbeat_at", now)
+		if hb.Error != nil {
+			return hb.Error
+		}
+		if hb.RowsAffected == 0 {
+			return nil // 任务行已不归本执行（终态/接管）：本次不当作持有
+		}
+		if err := s.renewTaskReservations(ctx, []string{taskID}, now); err != nil {
+			return err
+		}
+		held = true
+		return nil
+	})
+	return held, err
 }
 
 // releaseExecLease 任务终态后释放租约（尽力而为：终态已由 epoch 围栏把关，释放

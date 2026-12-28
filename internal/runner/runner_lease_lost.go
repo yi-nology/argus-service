@@ -28,13 +28,31 @@ func handleLeaseLostIfNeeded(r *Runner, ctx context.Context, task *storage.Task,
 	return true
 }
 
+// leaseLost 本执行体的执行租约是否已失效（#366 兜底判据）：只读 ExecLeaseHeld。
+// 查询失败 fail-open 返回 false（与 checkCancelled 同纪律：正确性由写面围栏
+// 承担，这里只决定观测/收口走哪条路）；ctx 可能已被 steer 取消，查询用
+// WithoutCancel。
+func leaseLost(r *Runner, ctx context.Context, task *storage.Task) bool {
+	if r == nil || r.Store == nil || task == nil || task.ExecEpoch <= 0 || r.Store.RunnerID == "" {
+		return false
+	}
+	held, err := r.Store.ExecLeaseHeld(context.WithoutCancel(ctx), task.ID, r.Store.RunnerID, task.ExecEpoch)
+	if err != nil {
+		r.Log.Warn("argus.runner.exec_lease_check_failed", "task", task.ID, "error", err.Error())
+		return false
+	}
+	return !held
+}
+
 // handleExecLeaseLost 失租退场的收口：只做带围栏的 failed 降级写入（可被围栏拒绝）。
+// 接管场景的取消原因独立记为 exec_lease_lost，与 steered 词表区分（#366）。
 func handleExecLeaseLost(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget) {
 	used := 0
 	if budget != nil {
 		used = budget.Used()
 	}
 	r.Log.Warn("argus.runner.exec_lease_lost", "task", task.ID, "epoch", task.ExecEpoch,
+		"cause", "exec_lease_lost",
 		"action", "优雅退场（取消 + 尝试降级 failed；写面受 epoch 围栏保护）")
 	fenced, err := r.Store.FinishTaskFencedWithOpts(context.WithoutCancel(ctx), task.ID, storage.StatusFailed,
 		"", "", "", execLeaseLostReason, used, 0,

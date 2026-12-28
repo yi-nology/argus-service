@@ -15,6 +15,11 @@ import (
 
 const deadLetterFailReason = "任务多次异常中断（疑似进程 OOM 或运行超时），已停止自动重试；请检查 PR 规模与服务日志后手动重审"
 
+// deadLetterHandoffFailReason 主动接管后的死信原因（#366）：任务带接管审计
+// （artifacts handoff_at）且接管后多次重领仍心跳失联到上限——失败根因不是
+// OOM/超时，如实指向接管后重领未完成，避免误导排查方向。
+const deadLetterHandoffFailReason = "任务在主动接管后多次重领仍未完成（心跳失联复位达上限），已停止自动重试；请检查接管方副本日志与资源后手动重审"
+
 // resetRunningToPending 的包级实现（转发壳见原文件）：兼容入口按默认上限隔离毒任务。
 func resetRunningToPending(s *Store, ctx context.Context, staleAfter time.Duration) (int64, error) {
 	requeued, _, err := resetRunningToPendingWithLimit(s, ctx, staleAfter, DefaultMaxReclaims)
@@ -33,7 +38,7 @@ func resetRunningToPendingWithLimit(s *Store, ctx context.Context, staleAfter ti
 		cutoff := now.Add(-staleAfter)
 		var rows []Task
 		if err := s.db.WithContext(ctx).Model(&Task{}).
-			Select("id", "attempt").
+			Select("id", "attempt", "artifacts_json").
 			Where("status = ? AND (heartbeat_at IS NULL OR heartbeat_at < ?)", StatusRunning, cutoff).
 			Find(&rows).Error; err != nil {
 			return err
@@ -44,13 +49,17 @@ func resetRunningToPendingWithLimit(s *Store, ctx context.Context, staleAfter ti
 			var updates map[string]any
 			isDead := maxAttempts > 0 && nextAttempt >= maxAttempts
 			if isDead {
+				reason := deadLetterFailReason
+				if DecodeJSONMap(row.ArtifactsJSON)[ArtifactHandoffAt] != "" {
+					reason = deadLetterHandoffFailReason
+				}
 				updates = map[string]any{
 					"status":        StatusFailed,
 					"attempt":       nextAttempt,
 					"runner_id":     "",
 					"next_retry_at": nil,
 					"finished_at":   &now,
-					"fail_reason":   deadLetterFailReason,
+					"fail_reason":   reason,
 				}
 			} else {
 				updates = map[string]any{
@@ -163,12 +172,19 @@ func claimNextPending(s *Store, ctx context.Context) (*Task, bool, error) {
 	var claimed *Task
 	err := s.withWrite(func() error {
 		const maxAttempts = 3
+		// #366 同进程重领避让：本进程仍有旧执行体未退场的任务不参与本轮认领
+		// （任务保持 pending，留给其它副本或等旧执行体退场后由本进程再领）。
+		activeExec := s.activeExecTaskIDs()
 		return s.quietDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			for range maxAttempts {
 				var t Task
 				// 优先级队列（v3.40.0）：人类在等的任务（评论重审/API 手工）先于
 				// poller 批量；同优先级保持 FIFO
-				q := tx.Where("status = ?", StatusPending).Order("priority DESC, created_at ASC, id ASC")
+				q := tx.Where("status = ?", StatusPending)
+				if len(activeExec) > 0 {
+					q = q.Where("id NOT IN ?", activeExec)
+				}
+				q = q.Order("priority DESC, created_at ASC, id ASC")
 				if !s.isSQLite() {
 					q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 				}

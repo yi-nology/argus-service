@@ -35,6 +35,10 @@ type Store struct {
 	// fencing token；Open 的 PG 分支装配并 Migrate；nil = 手写 leader_leases
 	// 路径——SQLite/MySQL 保留）。leader_leases 表在 PG 遗留一版只读后退役。
 	pgLease *pglease.PGLeaseStore
+	// execActiveMu 保护 execActive：本进程仍在执行的任务 ID 引用计数
+	// （#366 同进程重领避让，见 exec_active.go）。
+	execActiveMu sync.Mutex
+	execActive   map[string]int
 }
 
 // instanceID 本实例唯一身份：RunnerID 优先，未装配时惰性生成进程内唯一 ID

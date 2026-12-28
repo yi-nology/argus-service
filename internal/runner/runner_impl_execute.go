@@ -33,6 +33,10 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	if err != nil {
 		return fmt.Errorf("runner: 任务 %s 不存在: %w", taskID, err)
 	}
+	// #366 同进程重领避让：本执行体存活期间登记 taskID，ClaimNextPending 排除
+	// 该任务——接管后本进程不会立即重领同一任务，留给其它副本或等旧执行体退场。
+	r.Store.BeginTaskExecution(task.ID)
+	defer r.Store.EndTaskExecution(task.ID)
 	// 租户注入（#84/#88）：任务执行全程（记忆索引/知识检索/副作用/计费）按
 	// 任务归属租户走存储谓词与命名空间——ctx 是唯一的贯穿载体。
 	ctx = withTaskExecContext(ctx, task)
@@ -56,6 +60,10 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	// 下游可用 gakloop.IsSteered 区分「被终止/接管」与「用户取消/进程停机」。
 	ctx, steerFire := gakloop.Signal(ctx)
 	ctx = withSteerFire(ctx, steerFire)
+	// #366 执行体自保续期：执行体生命周期内自行续心跳/执行租约，不把续期完全
+	// 寄托在 worker 池的在途集合；失租即停，不续死租。
+	stopRenew := startExecLeaseRenewer(r, ctx, task)
+	defer stopRenew()
 
 	// Budget 闸后创建（Phase1①）：可能仍为 nil（panic 发生在闸前），失败收尾
 	// 路径必须 nil 守卫。
@@ -238,6 +246,14 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		if ferr != nil {
 			r.Log.Warn("argus.runner.finish_failed", "task", task.ID, "error", ferr.Error())
 		}
+		return
+	}
+	// #366 运行中被接管后旧执行体的统一收口：下游在途调用可能被 steer 协作中止
+	// 吞成 steer/ctx 取消错误（未透出 ErrExecLeaseLost），这里以「执行租约是否
+	// 仍归本执行体」兜底判定——失租一律走 exec_lease_lost / finish_fenced 收口，
+	// 不再掉进 steered 词表或 ctx.Err 回队分支。
+	if leaseLost(r, ctx, task) {
+		handleExecLeaseLost(r, ctx, task, budget)
 		return
 	}
 	if ctx.Err() != nil {
