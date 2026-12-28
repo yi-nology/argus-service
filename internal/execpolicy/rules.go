@@ -44,32 +44,117 @@ func basenameForbidden(name string) cmdpolicy.Verdict {
 }
 
 // innerBasenameVerdict 用 mvdan AST 遍历 `-c` 脚本的每个命令调用，对命令名
-// 做与宿主侧相同的 basename 归一化检查。动态命令名（`$CMD` 等）取不到字面，
-// 交给 cmdpolicy 的 Dynamic/Prompt 下限处理。
+// 做与宿主侧相同的 basename 归一化检查。命令名按 Word 的每个 part 静态重建
+// （#360：'r'\m、"r"\m 这类引号混合转义词 Word.Lit() 为空串，曾整条跳过），
+// 出现动态 part（$CMD 等）按 fail-closed 抬到 Prompt（enforce 下拒绝）。
 func innerBasenameVerdict(script string) (cmdpolicy.Verdict, error) {
 	f, err := syntax.NewParser().Parse(strings.NewReader(script), "shell -c")
 	if err != nil {
 		return cmdpolicy.Verdict{}, fmt.Errorf("shell -c 脚本 AST 解析失败: %w", err)
 	}
 	var hit string
+	dynamic := false
 	syntax.Walk(f, func(node syntax.Node) bool {
 		call, ok := node.(*syntax.CallExpr)
 		if !ok || len(call.Args) == 0 {
 			return true
 		}
-		name := call.Args[0].Lit()
-		if name == "" {
+		name, static := staticWordValue(call.Args[0])
+		if !static {
+			dynamic = true
 			return true
 		}
-		if hit == "" && dangerousBasename(name) {
+		if hit == "" && dangerousExpandedBasename(name) {
 			hit = name
 		}
 		return true
 	})
-	if hit == "" {
-		return cmdpolicy.Verdict{Decision: cmdpolicy.DecisionAllow}, nil
+	if hit != "" {
+		return basenameForbidden(hit), nil
 	}
-	return basenameForbidden(hit), nil
+	if dynamic {
+		return dynamicNameVerdict(), nil
+	}
+	return cmdpolicy.Verdict{Decision: cmdpolicy.DecisionAllow}, nil
+}
+
+// dynamicNameVerdict 命令名含动态展开（$VAR/$(...) 等）取不到字面：判不了就
+// 不静默放行，抬到 Prompt（enforce 下由 CheckArgv 拒绝）。
+func dynamicNameVerdict() cmdpolicy.Verdict {
+	return cmdpolicy.Verdict{
+		Decision:      cmdpolicy.DecisionPrompt,
+		Rule:          "prompt-dynamic-name",
+		Justification: "shell -c 内层命令名含动态展开（$VAR/$(...) 等），字面不可判定",
+		Matched:       1,
+	}
+}
+
+// staticWordValue 静态重建命令词按 POSIX shell 语义展开后的字面值（#360）：
+//   - Lit：未引号段，反斜杠转义任意字符（\m → m）；
+//   - SglQuoted：原样（单引号内反斜杠是字面量）；$'...' 含 ANSI-C 转义不做
+//     静态解码 → 按动态处理；
+//   - DblQuoted：逐 part，Lit 只按双引号规则反转义（\$ \` \" \\ 续行）；
+//   - 其余 part（ParamExp/CmdSubst/ArithmExp/ProcSubst/ExtGlob/BraceExp）→ 动态。
+//
+// 返回 ("", false) 表示命令名含动态展开，判不了。
+func staticWordValue(w *syntax.Word) (string, bool) {
+	if w == nil {
+		return "", false
+	}
+	var b strings.Builder
+	for _, part := range w.Parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			b.WriteString(unescapeShellWord(p.Value))
+		case *syntax.SglQuoted:
+			if p.Dollar {
+				return "", false // $'...' 的 ANSI-C 转义不静态解码
+			}
+			b.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			if !writeDblQuoted(&b, p) {
+				return "", false
+			}
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
+// writeDblQuoted 追加双引号段的静态展开值；含动态展开返回 false。
+func writeDblQuoted(b *strings.Builder, q *syntax.DblQuoted) bool {
+	for _, part := range q.Parts {
+		lit, ok := part.(*syntax.Lit)
+		if !ok {
+			return false
+		}
+		b.WriteString(unescapeDblQuotedLit(lit.Value))
+	}
+	return true
+}
+
+// unescapeDblQuotedLit 双引号内只在 \$ \` \" \\ 处消去反斜杠，其余反斜杠
+// 按字面保留（"\r" 展开是 \r 而不是 r）。续行（反斜杠+换行）由 mvdan 解析器
+// 在 AST 阶段已消去，这里无需处理。
+func unescapeDblQuotedLit(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			switch s[i+1] {
+			case '$', '`', '"', '\\':
+				b.WriteByte(s[i+1])
+				i++
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // policy 是加载期已自检的前缀规则集（构造后只读，可并发共享）。
