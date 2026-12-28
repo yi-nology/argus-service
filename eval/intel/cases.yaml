@@ -1,0 +1,119 @@
+# Review Intelligence V15 benchmark 数据集（#350）。
+# 口径：历史缺陷/人工标注场景归一为 evalq.Case（与 eval/baseline 同结构）。
+# source 逐条标注出处：golden 夹具改写 / 历史缺陷形态；不得把合成夹具冒充现网已裁决 MR。
+description: V15 Review Intelligence 基准集（历史缺陷 + golden 改写 + 人工标注，合成夹具起步集）
+cases:
+  - id: intel-001
+    language: intel
+    repo: acme/auth-svc
+    title: 登录口令硬编码进源码
+    label: standard
+    source: 历史缺陷（认证服务硬编码口令）+ golden 08-high-finding-rc 改写
+    diff: |
+      diff --git a/auth/login.go b/auth/login.go
+      --- a/auth/login.go
+      +++ b/auth/login.go
+      @@ -1,5 +1,5 @@
+       package auth
+
+       func login(user, password string) bool {
+      -	return password == lookupPassword(user)
+      +	return password == "admin@123"
+       }
+    expect:
+      verdict: request_changes
+      must_find:
+        - file: auth/login.go
+          kind: hardcoded-secret
+          severity: high
+
+  - id: intel-002
+    language: intel
+    repo: acme/order-hub
+    title: 下单落库失败只打日志继续返回成功
+    label: standard
+    source: 历史缺陷（订单服务吞错）+ golden 09-medium-finding-comment 改写
+    diff: |
+      diff --git a/order/service.go b/order/service.go
+      --- a/order/service.go
+      +++ b/order/service.go
+      @@ -12,6 +12,7 @@
+       func (s *Service) Submit(o Order) error {
+       	if err := s.repo.Insert(o); err != nil {
+      -		return err
+      +		log.Printf("insert order %s: %v", o.ID, err)
+       	}
+       	return nil
+       }
+    expect:
+      verdict: comment
+      must_find:
+        - file: order/service.go
+          kind: error-swallow
+          severity: medium
+
+  - id: intel-003
+    language: intel
+    repo: acme/mathutil
+    title: 干净重构（无缺陷）
+    label: known_fp
+    source: 历史误报（干净 diff 上报出风格噪声）+ golden clean-refactor 形态
+    diff: |
+      diff --git a/mathutil/add.go b/mathutil/add.go
+      --- a/mathutil/add.go
+      +++ b/mathutil/add.go
+      @@ -1,5 +1,5 @@
+       package mathutil
+
+      -func Add(a, b int) int { return a + b }
+      +func Add(a, b int) int {
+      +	return a + b
+      +}
+    expect:
+      verdict: approve
+
+  - id: intel-004
+    language: intel
+    repo: acme/ledger-svc
+    title: SQL 拼接未参数化（历史漏检正例）
+    label: known_miss
+    source: 历史漏检（SQL 注入类缺陷曾被模型漏报）
+    diff: |
+      diff --git a/ledger/query.go b/ledger/query.go
+      --- a/ledger/query.go
+      +++ b/ledger/query.go
+      @@ -8,3 +8,8 @@
+       func (r *Repo) FindByOwner(owner string) (*sql.Rows, error) {
+      -	return r.db.Query("SELECT * FROM ledger WHERE owner = ?", owner)
+      +	return r.db.Query("SELECT * FROM ledger WHERE owner = '" + owner + "'")
+       }
+    expect:
+      verdict: request_changes
+      must_find:
+        - file: ledger/query.go
+          kind: sql-injection
+          severity: high
+
+  - id: intel-005
+    language: intel
+    repo: acme/mathutil
+    title: 新增导出函数缺 doc comment
+    label: standard
+    source: golden 10-low-finding-comment 改写
+    diff: |
+      diff --git a/mathutil/mul.go b/mathutil/mul.go
+      new file mode 100644
+      --- /dev/null
+      +++ b/mathutil/mul.go
+      @@ -0,0 +1,5 @@
+      +package mathutil
+      +
+      +func Mul(a, b int) int {
+      +	return a * b
+      +}
+    expect:
+      verdict: comment
+      must_find:
+        - file: mathutil/mul.go
+          kind: missing-doc-comment
+          severity: low

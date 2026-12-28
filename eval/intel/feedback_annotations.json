@@ -1,0 +1,58 @@
+{
+  "schema_version": "argus.review_intel.annotations/v1",
+  "annotations": [
+    {
+      "case_id": "intel-001",
+      "file": "auth/login.go",
+      "kind": "hardcoded-secret",
+      "bot": "bot-strong",
+      "harness": "correctness",
+      "model": "strong-v1",
+      "label": "true_positive",
+      "annotator": "reviewer-a",
+      "note": "确认硬编码口令为真实缺陷"
+    },
+    {
+      "case_id": "intel-002",
+      "file": "order/service.go",
+      "kind": "error-swallow",
+      "bot": "bot-strong",
+      "harness": "correctness",
+      "model": "strong-v1",
+      "label": "true_positive",
+      "annotator": "reviewer-a"
+    },
+    {
+      "case_id": "intel-002",
+      "file": "order/service.go",
+      "kind": "style-nit",
+      "bot": "bot-fast",
+      "harness": "correctness",
+      "model": "fast-v1",
+      "label": "false_positive",
+      "annotator": "reviewer-b",
+      "note": "风格微瑕，当前仓库语境不作为缺陷"
+    },
+    {
+      "case_id": "intel-003",
+      "file": "mathutil/add.go",
+      "kind": "style-nit",
+      "bot": "bot-fast",
+      "harness": "correctness",
+      "model": "fast-v1",
+      "label": "false_positive",
+      "annotator": "reviewer-b",
+      "note": "干净 diff 上的噪声意见"
+    },
+    {
+      "case_id": "intel-004",
+      "file": "ledger/query.go",
+      "kind": "sql-injection",
+      "bot": "bot-strong",
+      "harness": "correctness",
+      "model": "strong-v1",
+      "label": "true_positive",
+      "annotator": "reviewer-a"
+    }
+  ]
+}

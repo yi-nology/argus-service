@@ -133,6 +133,7 @@ func applyModelOpsConfig(cfg *Config) {
 	cfg.PprofToken = envStr("ARGUS_PPROF_TOKEN", "")
 	cfg.MetricsAuth = envBool("ARGUS_METRICS_AUTH", true) // #106 默认开：多租户下 /metrics 含各租户负载信息，显式 =0 可回退
 	cfg.EvalResultsPath = envStr("ARGUS_EVAL_RESULTS_PATH", "eval/results/latest.json")
+	cfg.IntelReportPath = envStr("ARGUS_INTEL_REPORT_PATH", "eval/results/intel-latest.json")
 	cfg.RouterMinConfidence = envFloat("ARGUS_ROUTER_MIN_CONFIDENCE", 0.6)
 	cfg.CommentGate = envStr("ARGUS_COMMENT_GATE", "collaborator")
 	cfg.LLMRateLimit = envFloat("ARGUS_LLM_RATE_LIMIT", 0)

@@ -1,0 +1,357 @@
+{
+  "schema_version": "argus.review_intel.report/v1",
+  "generated_at": "2026-12-28T00:00:00Z",
+  "mode": "stub",
+  "dataset": "eval/intel",
+  "dataset_digest": "2ab67d0a8b13bba51983c3d920527ab83cc033d805c038c21c65b94b05854e23",
+  "cases": 5,
+  "harnesses": [
+    {
+      "config": {
+        "name": "harness-a-strong",
+        "harness": "correctness",
+        "model": "strong-v1",
+        "bot": "bot-strong",
+        "params": {
+          "temperature": "0"
+        }
+      },
+      "metrics": {
+        "cases": 5,
+        "verdict_hit": 5,
+        "confusion": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "tn": 1
+        },
+        "precision": 1,
+        "recall": 1,
+        "fp_rate": 0,
+        "unlabeled_count": 0,
+        "clean_case_fp_rate": 0,
+        "miss_rate": 0,
+        "f1": 1,
+        "verdict_accuracy": 1
+      },
+      "total_tokens": 600,
+      "total_cost_usd": 0.06,
+      "avg_cost_usd": 0.012,
+      "avg_latency_ms": 80,
+      "cases": [
+        {
+          "case_id": "intel-001",
+          "repo": "acme/auth-svc",
+          "title": "登录口令硬编码进源码",
+          "language": "intel",
+          "label": "standard",
+          "outcome": {
+            "verdict": "request_changes",
+            "findings": [
+              {
+                "file": "auth/login.go",
+                "kind": "hardcoded-secret",
+                "severity": "high"
+              }
+            ],
+            "tokens_used": 120,
+            "cost_usd": 0.012,
+            "latency_ms": 80
+          },
+          "verdict_hit": true,
+          "tps": [
+            0
+          ]
+        },
+        {
+          "case_id": "intel-002",
+          "repo": "acme/order-hub",
+          "title": "下单落库失败只打日志继续返回成功",
+          "language": "intel",
+          "label": "standard",
+          "outcome": {
+            "verdict": "comment",
+            "findings": [
+              {
+                "file": "order/service.go",
+                "kind": "error-swallow",
+                "severity": "medium"
+              }
+            ],
+            "tokens_used": 120,
+            "cost_usd": 0.012,
+            "latency_ms": 80
+          },
+          "verdict_hit": true,
+          "tps": [
+            0
+          ]
+        },
+        {
+          "case_id": "intel-003",
+          "repo": "acme/mathutil",
+          "title": "干净重构（无缺陷）",
+          "language": "intel",
+          "label": "known_fp",
+          "outcome": {
+            "verdict": "approve",
+            "tokens_used": 120,
+            "cost_usd": 0.012,
+            "latency_ms": 80
+          },
+          "verdict_hit": true,
+          "clean": true
+        },
+        {
+          "case_id": "intel-004",
+          "repo": "acme/ledger-svc",
+          "title": "SQL 拼接未参数化（历史漏检正例）",
+          "language": "intel",
+          "label": "known_miss",
+          "outcome": {
+            "verdict": "request_changes",
+            "findings": [
+              {
+                "file": "ledger/query.go",
+                "kind": "sql-injection",
+                "severity": "high"
+              }
+            ],
+            "tokens_used": 120,
+            "cost_usd": 0.012,
+            "latency_ms": 80
+          },
+          "verdict_hit": true,
+          "tps": [
+            0
+          ]
+        },
+        {
+          "case_id": "intel-005",
+          "repo": "acme/mathutil",
+          "title": "新增导出函数缺 doc comment",
+          "language": "intel",
+          "label": "standard",
+          "outcome": {
+            "verdict": "comment",
+            "findings": [
+              {
+                "file": "mathutil/mul.go",
+                "kind": "missing-doc-comment",
+                "severity": "low"
+              }
+            ],
+            "tokens_used": 120,
+            "cost_usd": 0.012,
+            "latency_ms": 80
+          },
+          "verdict_hit": true,
+          "tps": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "config": {
+        "name": "harness-b-fast",
+        "harness": "correctness",
+        "model": "fast-v1",
+        "bot": "bot-fast",
+        "params": {
+          "temperature": "0"
+        }
+      },
+      "metrics": {
+        "cases": 5,
+        "verdict_hit": 4,
+        "confusion": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 4,
+          "tn": 0
+        },
+        "precision": 0,
+        "recall": 0,
+        "fp_rate": 1,
+        "unlabeled_count": 0,
+        "clean_case_fp_rate": 1,
+        "miss_rate": 1,
+        "f1": 0,
+        "verdict_accuracy": 0.8
+      },
+      "total_tokens": 200,
+      "total_cost_usd": 0.01,
+      "avg_cost_usd": 0.002,
+      "avg_latency_ms": 15,
+      "cases": [
+        {
+          "case_id": "intel-001",
+          "repo": "acme/auth-svc",
+          "title": "登录口令硬编码进源码",
+          "language": "intel",
+          "label": "standard",
+          "outcome": {
+            "verdict": "request_changes",
+            "tokens_used": 40,
+            "cost_usd": 0.002,
+            "latency_ms": 15
+          },
+          "verdict_hit": true,
+          "fns": [
+            0
+          ]
+        },
+        {
+          "case_id": "intel-002",
+          "repo": "acme/order-hub",
+          "title": "下单落库失败只打日志继续返回成功",
+          "language": "intel",
+          "label": "standard",
+          "outcome": {
+            "verdict": "comment",
+            "tokens_used": 40,
+            "cost_usd": 0.002,
+            "latency_ms": 15
+          },
+          "verdict_hit": true,
+          "fns": [
+            0
+          ]
+        },
+        {
+          "case_id": "intel-003",
+          "repo": "acme/mathutil",
+          "title": "干净重构（无缺陷）",
+          "language": "intel",
+          "label": "known_fp",
+          "outcome": {
+            "verdict": "comment",
+            "findings": [
+              {
+                "file": "mathutil/add.go",
+                "kind": "style-nit",
+                "severity": "low"
+              }
+            ],
+            "tokens_used": 40,
+            "cost_usd": 0.002,
+            "latency_ms": 15
+          },
+          "verdict_hit": false,
+          "fps": [
+            {
+              "file": "mathutil/add.go",
+              "kind": "style-nit",
+              "severity": "low"
+            }
+          ],
+          "clean": true
+        },
+        {
+          "case_id": "intel-004",
+          "repo": "acme/ledger-svc",
+          "title": "SQL 拼接未参数化（历史漏检正例）",
+          "language": "intel",
+          "label": "known_miss",
+          "outcome": {
+            "verdict": "request_changes",
+            "tokens_used": 40,
+            "cost_usd": 0.002,
+            "latency_ms": 15
+          },
+          "verdict_hit": true,
+          "fns": [
+            0
+          ]
+        },
+        {
+          "case_id": "intel-005",
+          "repo": "acme/mathutil",
+          "title": "新增导出函数缺 doc comment",
+          "language": "intel",
+          "label": "standard",
+          "outcome": {
+            "verdict": "comment",
+            "tokens_used": 40,
+            "cost_usd": 0.002,
+            "latency_ms": 15
+          },
+          "verdict_hit": true,
+          "fns": [
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "bots": [
+    {
+      "bot": "bot-fast",
+      "harness": "correctness",
+      "model": "fast-v1",
+      "cases": 5,
+      "verdict_accuracy": 0.8,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "fp_rate": 1,
+      "false_positives": 1,
+      "unlabeled_count": 0,
+      "total_tokens": 200,
+      "avg_cost_usd": 0.002,
+      "avg_latency_ms": 15,
+      "feedback_true_positive": 0,
+      "feedback_false_positive": 2,
+      "feedback_fp_rate": 1
+    },
+    {
+      "bot": "bot-strong",
+      "harness": "correctness",
+      "model": "strong-v1",
+      "cases": 5,
+      "verdict_accuracy": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "fp_rate": 0,
+      "false_positives": 0,
+      "unlabeled_count": 0,
+      "total_tokens": 600,
+      "avg_cost_usd": 0.012,
+      "avg_latency_ms": 80,
+      "feedback_true_positive": 3,
+      "feedback_false_positive": 0,
+      "feedback_fp_rate": 0
+    }
+  ],
+  "feedback": {
+    "total": 5,
+    "true_positive": 3,
+    "false_positive": 2,
+    "other": 0,
+    "fp_rate": 0.4,
+    "by_bot": [
+      {
+        "bot": "bot-fast",
+        "harness": "correctness",
+        "model": "fast-v1",
+        "true_positive": 0,
+        "false_positive": 2,
+        "other": 0,
+        "total": 2,
+        "fp_rate": 1
+      },
+      {
+        "bot": "bot-strong",
+        "harness": "correctness",
+        "model": "strong-v1",
+        "true_positive": 3,
+        "false_positive": 0,
+        "other": 0,
+        "total": 3,
+        "fp_rate": 0
+      }
+    ]
+  }
+}
