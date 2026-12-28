@@ -148,12 +148,8 @@ func buildPluginTask(r *Runner, ctx context.Context, task *storage.Task, pr *plu
 		}
 	}
 	// 阶段产物落库钩子：R1/R2 每完成一步即持久化（失败只告警——checkpoint 缺失
-	// 只影响重试成本，不影响正确性）
-	wf.CheckpointSink = func(arts map[string]string) {
-		if err := r.Store.MergeTaskStageArtifacts(ctx, task.ID, arts); err != nil {
-			r.Log.Warn("argus.runner.checkpoint_save_failed", "task", task.ID, "error", err.Error())
-		}
-	}
+	// 只影响重试成本，不影响正确性）；#375 起取消后仍以独立 ctx 落盘（见 checkpointSink）。
+	wf.CheckpointSink = checkpointSink(r, ctx, task)
 	// 仓库级自定义审查指引（.argus/review-guidelines.md，对标 Copilot 的
 	// custom review instructions）：只从默认分支读，缺失/超限静默降级。
 	if g := r.fetchReviewGuidelines(ctx, pr); g != "" {

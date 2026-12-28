@@ -19,16 +19,18 @@ import (
 // storageDBLogger 主库 GORM 日志适配：走 gormx v0.20 结构化 Logger（logx 桥）
 // + 敏感列脱敏 + 忽略 record-not-found 噪声（gormx.NewDefaultLogger 缺省
 // IgnoreRecordNotFoundError=true），日志级别保持 Warn（慢查询/错误才出）。
+// #375：外层再包 ctxCancelAwareLogger——ctx 取消/超时的查询不记 ERROR（失租
+// 退场窗口的派生查询不再污染巡检口径）。
 //
 // 脱敏列覆盖 Argus 模型里的凭据/密钥/载荷列（platform_accounts.token/
 // write_token/secret、webhook_subscriptions.secret、users.password_hash/salt、
 // invites/sessions.token_hash、sso_ephemerals.key_hash/payload、
 // webhook_out_deliveries.payload 等）——避免慢 SQL/冲突错误日志把绑定值带出。
 func storageDBLogger() gormLogger.Interface {
-	return gormx.NewDefaultLogger(gormx.WithRedactColumns(
+	return &ctxCancelAwareLogger{inner: gormx.NewDefaultLogger(gormx.WithRedactColumns(
 		"password_hash", "salt", "token_hash", "token", "write_token", "secret",
 		"key_hash", "payload",
-	)).LogMode(gormLogger.Warn)
+	)).LogMode(gormLogger.Warn)}
 }
 
 // Open 打开数据库并自动迁移。DSN 路由（v5.4.8 三态）：postgres://|postgresql://

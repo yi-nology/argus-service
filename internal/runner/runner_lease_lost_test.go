@@ -46,7 +46,8 @@ func TestCheckCancelledExecLeaseLostAfterHandoff(t *testing.T) {
 	claimed := claimedForHandoff(t, st)
 
 	var steered bool
-	steerCtx := withSteerFire(ctx, func() { steered = true })
+	var steerCause error
+	steerCtx := withSteerFire(ctx, func(cause error) { steered = true; steerCause = cause })
 	if err := r.checkCancelled(steerCtx, claimed); err != nil {
 		t.Fatalf("接管前 checkCancelled = %v, want nil", err)
 	}
@@ -58,6 +59,10 @@ func TestCheckCancelledExecLeaseLostAfterHandoff(t *testing.T) {
 	}
 	if !steered {
 		t.Fatal("失租应先发协作中止（fireSteer）")
+	}
+	// #375：失租取消 cause 必须是 ErrExecLeaseLost（不再统一落 kernel ErrSteered）。
+	if !errors.Is(steerCause, ErrExecLeaseLost) {
+		t.Fatalf("失租协作中止 cause = %v, want ErrExecLeaseLost", steerCause)
 	}
 }
 

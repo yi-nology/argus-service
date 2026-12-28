@@ -4,14 +4,20 @@
 // 已经发生的平台写操作由既有 sideeffect 闸/幂等键兜底（重复执行会被 Key 级
 // 重放/未知态挡住），不承诺「终止即零副作用」。
 //
-// steer（gakloop）：控制面终止同时触发**协作中止信号**——下游 ReAct/子代理
+// steer（gakloop）：控制面终止/失租同时触发**协作中止信号**——下游 ReAct/子代理
 // 可用 gakloop.IsSteered 与「用户取消/进程停机」区分：被接管/被终止时应
 // 保产续跑或干净收尾，而不是把摘要丢进 failed。
+//
+// #375：协作中止的取消 cause 由触发点给出（失租=ErrExecLeaseLost、终止=
+// ErrTaskCancelled），不再统一落 kernel ErrSteered「会话被用户新输入接管」——
+// 排查者不会再把正常接管误读成用户评论触发重审。检查点查询用脱离取消的短超时
+// ctx（与 leaseLost 同纪律），取消传导后不再产生 context canceled 派生噪声。
 package runner
 
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/oekit/pkg/ctxscope"
 
@@ -33,19 +39,59 @@ var ErrTaskSuperseded = errors.New("runner: 任务已被同 PR 更晚任务接�
 // 受 epoch 围栏保护 → 主动接管场景零外部写），不硬杀进程。
 var ErrExecLeaseLost = errors.New("runner: 任务执行租约已失效（被接管或过期）")
 
-// steerFireKey 协作中止触发器的 ctx 键（execute 注入）。
-var steerFireKey = ctxscope.NewKey[context.CancelFunc]("argus/runner.steer_fire")
+// cancelQueryTimeout 检查点/失租判定的只读查询限时（#375：查询用脱离任务取消
+// 的短超时 ctx，取消传导后仍能完成判定且不产生 context canceled 噪声）。
+const cancelQueryTimeout = 5 * time.Second
 
-// withSteerFire 注入协作中止触发器。
-func withSteerFire(ctx context.Context, fire context.CancelFunc) context.Context {
+// 取消 cause 的日志标签（#375）：日志 cause 字段统一取 context.Cause 的可读
+// 短名——失租记 exec_lease_lost，不再把 kernel ErrSteered 文案当唯一线索。
+const (
+	causeExecLeaseLost = "exec_lease_lost"
+	causeTaskCancelled = "task_cancelled"
+	causeSteered       = "steered"
+	causeCancelled     = "cancelled"
+	causeDeadline      = "deadline_exceeded"
+)
+
+// abortCause ctx 已协作中止/取消时返回 cause 的可读标签（未取消返回空串）。
+func abortCause(ctx context.Context) string {
+	cause := context.Cause(ctx)
+	switch {
+	case cause == nil:
+		return ""
+	case errors.Is(cause, ErrExecLeaseLost):
+		return causeExecLeaseLost
+	case errors.Is(cause, ErrTaskCancelled):
+		return causeTaskCancelled
+	case gakloop.IsSteered(ctx):
+		return causeSteered
+	case errors.Is(cause, context.DeadlineExceeded):
+		return causeDeadline
+	default:
+		return causeCancelled
+	}
+}
+
+// steerFireKey 协作中止触发器的 ctx 键（execute 注入）。
+// #375：触发器收取消 cause——失租 = ErrExecLeaseLost、操作员终止 =
+// ErrTaskCancelled（此前统一 cancel(ErrSteered)），下游错误串/日志因而带出真实原因。
+var steerFireKey = ctxscope.NewKey[func(error)]("argus/runner.steer_fire")
+
+// withSteerFire 注入协作中止触发器（cause 由触发点给出）。
+func withSteerFire(ctx context.Context, fire func(error)) context.Context {
 	return ctxscope.With(ctx, steerFireKey, fire)
 }
 
-// fireSteer 触发协作中止信号（未注入时 no-op）。
-func fireSteer(ctx context.Context) {
-	if f, ok := ctxscope.From(ctx, steerFireKey); ok && f != nil {
-		f()
+// fireSteer 触发协作中止信号（未注入时 no-op）。cause 为空按 context.Canceled。
+func fireSteer(ctx context.Context, cause error) {
+	f, ok := ctxscope.From(ctx, steerFireKey)
+	if !ok || f == nil {
+		return
 	}
+	if cause == nil {
+		cause = context.Canceled
+	}
+	f(cause)
 }
 
 // checkCancelled 只读任务终止标记：命中返回 ErrTaskCancelled。
@@ -55,14 +101,27 @@ func fireSteer(ctx context.Context) {
 // 由控制面的条件更新（status 已是 failed → runner 的 FinishTaskFenced 被围栏）
 // 与 sideeffect 闸承担。
 func (r *Runner) checkCancelled(ctx context.Context, task *storage.Task) error {
-	requested, err := r.Store.TaskCancelRequested(ctx, task.ID)
+	// #375：已失租/已终止并触发协作中止（fireSteer 写入 ctx cause）后不再查库：
+	// 重复检查只会以已取消 ctx 产出 SQL ERROR + cancel_check_failed 噪声，并继续
+	// 做无意义的新旧任务判定——直接返回同一哨兵，让调用方按优雅退场收口。
+	switch cause := context.Cause(ctx); {
+	case errors.Is(cause, ErrExecLeaseLost):
+		return ErrExecLeaseLost
+	case errors.Is(cause, ErrTaskCancelled):
+		return ErrTaskCancelled
+	}
+	// 只读检查点：查询用脱离取消的短超时 ctx（与 leaseLost 同纪律），避免取消
+	// 传导后查询以 context canceled 失败并刷 SQL ERROR / cancel_check_failed。
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelQueryTimeout)
+	defer cancel()
+	requested, err := r.Store.TaskCancelRequested(qctx, task.ID)
 	if err != nil {
 		r.Log.Warn("argus.runner.cancel_check_failed", "task", task.ID, "error", err.Error())
 		return nil
 	}
 	if requested {
 		// steer 吸收：先发协作中止，再报终止——下游能区分「被终止」与「进程挂了」。
-		fireSteer(ctx)
+		fireSteer(ctx, ErrTaskCancelled)
 		return ErrTaskCancelled
 	}
 	// V14-b 接管/失租围栏点：执行租约仍归本执行体（holder + epoch 匹配且未过期）？
@@ -70,11 +129,11 @@ func (r *Runner) checkCancelled(ctx context.Context, task *storage.Task) error {
 	// 失租（handleRunFailure 走优雅退场：终态写入被围栏拒绝，零外部写）。
 	// 查询失败 fail-open（与终止检查同纪律：正确性由写面围栏承担）。
 	if task.ExecEpoch > 0 && r.Store.RunnerID != "" {
-		held, lerr := r.Store.ExecLeaseHeld(ctx, task.ID, r.Store.RunnerID, task.ExecEpoch)
+		held, lerr := r.Store.ExecLeaseHeld(qctx, task.ID, r.Store.RunnerID, task.ExecEpoch)
 		if lerr != nil {
 			r.Log.Warn("argus.runner.exec_lease_check_failed", "task", task.ID, "error", lerr.Error())
 		} else if !held {
-			fireSteer(ctx)
+			fireSteer(ctx, ErrExecLeaseLost)
 			return ErrExecLeaseLost
 		}
 	}
@@ -84,7 +143,7 @@ func (r *Runner) checkCancelled(ctx context.Context, task *storage.Task) error {
 	if task.HeadSHA == "" {
 		return nil
 	}
-	newer, nerr := r.Store.HasNewerNonFailedTask(ctx, task.Platform, task.Owner, task.Repo, task.Number, task.ID, task.CreatedAt)
+	newer, nerr := r.Store.HasNewerNonFailedTask(qctx, task.Platform, task.Owner, task.Repo, task.Number, task.ID, task.CreatedAt)
 	if nerr != nil {
 		r.Log.Warn("argus.runner.supersede_check_failed", "task", task.ID, "error", nerr.Error())
 		return nil

@@ -67,10 +67,13 @@ func startExecLeaseRenewer(r *Runner, ctx context.Context, task *storage.Task) f
 				}
 				if !held {
 					// 失租（被接管/epoch 前进/租约过期）：立即停止自保续期，不续死租。
-					// 围栏点会走 ErrExecLeaseLost 优雅退场（exec_lease_lost/finish_fenced）。
+					// #375：同时主动触发协作中止（cause=exec_lease_lost）——不再等
+					// 下一个围栏点才退场，期间不做决策简报/标记回帖等白工；随后
+					// 由失租兜底判据走 ErrExecLeaseLost 优雅退场（exec_lease_lost/finish_fenced）。
 					r.Log.Warn("argus.runner.exec_lease_renew_stopped", "task", task.ID,
 						"epoch", task.ExecEpoch, "cause", "exec_lease_lost",
-						"action", "已失租，停止自保续期")
+						"action", "已失租，停止自保续期并触发协作中止")
+					fireSteer(ctx, ErrExecLeaseLost)
 					return
 				}
 			}
