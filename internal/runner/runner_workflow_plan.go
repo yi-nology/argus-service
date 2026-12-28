@@ -57,6 +57,8 @@ func impactRiskFromArtifacts(arts map[string]string) string {
 // workflowStepItem 单个命中步骤（保留配置顺序，summary/计划同序）。
 type workflowStepItem struct {
 	step requirement.OrchestrationStep
+	// route V15 风险路由决策（仅多候选步骤；nil = 单 Bot 既有行为）。
+	route *workflowStepRoute
 }
 
 func workflowFilesLabels(diff *plugin.DiffContext, pr *plugin.PRContext) ([]string, []string) {
@@ -78,9 +80,14 @@ func (r *Runner) planWorkflowStep(ctx context.Context, st reviewflow.Step, files
 	if !workflowWhenMatch(st.When, files, labels, eventType, impactRisk) {
 		return skippedWorkflowItem(st, "when 条件未命中"), nil
 	}
-	rb, err := r.Store.GetReviewBotBySlug(ctx, st.Bot)
+	// V15：多候选步骤按历史统计选优（无历史/单候选回落默认 Bot）。
+	botSlug, route, err := selectWorkflowBot(r, ctx, st, impactRisk)
 	if err != nil {
-		return workflowStepItem{}, fmt.Errorf("工作流步骤 %q 引用 Bot %q 不可用: %w", st.ID, st.Bot, err)
+		return workflowStepItem{}, fmt.Errorf("工作流步骤 %q 风险路由失败: %w", st.ID, err)
+	}
+	rb, err := r.Store.GetReviewBotBySlug(ctx, botSlug)
+	if err != nil {
+		return workflowStepItem{}, fmt.Errorf("工作流步骤 %q 引用 Bot %q 不可用: %w", st.ID, botSlug, err)
 	}
 	version := rb.CurrentVersion
 	if st.BotVersion > 0 {
@@ -95,6 +102,7 @@ func (r *Runner) planWorkflowStep(ctx context.Context, st reviewflow.Step, files
 		skipped.step.BotSlug = botItem.cfg.Slug
 		skipped.step.BotVersion = version
 		skipped.step.Delegated = botItem.cfg.EffectiveExecutionMode() == bot.ExecutionDelegated
+		skipped.route = route
 		return skipped, nil
 	}
 	sel, err := r.Dispatcher.BotSelectionEnv(env, botItem.cfg.Harness, reviewBotSpec(botItem))
@@ -105,7 +113,7 @@ func (r *Runner) planWorkflowStep(ctx context.Context, st reviewflow.Step, files
 		ID: st.ID, BotSlug: botItem.cfg.Slug, BotVersion: version,
 		Mode: st.EffectiveMode(), Needs: st.Needs, InputFrom: st.InputFrom, Selection: sel,
 		Delegated: botItem.cfg.EffectiveExecutionMode() == bot.ExecutionDelegated,
-	}}, nil
+	}, route: route}, nil
 }
 
 // skippedWorkflowItem 条件未命中的显式 skipped 节点（保留 id/依赖/输入声明）。
@@ -129,7 +137,7 @@ func buildWorkflowPlanFromItems(wf *storage.ReviewWorkflow, version int,
 			bots = append(bots, reviewBotRef{Slug: it.step.BotSlug, Version: it.step.BotVersion})
 		}
 	}
-	return &reviewBotPlan{
+	plan := &reviewBotPlan{
 		Artifacts:       map[string]string{},
 		Summary:         workflowPlanSummary(wf.Slug, version, steps),
 		WorkflowSlug:    wf.Slug,
@@ -140,6 +148,8 @@ func buildWorkflowPlanFromItems(wf *storage.ReviewWorkflow, version int,
 		Orchestration:   steps,
 		Bots:            bots,
 	}
+	attachWorkflowRouteArtifact(plan, items)
+	return plan
 }
 
 // stepModeLabel 摘要里的步骤模式标签（委派步骤显式标注）。

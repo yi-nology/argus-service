@@ -897,3 +897,31 @@ CREATE TABLE IF NOT EXISTS `sso_ephemerals` (
     PRIMARY KEY (`kind`, `key_hash`),
     KEY `idx_sso_ephemerals_expires_at` (`expires_at`)
 );
+
+-- ============================================================
+-- finding_feedbacks —— V15 误报反馈账本（#350）：人工误报/采纳标注入库；
+-- 唯一键 (tenant_id, platform, owner, repo, finding_fp)：同意见再标 = 更新。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `finding_feedbacks` (
+    `tenant_id`  VARCHAR(64)  NOT NULL DEFAULT 'default',
+    `id`         VARCHAR(40)  NOT NULL,
+    `platform`   VARCHAR(32)  NOT NULL,
+    `owner`      VARCHAR(128) NOT NULL,
+    `repo`       VARCHAR(128) NOT NULL,
+    `number`     VARCHAR(32)  DEFAULT NULL,
+    `task_id`    VARCHAR(40)  DEFAULT NULL,
+    `finding_fp` VARCHAR(80)  NOT NULL,
+    `bot`        VARCHAR(64)  DEFAULT NULL,
+    `harness`    VARCHAR(128) DEFAULT NULL,
+    `label`      VARCHAR(24)  NOT NULL,
+    `note`       VARCHAR(1000) DEFAULT NULL,
+    `annotator`  VARCHAR(128) DEFAULT NULL,
+    `created_at` DATETIME     DEFAULT NULL,
+    `updated_at` DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_finding_feedback_fp` (`tenant_id`, `platform`, `owner`, `repo`, `finding_fp`),
+    KEY `idx_finding_feedback_repo` (`tenant_id`, `platform`, `owner`, `repo`),
+    KEY `idx_finding_feedbacks_label` (`label`),
+    KEY `idx_finding_feedbacks_bot` (`bot`),
+    KEY `idx_finding_feedbacks_task_id` (`task_id`)
+);

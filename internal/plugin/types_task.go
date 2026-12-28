@@ -84,6 +84,9 @@ const (
 	ArtifactWorkflowVersion = "workflow_version"
 	ArtifactWorkflowSummary = "workflow_summary"
 	ArtifactWorkflowInput   = "workflow_input"
+	// ArtifactWorkflowRoute V15 风险路由决策解释（JSON 数组，逐步骤记录候选/
+	// 选中/是否回落/原因/生效权重/排序明细；仅多候选步骤时写入）。
+	ArtifactWorkflowRoute = "workflow_route"
 	// ArtifactWorkflowOverride V13-b Workflow Dry Run 覆盖：runner 只跑指定
 	// 工作流的已发布快照（JSON {"workflow_id":"...","version":N}），不读仓库
 	// 绑定、也不做 Bot/Workflow 绑定互斥检查。仅 dry-run 任务使用。

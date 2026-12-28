@@ -20,6 +20,11 @@ func HandRouteList() []RouteAuthzRow {
 		{"POST", "/findings/:fp/ignore", AuthzGateRepo, "人工忽略（admin + 仓库 fail-closed，方法内 authorizeAttribution）"},
 		{"POST", "/findings/:fp/addressed", AuthzGateRepo, "人工已修复（同 ignore 门）"},
 
+		// —— V15 误报反馈闭环（service_feedback_routes.go）——
+		{"POST", "/feedback", AuthzGateRepo, "提交/更新误报标注（admin + 仓库 Authorize + 审计）"},
+		{"GET", "/feedback", AuthzGateRowFilter, "反馈清单（仓坐标 Authorize / 行过滤）"},
+		{"DELETE", "/feedback/:id", AuthzGateRepo, "删除反馈（admin + 条目仓库 Authorize + 审计）"},
+
 		// —— G5 学习环透明面（service_learns_routes.go）——
 		{"GET", "/learnings", AuthzGateRowFilter, "学习条目清单（AuthorizeRowFilter）"},
 		{"GET", "/learnings/:key", AuthzGateRepo, "条目溯源（方法内 Authorize）"},

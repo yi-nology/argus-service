@@ -140,7 +140,95 @@ func (s Step) validate() error {
 	if mode == ModeCrossReview && len(s.InputFrom) == 0 {
 		return fmt.Errorf("cross_review 模式必须声明 input_from")
 	}
+	if err := s.validateRoute(); err != nil {
+		return err
+	}
 	return s.When.Validate()
+}
+
+// maxRouteCostUSD 路由成本上限合理上界（防明显手误：如把 $0.05 写成 5000）。
+const maxRouteCostUSD = 1000.0
+
+// validateRoute 校验 V15 候选与路由策略（向后兼容：无 candidates 时策略不得配置）。
+func (s Step) validateRoute() error {
+	if len(s.Candidates) > MaxCandidates {
+		return fmt.Errorf("candidates 超过 %d 个", MaxCandidates)
+	}
+	if len(s.Candidates) == 0 {
+		if s.RoutePolicy != nil {
+			return fmt.Errorf("route_policy 仅允许配置 candidates 时使用")
+		}
+		return nil
+	}
+	seen := make(map[string]bool, len(s.Candidates))
+	for i, c := range s.Candidates {
+		c = strings.TrimSpace(c)
+		if !slugRe.MatchString(c) {
+			return fmt.Errorf("candidates[%d] bot slug 非法（需匹配 %s）", i, slugRe.String())
+		}
+		if seen[c] {
+			return fmt.Errorf("candidates[%d] 重复：%q", i, c)
+		}
+		seen[c] = true
+	}
+	if botSlug := strings.TrimSpace(s.Bot); !seen[botSlug] {
+		return fmt.Errorf("candidates 必须包含默认回落 bot %q（同时作为候选首位语义）", botSlug)
+	}
+	if s.RoutePolicy != nil {
+		return s.RoutePolicy.validate()
+	}
+	return nil
+}
+
+// validate 路由策略数值/词表边界。
+func (p RoutePolicy) validate() error {
+	if r := strings.TrimSpace(p.RiskLevel); r != "" && !IsValidRisk(r) {
+		return fmt.Errorf("route_policy.risk_level 非法（词表 %v）", RiskKeys())
+	}
+	if p.MaxCostUSD < 0 || p.MaxCostUSD > maxRouteCostUSD {
+		return fmt.Errorf("route_policy.max_cost_usd 超界（0..%g）", maxRouteCostUSD)
+	}
+	if p.MinAccuracy < 0 || p.MinAccuracy > 1 {
+		return fmt.Errorf("route_policy.min_accuracy 超界（0..1）")
+	}
+	if p.MinCases < 0 {
+		return fmt.Errorf("route_policy.min_cases 不能为负")
+	}
+	if p.FeedbackWeight != nil && (*p.FeedbackWeight < 0 || *p.FeedbackWeight > 1) {
+		return fmt.Errorf("route_policy.feedback_weight 超界（0..1）")
+	}
+	if p.Weights != nil {
+		w := *p.Weights
+		if w.Accuracy < 0 || w.FalsePositive < 0 || w.Cost < 0 || w.Latency < 0 {
+			return fmt.Errorf("route_policy.weights 不能为负")
+		}
+		if w.sum() <= 0 {
+			return fmt.Errorf("route_policy.weights 至少一项权重大于 0")
+		}
+	}
+	return nil
+}
+
+// EffectiveCandidates 生效候选（V15）：candidates 为空回落 [bot]（既有单 Bot 行为）；
+// 首位恒为默认回落 bot（无历史/全过滤时选中它），其余候选按配置顺序
+// （同时也是同等分数时的确定性 tie-break 顺序）。
+func (s Step) EffectiveCandidates() []string {
+	bot := strings.TrimSpace(s.Bot)
+	out := make([]string, 0, len(s.Candidates)+1)
+	seen := make(map[string]bool, len(s.Candidates)+1)
+	if bot != "" {
+		out = append(out, bot)
+		seen[bot] = true
+	}
+	for _, c := range s.Candidates {
+		c = strings.TrimSpace(c)
+		if c == "" || seen[c] {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	return out
 }
 
 // Validate 条件校验（路径仓内相对 glob、事件词表、标签非空）。
@@ -260,6 +348,12 @@ func (c *Config) Normalize() {
 		}
 		// 条件组合模式显式化（空 = all，保持存量 AND 语义）。
 		s.When.Match = s.When.EffectiveMatch()
+		for i := range s.Candidates {
+			s.Candidates[i] = strings.TrimSpace(s.Candidates[i])
+		}
+		if s.RoutePolicy != nil {
+			s.RoutePolicy.RiskLevel = strings.ToLower(strings.TrimSpace(s.RoutePolicy.RiskLevel))
+		}
 	}
 	if c.Limits.MaxParallel == 0 {
 		c.Limits.MaxParallel = DefaultMaxParallel

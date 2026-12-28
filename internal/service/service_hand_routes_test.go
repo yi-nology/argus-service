@@ -44,6 +44,7 @@ func registerServiceHandRoutes(t *testing.T, h *server.Hertz, s *Service) {
 	RegisterLearningsRoutes(h, s)
 	RegisterWebhookInboundRoutes(h, s)
 	RegisterFindingsAttributionRoutes(h, s)
+	RegisterFeedbackRoutes(h, s)
 	RegisterTelemetryRoutes(h, s)
 	RegisterPlatformsRoutes(h, s)
 	RegisterAuthManageRoutes(h, s)

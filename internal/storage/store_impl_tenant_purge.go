@@ -48,6 +48,8 @@ var purgeTargets = []string{
 	"exec_events",
 	"tenant_repos", "merge_operations", "fix_approval_tickets",
 	"webhook_subscriptions", "webhook_out_deliveries", "webhook_inbound_payloads",
+	// V15 误报反馈账本（#350）。
+	"finding_feedbacks",
 }
 
 // purgeExcluded 带 tenant_id 列但刻意不入清理面的表（理由随行——豁免必须
