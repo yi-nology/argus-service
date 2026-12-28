@@ -44,6 +44,18 @@ func leaseLost(r *Runner, ctx context.Context, task *storage.Task) bool {
 	return !held
 }
 
+// handleLeaseLostAfterRun 运行中被接管后旧执行体的统一收口（#366）：runErr 未
+// 透出 ErrExecLeaseLost（下游在途调用被 steer 协作中止吞成 steer/ctx 取消错误）
+// 时以「执行租约是否仍归本执行体」兜底判定——失租一律走 exec_lease_lost /
+// finish_fenced，不再掉进 steered 词表或 ctx.Err 回队分支。返回 true 表示已收口。
+func handleLeaseLostAfterRun(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget) bool {
+	if !leaseLost(r, ctx, task) {
+		return false
+	}
+	handleExecLeaseLost(r, ctx, task, budget)
+	return true
+}
+
 // handleExecLeaseLost 失租退场的收口：只做带围栏的 failed 降级写入（可被围栏拒绝）。
 // 接管场景的取消原因独立记为 exec_lease_lost，与 steered 词表区分（#366）。
 func handleExecLeaseLost(r *Runner, ctx context.Context, task *storage.Task, budget *llm.Budget) {

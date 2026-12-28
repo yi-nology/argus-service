@@ -1,4 +1,4 @@
-// runner_exec_renew.go —— 执行体自保续期（#366）。
+// runner_exec_renew.go —— 执行体自保续期与活跃登记（#366）。
 //
 // 不把心跳/执行租约续期完全寄托在 worker 池的在途集合：上游池按 taskID 去重，
 // 同进程重叠执行时先退出者会摘除续期登记；且池的续期不区分 epoch。执行体在
@@ -22,6 +22,17 @@ var execLeaseRenewInterval = storage.ExecLeaseTTL / 3
 
 // execLeaseRenewTimeout 单次续期调用限时（DB 挂死不能拖住续期循环）。
 const execLeaseRenewTimeout = 5 * time.Second
+
+// enterTaskExecution 登记本进程任务执行体（#366 同进程重领避让），返回释放
+// 函数：ClaimNextPending 排除仍被本进程执行体占用的 taskID，接管后旧执行体
+// 未退场前同进程不重领，留给其它副本或等旧执行体退场。
+func enterTaskExecution(r *Runner, task *storage.Task) func() {
+	if r == nil || r.Store == nil || task == nil {
+		return func() {}
+	}
+	storage.BeginTaskExecution(r.Store, task.ID)
+	return func() { storage.EndTaskExecution(r.Store, task.ID) }
+}
 
 // startExecLeaseRenewer 为单个执行体启动自保续期循环（#366）：执行体在自己的
 // 生命周期内周期调用 RenewExecLease 续心跳与执行租约。
@@ -47,7 +58,7 @@ func startExecLeaseRenewer(r *Runner, ctx context.Context, task *storage.Task) f
 				return
 			case <-ticker.C:
 				cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execLeaseRenewTimeout)
-				held, err := r.Store.RenewExecLease(cctx, task.ID, task.ExecEpoch)
+				held, err := storage.RenewExecLease(cctx, r.Store, task.ID, task.ExecEpoch)
 				cancel()
 				if err != nil {
 					r.Log.Warn("argus.runner.exec_lease_renew_failed", "task", task.ID,

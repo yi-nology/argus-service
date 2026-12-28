@@ -208,6 +208,17 @@ func fillStepCosts(w *plugin.WorkflowRunSummary, records []llm.CostRecord) {
 	}
 }
 
+// applyTaskReportTemplate 的包级实现（转发壳见原文件）。
+func applyTaskReportTemplate(r *Runner, ptask *plugin.Task, task *storage.Task,
+	rc *plugin.RepoConfig, knobs taskKnobs) {
+	if v := ptask.Artifacts[plugin.ArtifactReportTemplate]; !reporttmpl.IsValid(v) {
+		if v != "" {
+			r.Log.Warn("argus.runner.task_template_invalid", "task", task.ID, "value", v)
+		}
+		ptask.Artifacts[plugin.ArtifactReportTemplate] = r.resolveReportTemplateChain(rc, knobs)
+	}
+}
+
 // resolveReportTemplate 的包级实现（转发壳见原文件）。
 func resolveReportTemplate(r *Runner, rc *plugin.RepoConfig) string {
 	repo := ""

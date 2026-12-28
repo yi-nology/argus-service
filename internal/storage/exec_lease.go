@@ -109,12 +109,8 @@ func renewExecLeasesFor(db *gorm.DB, holder string, taskIDs []string, now time.T
 // （holder 清空、epoch 前进）或租约过期时返回 held=false 且不续（不帮死租/新租续命）。
 // 续约成功时同事务续任务行 heartbeat_at（status=running + runner_id + exec_epoch
 // 同锚）与预算预留，与 TouchHeartbeatsFor 同点保活；不依赖 worker 池的在途集合。
-func (s *Store) RenewExecLease(ctx context.Context, taskID string, epoch int64) (bool, error) {
-	return renewExecLease(s, ctx, taskID, epoch)
-}
-
-// renewExecLease 的包级实现（转发壳见 RenewExecLease）。
-func renewExecLease(s *Store, ctx context.Context, taskID string, epoch int64) (bool, error) {
+// 包级函数（不扩 Store 方法集，同 task_requeue.go 纪律）。
+func RenewExecLease(ctx context.Context, s *Store, taskID string, epoch int64) (bool, error) {
 	if s == nil || taskID == "" || epoch <= 0 || s.RunnerID == "" {
 		return false, nil
 	}

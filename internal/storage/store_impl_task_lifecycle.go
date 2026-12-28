@@ -174,7 +174,7 @@ func claimNextPending(s *Store, ctx context.Context) (*Task, bool, error) {
 		const maxAttempts = 3
 		// #366 同进程重领避让：本进程仍有旧执行体未退场的任务不参与本轮认领
 		// （任务保持 pending，留给其它副本或等旧执行体退场后由本进程再领）。
-		activeExec := s.activeExecTaskIDs()
+		activeExec := activeExecTaskIDs(s)
 		return s.quietDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			for range maxAttempts {
 				var t Task

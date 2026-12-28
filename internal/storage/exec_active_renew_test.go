@@ -20,8 +20,8 @@ func TestClaimNextPendingSkipsInProcessActiveTask(t *testing.T) {
 		mustCreate(t, s, task)
 	}
 
-	s.BeginTaskExecution("act-1")
-	s.BeginTaskExecution("act-1") // 重叠执行体引用计数 +2
+	BeginTaskExecution(s, "act-1")
+	BeginTaskExecution(s, "act-1") // 重叠执行体引用计数 +2
 
 	first, ok, err := s.ClaimNextPending(ctx)
 	if err != nil || !ok {
@@ -34,11 +34,11 @@ func TestClaimNextPendingSkipsInProcessActiveTask(t *testing.T) {
 		t.Fatalf("本进程活跃任务仍不得被认领: ok=%v err=%v", ok, err)
 	}
 
-	s.EndTaskExecution("act-1") // 引用计数 2→1：仍活跃
+	EndTaskExecution(s, "act-1") // 引用计数 2→1：仍活跃
 	if _, ok, err := s.ClaimNextPending(ctx); err != nil || ok {
 		t.Fatalf("引用计数未归零仍不得认领: ok=%v err=%v", ok, err)
 	}
-	s.EndTaskExecution("act-1") // 归零：放行
+	EndTaskExecution(s, "act-1") // 归零：放行
 	got, ok, err := s.ClaimNextPending(ctx)
 	if err != nil || !ok || got.ID != "act-1" {
 		t.Fatalf("旧执行体退场后应可认领 act-1: ok=%v err=%v task=%+v", ok, err, got)
@@ -62,7 +62,7 @@ func TestRenewExecLeaseHeldOnlyRenewsOwnEpoch(t *testing.T) {
 	}
 	time.Sleep(5 * time.Millisecond)
 
-	held, err := s.RenewExecLease(ctx, "rn-1", task.ExecEpoch)
+	held, err := RenewExecLease(ctx, s, "rn-1", task.ExecEpoch)
 	if err != nil || !held {
 		t.Fatalf("持租续期应成功: held=%v err=%v", held, err)
 	}
@@ -82,7 +82,7 @@ func TestRenewExecLeaseHeldOnlyRenewsOwnEpoch(t *testing.T) {
 		t.Fatalf("TaskHandoff: %v", err)
 	}
 	expired := leaseOf(t, s, "rn-1").ExpiresAt
-	if held, err := s.RenewExecLease(ctx, "rn-1", task.ExecEpoch); err != nil || held {
+	if held, err := RenewExecLease(ctx, s, "rn-1", task.ExecEpoch); err != nil || held {
 		t.Fatalf("接管后旧执行体不得续租: held=%v err=%v", held, err)
 	}
 	if got := leaseOf(t, s, "rn-1").ExpiresAt; !got.Equal(expired) {
@@ -94,10 +94,10 @@ func TestRenewExecLeaseHeldOnlyRenewsOwnEpoch(t *testing.T) {
 	if err != nil || !ok || fresh.ID != "rn-1" {
 		t.Fatalf("reclaim: ok=%v err=%v", ok, err)
 	}
-	if held, err := s.RenewExecLease(ctx, "rn-1", task.ExecEpoch); err != nil || held {
+	if held, err := RenewExecLease(ctx, s, "rn-1", task.ExecEpoch); err != nil || held {
 		t.Fatalf("旧 epoch 不得续新租约: held=%v err=%v", held, err)
 	}
-	if held, err := s.RenewExecLease(ctx, "rn-1", fresh.ExecEpoch); err != nil || !held {
+	if held, err := RenewExecLease(ctx, s, "rn-1", fresh.ExecEpoch); err != nil || !held {
 		t.Fatalf("新 epoch 应可自保续期: held=%v err=%v", held, err)
 	}
 }

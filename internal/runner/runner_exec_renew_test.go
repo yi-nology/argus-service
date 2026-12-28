@@ -72,7 +72,7 @@ func TestTakeoverReclaimRenewalAndSingleAnnounce(t *testing.T) {
 	}
 
 	// 旧执行体开始执行（登记活跃 + 自保续期），正阻塞在 LLM 调用里。
-	st.BeginTaskExecution(oldTask.ID)
+	storage.BeginTaskExecution(st, oldTask.ID)
 	oldCtx, fireOldSteer := gakloop.Signal(context.Background())
 	stopOld := startExecLeaseRenewer(r, oldCtx, oldTask)
 
@@ -95,7 +95,7 @@ func TestTakeoverReclaimRenewalAndSingleAnnounce(t *testing.T) {
 	fireOldSteer()
 	r.handleRunFailure(oldCtx, oldTask, nil, fmt.Errorf("llm call: %w", context.Canceled))
 	stopOld()
-	st.EndTaskExecution(oldTask.ID)
+	storage.EndTaskExecution(st, oldTask.ID)
 
 	afterOld, err := st.GetTask(ctx, oldTask.ID)
 	if err != nil {
@@ -116,7 +116,7 @@ func TestTakeoverReclaimRenewalAndSingleAnnounce(t *testing.T) {
 	}
 
 	// 新执行体自保续期：旧执行体已退出，仍须持续续租（不依赖池的在途集合）。
-	st.BeginTaskExecution(fresh.ID)
+	storage.BeginTaskExecution(st, fresh.ID)
 	freshCtx, cancelFresh := gakloop.Signal(context.Background())
 	stopNew := startExecLeaseRenewer(r, freshCtx, fresh)
 	expiry1 := readExecLeaseExpiry(t, dbPath, fresh.ID)
@@ -145,7 +145,7 @@ func TestTakeoverReclaimRenewalAndSingleAnnounce(t *testing.T) {
 	}
 	stopNew()
 	cancelFresh()
-	st.EndTaskExecution(fresh.ID)
+	storage.EndTaskExecution(st, fresh.ID)
 
 	done, err := st.GetTask(ctx, fresh.ID)
 	if err != nil {
