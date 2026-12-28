@@ -36,7 +36,9 @@ func leaseLost(r *Runner, ctx context.Context, task *storage.Task) bool {
 	if r == nil || r.Store == nil || task == nil || task.ExecEpoch <= 0 || r.Store.RunnerID == "" {
 		return false
 	}
-	held, err := r.Store.ExecLeaseHeld(context.WithoutCancel(ctx), task.ID, r.Store.RunnerID, task.ExecEpoch)
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelQueryTimeout)
+	defer cancel()
+	held, err := r.Store.ExecLeaseHeld(qctx, task.ID, r.Store.RunnerID, task.ExecEpoch)
 	if err != nil {
 		r.Log.Warn("argus.runner.exec_lease_check_failed", "task", task.ID, "error", err.Error())
 		return false

@@ -15,7 +15,6 @@ import (
 	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/yi-nology/argus/internal/dispatch"
 	"github.com/yi-nology/argus/internal/domain"
-	"github.com/yi-nology/argus/internal/gakloop"
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/progress"
@@ -52,10 +51,12 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 		"repo":    task.Owner + "/" + task.Repo,
 		"mr":      task.Number,
 	})
-	// T12 steer 吸收：任务执行全程挂协作中止信号（控制面终止时 fireSteer）。
-	// 下游可用 gakloop.IsSteered 区分「被终止/接管」与「用户取消/进程停机」。
-	ctx, steerFire := gakloop.Signal(ctx)
-	ctx = withSteerFire(ctx, steerFire)
+	// T12 steer 吸收：任务执行全程挂协作中止信号（控制面终止/失租时 fireSteer）。
+	// #375：取消 cause 由触发点给出（终止=ErrTaskCancelled / 失租=ErrExecLeaseLost），
+	// 下游错误串不再统一落成 kernel ErrSteered「会话被用户新输入接管」误导排查。
+	ctx, cancelSteer := context.WithCancelCause(ctx)
+	defer cancelSteer(nil)
+	ctx = withSteerFire(ctx, cancelSteer)
 	defer startExecLeaseRenewer(r, ctx, task)() // #366 执行体自保续期（失租即停）
 
 	// Budget 闸后创建（Phase1①）：可能仍为 nil（panic 发生在闸前），失败收尾

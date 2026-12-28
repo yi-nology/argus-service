@@ -113,8 +113,18 @@ func postStartMarker(r *Runner, ctx context.Context, task *storage.Task) {
 // setStartMarker 的包级实现（转发壳见原文件）。
 // 评测模式（DryRun）、本地 diff 预审与无 PR 坐标任务严禁写入远端评论，
 // 防止违反零外部副作用契约或在生产 PR 永久残留“审查中”僵尸评论。
+//
+// #375：该函数服务首次「审查中」标记、阶段进度更新与完成/失败收口，日志统一
+// 改名 progress_marker_*（原名 start_marker_* 名不副实）并统一带 cause 字段
+// （失租 = exec_lease_lost，不再让 kernel ErrSteered 文案误导排查）；已协作
+// 中止/取消（失租、操作员终止、停机）后直接跳过平台写，避免必然失败的外部
+// 请求与 start_marker_failed 派生噪声。
 func setStartMarker(r *Runner, ctx context.Context, task *storage.Task, body string) {
 	if r.SDK == nil || task == nil || task.DryRun || task.Kind == domain.TaskKindDiffPreview || task.Number == "" {
+		return
+	}
+	if cause := abortCause(ctx); cause != "" {
+		r.Log.Info("argus.runner.progress_marker_skipped", "task", task.ID, "cause", cause)
 		return
 	}
 	if comments, err := r.SDK.ListIssueComments(ctx, task.Platform, task.Owner, task.Repo, task.Number); err == nil {
@@ -124,14 +134,25 @@ func setStartMarker(r *Runner, ctx context.Context, task *storage.Task, body str
 				continue
 			}
 			if _, uerr := r.SDK.UpdateIssueComment(ctx, task.Platform, task.Owner, task.Repo, task.Number, c.ID, body); uerr != nil {
-				r.Log.Warn("argus.runner.start_marker_update_failed", "task", task.ID, "error", uerr.Error())
+				r.Log.Warn("argus.runner.progress_marker_update_failed", "task", task.ID,
+					"cause", markerFailureCause(ctx), "error", uerr.Error())
 			}
 			return
 		}
 	}
 	if _, err := r.SDK.CreateIssueComment(ctx, task.Platform, task.Owner, task.Repo, task.Number, body); err != nil {
-		r.Log.Warn("argus.runner.start_marker_failed", "task", task.ID, "error", err.Error())
+		r.Log.Warn("argus.runner.progress_marker_failed", "task", task.ID,
+			"cause", markerFailureCause(ctx), "error", err.Error())
 	}
+}
+
+// markerFailureCause 进度标记写入失败时的归类：已取消/中止按 ctx cause 标签
+// （如 exec_lease_lost），否则记为 write_failed（平台写失败）。
+func markerFailureCause(ctx context.Context) string {
+	if cause := abortCause(ctx); cause != "" {
+		return cause
+	}
+	return "write_failed"
 }
 
 // announceTerminal 的包级实现（转发壳见原文件）。

@@ -92,7 +92,7 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	var superseded atomic.Bool
 	var leaseLostFlag atomic.Bool
 	stageCtx, cancelStage := context.WithCancel(ctx)
-	stopWatch := startSupersedeWatch(stageCtx, cancelStage, r, task, &superseded)
+	stopWatch := startSupersedeWatch(stageCtx, cancelStage, r, task, &superseded, &leaseLostFlag)
 	defer func() {
 		stopWatch()
 		cancelStage()

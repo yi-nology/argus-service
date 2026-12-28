@@ -118,6 +118,14 @@ func severityCounts(fs []domain.Finding) (critical, high, medium, low int) {
 func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 	pr *plugin.PRContext, out *plugin.WorkflowOutput, knobs taskKnobs) string {
 
+	// #375：失租/协作中止后的收尾不再生成决策简报——LLM 调用白做（旧执行体
+	// 产物会被围栏丢弃），且只会以 decision_brief_degraded 噪声收场。
+	if cause := decisionBriefSkipCause(r, ctx, task); cause != "" {
+		if r.Log != nil {
+			r.Log.Info("argus.runner.decision_brief_skipped", "task", task.ID, "cause", cause)
+		}
+		return ""
+	}
 	mode := reportmode.Resolve(knobs.reportMode, r.Cfg.ReportMode)
 	if mode != reportmode.Simple && mode != reportmode.Both {
 		return ""
@@ -208,6 +216,18 @@ func (r *Runner) buildDecisionReport(ctx context.Context, task *storage.Task,
 	b.WriteString(strings.TrimRight(finalBrief, "\n"))
 	b.WriteString("\n")
 	return b.String()
+}
+
+// decisionBriefSkipCause 决策简报跳过原因：已取消/中止按 ctx cause 标签；ctx
+// 未取消但执行租约已失（续期器尚未触发协作中止的窗口）同样跳过（#375）。
+func decisionBriefSkipCause(r *Runner, ctx context.Context, task *storage.Task) string {
+	if cause := abortCause(ctx); cause != "" {
+		return cause
+	}
+	if leaseLost(r, ctx, task) {
+		return causeExecLeaseLost
+	}
+	return ""
 }
 
 // decisionChecklistMax 规则派生清单条数上限（决策面只列前若干条高危项）。

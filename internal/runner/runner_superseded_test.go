@@ -95,8 +95,8 @@ func TestSupersedeWatchCancelsMidStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	stageCtx, cancel := context.WithCancel(ctx)
-	var superseded atomic.Bool
-	stop := startSupersedeWatch(stageCtx, cancel, r, oldRow, &superseded)
+	var superseded, leaseLost atomic.Bool
+	stop := startSupersedeWatch(stageCtx, cancel, r, oldRow, &superseded, &leaseLost)
 	defer stop()
 	select {
 	case <-stageCtx.Done():
