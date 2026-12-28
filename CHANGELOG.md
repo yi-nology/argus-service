@@ -3,6 +3,32 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.5.2] — 2026-12-29
+
+### fix(runner/storage): 失租退场败方噪声收敛——取消查询降噪、进度标记带 cause、退场 checkpoint 独立 ctx 落盘（#375）
+
+- 子项 1（SQL ERROR 噪声）：storage 主库 gorm logger 外包 `ctxCancelAwareLogger`（internal/storage/store_logger.go，store_open.go 装配）——`context.Canceled` / `DeadlineExceeded` 的查询不再记 ERROR SQL error，真实 DB 错误、慢 SQL、Info 级 SQL 语义不变；上游 oekit/gormx 修复另提。
+- 子项 2（文案与日志名）：协作中止取消 cause 由触发点给出——失租 = `ErrExecLeaseLost`、操作员终止 = `ErrTaskCancelled`（execute 改用 `context.WithCancelCause` + `withSteerFire`），下游错误串不再统一落成 kernel `ErrSteered`「会话被用户新输入接管」；`setStartMarker` 日志统一改名 `progress_marker_failed` / `progress_marker_update_failed` 并带 `cause` 字段；已中止/取消后直接跳过平台写，记 `progress_marker_skipped`（带 cause）。
+- 子项 3（失租后白做与 checkpoint 丢失）：`checkCancelled` 与 `leaseLost` 查询改用 `context.WithoutCancel` + 短超时 ctx，且 ctx cause 已是失租/终止时直接返回同一哨兵（不再刷 `cancel_check_failed` / 新旧任务判定）；supersede watcher 同等处理 `ErrExecLeaseLost`；续期器判定失租后立即 `fireSteer(ErrExecLeaseLost)` 触发协作中止，不再等下一个围栏点；`buildDecisionReport` 在取消/失租后跳过（记 `decision_brief_skipped`）；阶段产物 checkpoint 落库钩子抽为 `checkpointSink`（runner_checkpoint_sink.go，WithoutCancel + 5s 独立 ctx），取消后最后一次阶段进度仍落盘供接管方复用。
+- 回归：#375 新增 storage logger 取消降噪测试、进度标记跳过/改名/cause 测试、决策简报跳过测试，以及「模拟运行中接管 → 败方副本 0 条 ERROR 且最后一次 checkpoint 已落盘」端到端回归。
+- 说明：20 环境多副本实弹复测本版未做（以单进程模拟接管回归 + 全量 CI 为准）。
+
+### chore(k8s20): 部署清单与验收记录同步 v10.5.1——#366 默认路径运行中接管复测通过
+
+- deploy/k8s20：后端镜像与迁移 Job 同步到 ghcr.io/yi-nology/argus:v10.5.1（20 环境已于 2026-12-29 滚动升级，schema 48→49：finding_feedbacks）
+- deploy/k8s20/README：补 v10.5.1 升级记录、ERROR 巡检口径的已知例外（#375）、ARGUS_APITOKEN 的值结构与日志纪律
+- docs/acceptance/2026-12-28-v14-live.md：新增 §7——v10.5.1 同构复测（运行 110s 后默认路径接管）：134ms 落到另一副本、旧执行体 exec_lease_lost → finish_fenced、新执行体租约全程稳定、任务 done、评论 0 新增；§5/§6 结论随之修正
+
+### docs(acceptance): 补记 V14 默认路径（同副本自领）运行中接管失败（#366）
+
+- docs/acceptance/2026-12-28-v14-live.md 新增 §6：不占槽、不指定接管方时，发起接管的副本 0.2s 内自领，旧执行体退出使新执行体掉出心跳续期集 → 租约到期自我围栏 → stale 复位循环 → 任务 failed（三轮实弹时间线）；补充真实 delegated 事件流观察。Refs #349 #366
+
+### chore(k8s20): 20 环境镜像口径同步 v10.4.1（后端）/ sha-5b42a9e（前端）+ 补「滚动升级」节
+
+- deploy/k8s20：30-deployment.yaml / 50-migration-job.yaml 后端 sha-778da08 → v10.4.1；40-frontend.yaml 前端 sha-e841bad → sha-5b42a9e；README 补镜像口径与「滚动升级」序列
+
+关联问题单：yi-nology/argus-service#375（#366 修复后遗留）。
+
 ## [v10.5.1] — 2026-12-28
 
 ### fix: 接管后执行体自保续期 + 同进程重领避让 + 失租统一收口（#366）
