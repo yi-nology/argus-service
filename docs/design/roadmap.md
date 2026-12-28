@@ -30,6 +30,7 @@
 > **路线总纲**：[yi-nology/argus-service#148](https://github.com/yi-nology/argus-service/issues/148)（三平面架构 / V11–V15 验收标准）
 > **下游验收锚点**：[yi-nology/argus-service#149](https://github.com/yi-nology/argus-service/issues/149)（V11 委派审查 + V12 Bot Studio）
 > **批次级落地状态**：[V11 设计稿 §11.1](../superpowers/specs/2026-12-06-harness-native-v11-design.md)
+> **2026-12-28 更新**：V14 分布式执行已落地并完成 20 环境双副本实弹（#349，`docs/acceptance/2026-12-28-v14-live.md`）；V15 Review Intelligence 设计稿 + 切片 1/2 已落地（#350）；双真实 Harness 同 MR 实弹补齐（#351，`docs/acceptance/2026-12-28-dual-harness-live.md`）。
 
 本节只回答**路线级**问题：总纲列的五个缺口现在各自什么状态。
 批次表说「V11 的哪几批落了」，本节说「五个缺口闭合到哪一步」——两者分开，避免重复建设。
@@ -51,10 +52,11 @@
 | 项 | 归属 | 状态 |
 |---|---|---|
 | B2-b：ACPX `SessionID`/`OnEvent` 能力映射 | 本仓（非 Provider 路径） | ✅ 已闭合：acpx 域字段经 ctx 侧信道透传（guardx 通用协议不掺领域语义）+ `StreamingPlugin`/`SessionResumer` 实现 + 事件映射 + unsupported fail-closed |
-| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 本机 + ARGUS_COMPAT_LIVE | 🟡 Codex ✅ 端到端已验证（2026-12-15 实弹：findings 模式 12.3s / envelope 模式 completed 15.5s，真实 argus.harness.review/v1 回传）；套件 `live_acpx_test.go` + codex headless fork 修法在役；claude/opencode 本机无二进制待补 |
+| 真实 Codex / Claude Code / OpenCode envelope 实弹 | 本机 + ARGUS_COMPAT_LIVE | 🟡 Codex ✅（2026-12-15 首轮）；2026-12-28 补 Claude Code 2.1.201 findings/envelope 实弹与 Claude+Codex **同 MR 同 diff 可比较报告**（`live_dual_harness_test.go`，见 `docs/acceptance/2026-12-28-dual-harness-live.md`）；OpenCode 1.18.3 已移除 `--json`（改 `--format json`）与当前 acpx 适配器不兼容，**未实弹**、第二 Harness 采用 Codex（#351） |
 | V12 Bot Studio 余下部分（观测工作台 / 成本视图等） | 本仓 + argus-frontend | 🟡 进行中（V12-a/b/c 后端 + 前端 Bots/Workflows/执行观测面板已落地；余成本与配额视图深化） |
 | V13 Review Workflow（V13-a 注册面+DAG、V13-b 条件/交叉复核/dry-run、V13-c 风险路由/步骤预算/报告成本分解） | 本仓 | ✅ 全批次落地（V13-c 成本分解：步骤归因标签 wf_step → CostRecord.Stage → 报告逐步 ≈$X） |
-| V14 分布式执行 / V15 Review Intelligence | 本仓 | ⛔ 未启动（**下一期主线**，见北极星序列；V14 需先出设计稿） |
+| V14 分布式执行 | 本仓 | ✅ 已闭合：V14-a/b/c/d 随 v10.4.0 发布；2026-12-28 在 20 环境 argus-rpi5（v10.4.1 双副本）实弹验收通过——跨 pod 主动接管零外部写/无重复评论、陈旧结果 `finish_fenced` 拒写、事件断连补读 + truncated 哨兵（#349，`docs/acceptance/2026-12-28-v14-live.md`，随 v10.5.0 归档） |
+| V15 Review Intelligence | 本仓 | 🟡 设计稿 + 切片 1/2 已落地（#350，随 v10.5.0 发布）：`2026-12-28-review-intelligence-v15-design.md`、`internal/reviewintel` Harness Benchmark（≥2 Harness 可复现报告）、`argus_eval_bot_*` 指标、`finding_feedbacks` + `/feedback` API、风险路由 `candidates`/`route_policy`；余量：真实历史 MR 扩样与持续真实反馈回流、默认路由策略调参（后续批次） |
 | OCR 专岗对接（`--rule` 规则层 + `--background-file` 指令层 + effort 画像层） | 本仓 + OCR 上游 | 📝 设计稿已出（`2026-12-15-ocr-specialist-bots-design.md`）；B1 指令接缝待实施 |
 
 ## 0. 结论先行
