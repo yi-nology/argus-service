@@ -30,7 +30,7 @@ func stubExecutor(mode string) Executor {
 			return out, nil
 		}
 		for _, e := range c.Expect.MustFind {
-			out.Findings = append(out.Findings, evalq.Finding{File: e.File, Kind: e.Kind, Severity: e.Severity})
+			out.Findings = append(out.Findings, evalq.Finding(e))
 		}
 		return out, nil
 	})

@@ -36,7 +36,7 @@ func fixtureExecutor() reviewintel.Executor {
 		}
 		out := reviewintel.Outcome{Verdict: c.Expect.Verdict, TokensUsed: 120, CostUSD: 0.012, LatencyMS: 80}
 		for _, e := range c.Expect.MustFind {
-			out.Findings = append(out.Findings, evalq.Finding{File: e.File, Kind: e.Kind, Severity: e.Severity})
+			out.Findings = append(out.Findings, evalq.Finding(e))
 		}
 		return out, nil
 	})
