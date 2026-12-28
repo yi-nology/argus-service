@@ -90,6 +90,7 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 	// 高成本阶段（线上 !228 旧任务白烧 566 万 tokens）。仅在阶段边界检查，
 	// 不打断进行中的单次 LLM 调用；兜底仍由发布前 staleness 门控负责。
 	var superseded atomic.Bool
+	var leaseLostFlag atomic.Bool
 	stageCtx, cancelStage := context.WithCancel(ctx)
 	stopWatch := startSupersedeWatch(stageCtx, cancelStage, r, task, &superseded)
 	defer func() {
@@ -101,18 +102,30 @@ func runWorkflow(r *Runner, ctx context.Context, task *storage.Task, wf *require
 		if origStage != nil {
 			origStage(stage)
 		}
-		if superseded.Load() {
+		if superseded.Load() || leaseLostFlag.Load() {
 			return
 		}
-		if err := r.checkCancelled(ctx, task); errors.Is(err, ErrTaskSuperseded) {
-			if superseded.CompareAndSwap(false, true) {
-				cancelStage()
+		if err := r.checkCancelled(ctx, task); err != nil {
+			switch {
+			case errors.Is(err, ErrExecLeaseLost):
+				// #366 运行中被接管：取消阶段 ctx 并带出 ErrExecLeaseLost，
+				// 旧执行体统一走 exec_lease_lost / finish_fenced 收口。
+				if leaseLostFlag.CompareAndSwap(false, true) {
+					cancelStage()
+				}
+			case errors.Is(err, ErrTaskSuperseded):
+				if superseded.CompareAndSwap(false, true) {
+					cancelStage()
+				}
 			}
 		}
 	}
 	defer func() { wf.OnStage = origStage }()
 
 	out, err := runWorkflowByMode(stageCtx, task, wf, &ptask, budget, knobs)
+	if leaseLostFlag.Load() {
+		return nil, nil, ErrExecLeaseLost
+	}
 	if superseded.Load() {
 		return nil, nil, ErrTaskSuperseded
 	}

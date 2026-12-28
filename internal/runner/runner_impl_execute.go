@@ -20,7 +20,6 @@ import (
 	"github.com/yi-nology/argus/internal/plugin"
 	"github.com/yi-nology/argus/internal/progress"
 	"github.com/yi-nology/argus/internal/reportmode"
-	"github.com/yi-nology/argus/internal/reporttmpl"
 	"github.com/yi-nology/argus/internal/reportview"
 	"github.com/yi-nology/argus/internal/storage"
 	"github.com/yi-nology/argus/internal/toolpool"
@@ -33,6 +32,7 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	if err != nil {
 		return fmt.Errorf("runner: 任务 %s 不存在: %w", taskID, err)
 	}
+	defer enterTaskExecution(r, task)() // #366 同进程重领避让（见 runner_exec_renew.go）
 	// 租户注入（#84/#88）：任务执行全程（记忆索引/知识检索/副作用/计费）按
 	// 任务归属租户走存储谓词与命名空间——ctx 是唯一的贯穿载体。
 	ctx = withTaskExecContext(ctx, task)
@@ -56,6 +56,7 @@ func execute(r *Runner, ctx context.Context, taskID string) error {
 	// 下游可用 gakloop.IsSteered 区分「被终止/接管」与「用户取消/进程停机」。
 	ctx, steerFire := gakloop.Signal(ctx)
 	ctx = withSteerFire(ctx, steerFire)
+	defer startExecLeaseRenewer(r, ctx, task)() // #366 执行体自保续期（失租即停）
 
 	// Budget 闸后创建（Phase1①）：可能仍为 nil（panic 发生在闸前），失败收尾
 	// 路径必须 nil 守卫。
@@ -240,6 +241,9 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		}
 		return
 	}
+	if handleLeaseLostAfterRun(r, ctx, task, budget) { // #366 失租统一收口
+		return
+	}
 	if ctx.Err() != nil {
 		// 停机/接管硬取消（非 OOM）：主动回队 pending 且不消耗 attempt——旧实现
 		// 留 running 等心跳过期复位，每次发布打断都递增 attempt，发布频繁时
@@ -320,17 +324,6 @@ func handleRunFailure(r *Runner, ctx context.Context, task *storage.Task, budget
 		updateMarker()
 		r.announceTerminal(ctx, task, storage.StatusFailed, "", nil, errMsg)
 		plugin.ReportTaskTotal(ctx, task.Platform, task.Kind, storage.StatusFailed)
-	}
-}
-
-// applyTaskReportTemplate 的包级实现（转发壳见原文件）。
-func applyTaskReportTemplate(r *Runner, ptask *plugin.Task, task *storage.Task,
-	rc *plugin.RepoConfig, knobs taskKnobs) {
-	if v := ptask.Artifacts[plugin.ArtifactReportTemplate]; !reporttmpl.IsValid(v) {
-		if v != "" {
-			r.Log.Warn("argus.runner.task_template_invalid", "task", task.ID, "value", v)
-		}
-		ptask.Artifacts[plugin.ArtifactReportTemplate] = r.resolveReportTemplateChain(rc, knobs)
 	}
 }
 
