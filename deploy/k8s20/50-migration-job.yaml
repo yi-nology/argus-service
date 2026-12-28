@@ -34,7 +34,7 @@ spec:
           effect: NoExecute
       containers:
         - name: migrate
-          image: ghcr.io/yi-nology/argus:sha-778da08   # ⚠️ 与 30-deployment.yaml 同 tag；手工改此处须同步
+          image: ghcr.io/yi-nology/argus:v10.4.1   # ⚠️ 与 30-deployment.yaml 同 tag；手工改此处须同步
           imagePullPolicy: IfNotPresent
           command: ["/app/argus"]
           envFrom:

@@ -18,10 +18,27 @@
 4. `kubectl apply -f 30-deployment.yaml 60-service.yaml`
 5. `kubectl apply -f 40-frontend.yaml`
 
+## 滚动升级
+
+业务 Pod 以 `ARGUS_MIGRATE_MODE=verify` 只校验不迁移，schema 变更一律由迁移 Job 先行：
+
+1. 确认无在途任务（`tasks` 表无非终态行），`pg_dump` 留一份回滚锚；
+2. 改 `50-migration-job.yaml` 的镜像为新 tag → `kubectl -n argus-rpi5 delete job argus-migrate --ignore-not-found`
+   → `kubectl -n argus-rpi5 apply -f 50-migration-job.yaml`
+   → `kubectl -n argus-rpi5 wait --for=condition=complete job/argus-migrate --timeout=7m`
+   （Job 对象不可变，旧 Job 需先删；迁移幂等，重复执行零副作用）；
+3. `kubectl -n argus-rpi5 set image deploy/argus argus=<新镜像>`
+   → `kubectl -n argus-rpi5 rollout status deploy/argus --timeout=8m`（Recreate 策略，秒级全停）；
+4. 前端同法：`kubectl -n argus-rpi5 set image deploy/argus-frontend frontend=<新镜像>`；
+5. 验收：节点上 `curl http://127.0.0.1:30897/api/version` 回报新 tag、`/api/readyz` 200、
+   `kubectl -n argus-rpi5 logs deploy/argus --tail=200 | grep '"level":"ERROR"'` 为空。
+
+2026-12-28 升级 v10.4.1 即按此序列执行（新增 `exec_events` 表与 `side_effects.epoch` 列，47→48 张表）。
+
 ## 关键口径
 
-- **镜像（2026-12-23 起）**：后端 `ghcr.io/yi-nology/argus:sha-778da08`、前端
-  `ghcr.io/yi-nology/argus-frontend:sha-e841bad`（公开包，节点 kubelet 可直拉；
+- **镜像（2026-12-28 起）**：后端 `ghcr.io/yi-nology/argus:v10.4.1`、前端
+  `ghcr.io/yi-nology/argus-frontend:sha-5b42a9e`（公开包，节点 kubelet 可直拉；
   `argus-service` 仓的 sha tag 是私有包 403，勿混用）
 - **Zeus OIDC SSO（2026-12-23 启用）**：`argus-config` 配 `ARGUS_SSO_PROVIDER=oidc`、
   issuer `https://zeus.10.10.10.20.nip.io:30743`、回调
