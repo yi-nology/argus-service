@@ -19,7 +19,6 @@ import (
 	"cmp"
 	"context"
 	"hash/fnv"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -132,7 +131,7 @@ func diffSingleScriptFile(ctx context.Context, dir, baseRef, rel string, baseRef
 	afterDefs, afterOK := diskScriptFuncs(dir, rel)
 	beforeDefs, beforeOK := gitScriptFuncs(ctx, dir, baseRef, rel)
 	if !afterOK {
-		return removedScriptDiffs(rel, beforeDefs), ""
+		return removedScriptDiffs(rel, beforeDefs), diskScriptUnreadableNote(dir, rel)
 	}
 	var note string
 	isNewFile := false
@@ -200,10 +199,14 @@ func gitPathInRef(ctx context.Context, dir, ref, rel string) bool {
 	return err == nil && code == 0
 }
 
-// diskScriptFuncs 工作副本侧定义提取；文件不存在 ok=false（删除口径）。
+// diskScriptFuncs 工作副本侧定义提取；文件不存在/非常规/超限 ok=false
+// （取不到定义口径）。走与 #333 同款 readScriptFile 有界读取：先判常规
+// 文件与大小上限，再用 LimitReader 兜底——不跟随符号链接读仓外宿主文件
+// （/dev/zero、/etc/passwd 等），也不整读超大文件（#361；上限
+// maxScriptReadBytes，不超过 base 侧 gitScriptFuncs 的 maxFuncFileBytes）。
 func diskScriptFuncs(dir, rel string) ([]scriptFuncDef, bool) {
-	b, err := os.ReadFile(dir + string(os.PathSeparator) + relJoin(rel))
-	if err != nil {
+	b, ok := readDiskScript(dir, rel)
+	if !ok {
 		return nil, false
 	}
 	return scriptFuncDefs(string(b), extOf(rel)), true
