@@ -31,13 +31,16 @@
    → `kubectl -n argus-rpi5 rollout status deploy/argus --timeout=8m`（Recreate 策略，秒级全停）；
 4. 前端同法：`kubectl -n argus-rpi5 set image deploy/argus-frontend frontend=<新镜像>`；
 5. 验收：节点上 `curl http://127.0.0.1:30897/api/version` 回报新 tag、`/api/readyz` 200、
-   `kubectl -n argus-rpi5 logs deploy/argus --tail=200 | grep '"level":"ERROR"'` 为空。
+   `kubectl -n argus-rpi5 logs deploy/argus --tail=200 | grep '"level":"ERROR"'` 为空
+   （已知例外：发生过运行中主动接管时，旧执行体所在副本会留下若干 `context canceled` 的
+   `SQL error` ERROR 行，见 argus-service#375，巡检时按任务 ID 区分）。
 
 2026-12-28 升级 v10.4.1 即按此序列执行（新增 `exec_events` 表与 `side_effects.epoch` 列，47→48 张表）。
+2026-12-29 升级 v10.5.1 同序列（新增 `finding_feedbacks` 表，48→49 张表）。
 
 ## 关键口径
 
-- **镜像（2026-12-28 起）**：后端 `ghcr.io/yi-nology/argus:v10.4.1`、前端
+- **镜像（2026-12-29 起）**：后端 `ghcr.io/yi-nology/argus:v10.5.1`、前端
   `ghcr.io/yi-nology/argus-frontend:sha-5b42a9e`（公开包，节点 kubelet 可直拉；
   `argus-service` 仓的 sha tag 是私有包 403，勿混用）
 - **Zeus OIDC SSO（2026-12-23 启用）**：`argus-config` 配 `ARGUS_SSO_PROVIDER=oidc`、
@@ -55,5 +58,8 @@
 - **LLM**：OPENAI_BASE_URL=https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1（sk-sp- 前缀套餐密钥须配套 Token Plan 专属 Base URL，通用 dashscope 域名会 401）
 - **模型**：kimi-k2.7-code（团队版多模型池，实测可用；ARGUS_MODEL_CONTEXT_TOKENS=262144）
 - **NodePort 30897** 避让 30898（fuxi DNAT 占用）/30899（43 后端）
+- **静态超管 token**：`argus-secret` 的 `ARGUS_APITOKEN` **整个值就是 token**（没有 `token:scope` 之类的
+  结构，服务端对全值做常量时间比较）。调用接管/控制面接口时只在进程内注入
+  `Authorization: Bearer …`；脚本与日志不得输出该值或其任何子串，要留痕只记长度。
 - 旧 NFS PV argus-rpi5-data-pv（Retain）与裸机 /opt/argus/data sqlite 为回滚锚
 - postgres 镜像：k3s 镜像链（docker.1ms.run）；ctr 不走镜像链（须 crictl/kubelet）
