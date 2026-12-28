@@ -3,6 +3,15 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.4.1] — 2026-12-28
+
+### fix: execpolicy 引号混合转义命令名绕过回归修复（#360）+ 函数级 diff 工作副本读取守卫（#361）
+
+- execpolicy 内层 innerBasenameVerdict 按 Word 的每个 part 静态重建 shell 展开后的命令名（Lit 消去反斜杠转义、SglQuoted 原样、DblQuoted 减 \$ \` " 与 \\），动态 part fail-closed 抬到 Prompt；v10.4.0 回归的引号混合绕过（`'r'\m` / `"r"\m` / `'ch'\mod`）重新被拒绝（PR #362，6ea1bd4d）
+- impactview 函数级 diff 工作副本侧 diskScriptFuncs 改走有界读取 readDiskScript：先 Lstat 判常规文件（不跟随 symlink）再按 maxScriptReadBytes 上限读取 + LimitReader 兜底，非常规/超限落降级 note（PR #363，5a97dca5）
+
+关联问题单：yi-nology/argus-service#360、yi-nology/argus-service#361。
+
 ## [v10.4.0] — 2026-12-27
 
 ### feat: V14 分布式执行三件套（#346/#347/#348）+ 成本配额视图（#354）+ 依赖零 replace（#352）+ 领域文档补齐（#353）
