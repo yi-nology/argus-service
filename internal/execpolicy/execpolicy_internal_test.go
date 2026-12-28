@@ -1,10 +1,13 @@
 package execpolicy
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/oagentkit/tools/cmdpolicy"
 	"github.com/oekit/logx"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // warnCapture 记录 Warn 事件（消息 + 结构化参数）。
@@ -81,5 +84,59 @@ func TestDefaultsForUnconfiguredState(t *testing.T) {
 	}
 	if got := normalizeArgv([]string{}); len(got) != 0 {
 		t.Fatalf("normalizeArgv(空) = %#v，期望空", got)
+	}
+}
+
+// staticWordValue 按 POSIX 引号语义静态重建命令名（#360）：未引号段消去反斜杠、
+// 单引号内原样、双引号内只消去 \$ \` \" \\；含动态 part 判不了。同时钉住
+// innerBasenameVerdict 的解析失败/allow 出口。
+func TestStaticWordValue(t *testing.T) {
+	parser := syntax.NewParser()
+	cases := []struct {
+		src  string
+		want string
+		ok   bool
+	}{
+		{"rm", "rm", true},
+		{`r\m`, "rm", true},
+		{`'r'\m`, "rm", true},
+		{`"r"\m`, "rm", true},
+		{`'ch'\mod`, "chmod", true},
+		{`"c"h\mod`, "chmod", true},
+		{`'r\m'`, `r\m`, true},
+		{`"a\rb"`, `a\rb`, true},
+		{`"a\"b"`, `a"b`, true},
+		{"\"a\\\\b\"", `a\b`, true},
+		{"\"a\\$b\"", "a$b", true},
+		{"$'r'", "", false},
+		{"$X", "", false},
+		{`'r'$X`, "", false},
+		{`"r$X"`, "", false},
+		{"$(echo r)m", "", false},
+	}
+	if got, ok := staticWordValue(nil); got != "" || ok {
+		t.Errorf("staticWordValue(nil) = (%q, %v)，期望 (\"\", false)", got, ok)
+	}
+	// 脚本 AST 解析失败：innerBasenameVerdict 返回错误（CheckArgv 侧按
+	// fail-closed 处置）。
+	if _, err := innerBasenameVerdict("git status 'unclosed"); err == nil {
+		t.Errorf("innerBasenameVerdict(未闭合引号) = nil error，期望解析失败")
+	}
+	if v, err := innerBasenameVerdict("git status"); err != nil || v.Decision != cmdpolicy.DecisionAllow {
+		t.Errorf("innerBasenameVerdict(git status) = (%v, %v)，期望 allow", v, err)
+	}
+	for _, c := range cases {
+		f, err := parser.Parse(strings.NewReader(c.src+" arg"), "shell -c")
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", c.src, err)
+		}
+		call, ok := f.Stmts[0].Cmd.(*syntax.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			t.Fatalf("Parse(%q) 未产出命令调用", c.src)
+		}
+		got, gotOK := staticWordValue(call.Args[0])
+		if got != c.want || gotOK != c.ok {
+			t.Errorf("staticWordValue(%q) = (%q, %v)，期望 (%q, %v)", c.src, got, gotOK, c.want, c.ok)
+		}
 	}
 }

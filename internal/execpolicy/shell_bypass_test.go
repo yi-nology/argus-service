@@ -58,6 +58,14 @@ func TestCheckArgvShellEscapedCommandName(t *testing.T) {
 		{"sh", "-c", "ch\\own root x"},
 		{"bash", "-c", "\\rm -rf /"},
 		{"bash", "-lc", "r\\m -rf /"},
+		// #360：引号混合转义命令名（SglQuoted/DblQuoted + Lit 多 part）——
+		// 真实 shell 展开后即 rm/chmod；内层取不到单字面量时曾整条跳过。
+		{"sh", "-c", "'r'\\m -rf /"},
+		{"sh", "-c", "\"r\"\\m -rf /"},
+		{"sh", "-c", "'ch'\\mod 777 /"},
+		{"sh", "-c", "\"c\"h\\mod 777 /"},
+		{"sh", "-c", "\"r\"m -rf /"},
+		{"sh", "-c", "'r'm -rf /"},
 	}
 	for _, argv := range denied {
 		if err := execpolicy.CheckArgv(argv); !errors.Is(err, execpolicy.ErrDenied) {
@@ -65,10 +73,12 @@ func TestCheckArgvShellEscapedCommandName(t *testing.T) {
 		}
 	}
 
-	// 转义只出现在参数里不是命令名：不误伤。
+	// 转义只出现在参数里不是命令名：不误伤。单引号内的反斜杠是字面量
+	// （'r\m' 展开后命令名是 r\m 而非 rm），不得二次反转义成误拒。
 	allowed := [][]string{
 		{"sh", "-c", "echo hello\\ world"},
 		{"sh", "-c", "printf %s hi"},
+		{"sh", "-c", "'r\\m' -rf /"},
 	}
 	for _, argv := range allowed {
 		if err := execpolicy.CheckArgv(argv); err != nil {

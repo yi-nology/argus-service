@@ -28,9 +28,11 @@
 // # 判定面（两层，取更严）
 //
 //  1. 宿主侧危险 basename 集：对 argv[0] 与 `-c` 脚本 AST 里的每个命令调用
-//     （syntax.CallExpr 的首个 Word）做 TrimLeft("\\") + filepath.Base +
-//     ToLower，再查危险集（含 mkfs* 前缀）。路径（/bin/rm、./rm）、大小写
-//     （RM）与反斜杠（\rm）变体在这一层被归一化，不依赖 cmdpolicy 的字面 token。
+//     （syntax.CallExpr 的首个 Word）做归一化后再查危险集（含 mkfs* 前缀）：
+//     argv[0] 走 TrimLeft("\\") + filepath.Base + ToLower；AST 命令词先按
+//     part 静态重建 shell 展开值（引号/反斜杠语义，'r'\m 与 "r"\m 都展开成
+//     rm），路径（/bin/rm、./rm）、大小写（RM）与反斜杠（\rm）变体在这一层
+//     被归一化，不依赖 cmdpolicy 的字面 token；命令词含动态 part 时抬到 Prompt。
 //  2. cmdpolicy 前缀规则 + AST 事实面：shell/危险命令/包装器 Forbidden；
 //     动态展开/写重定向抬到 Prompt；enforce 下 Forbidden/Prompt 都拒绝。
 //
@@ -295,7 +297,18 @@ func normalizeBasename(name string) string {
 // dangerousBasename 判断命令名归一化后是否命中危险 basename 集；mkfs 变体
 // （mkfs.ext4/mkfs.xfs …）按 mkfs* 前缀同判。
 func dangerousBasename(name string) bool {
-	base := normalizeBasename(name)
+	return isDangerousBase(normalizeBasename(name))
+}
+
+// dangerousExpandedBasename 判定已按 shell 语义展开（引号/反斜杠已消解）的
+// 命令名是否命中危险 basename 集；不再二次反转义（单引号内反斜杠是字面量，
+// 'r\m' 展开是 r\m 而非 rm）。
+func dangerousExpandedBasename(name string) bool {
+	return isDangerousBase(strings.ToLower(filepath.Base(name)))
+}
+
+// isDangerousBase 判定归一后的 basename 是否命中危险集（mkfs* 前缀同判）。
+func isDangerousBase(base string) bool {
 	if strings.HasPrefix(base, "mkfs") {
 		return true
 	}
