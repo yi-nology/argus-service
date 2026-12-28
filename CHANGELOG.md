@@ -3,6 +3,34 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.5.0] — 2026-12-28
+
+### feat: V15 Review Intelligence 切片 1/2（#350）+ V14 双副本实弹验收（#349）+ 双真实 Harness 同 MR 实弹（#351）
+
+- V15 设计稿 + Harness Benchmark + Bot 质量评测指标（PR #365，93ed4bb5）：新增
+  `docs/superpowers/specs/2026-12-28-review-intelligence-v15-design.md` 与
+  `internal/reviewintel`——evalq 单源数据集装载（`eval/intel` + 复用 `eval/golden`）、
+  Executor 注入式多 Harness 可复现对比（质量/成本/时延）、幂等 JSON/Markdown 报告
+  （dataset digest 校验）、人工标注与 Bot 维度聚合；`internal/obs` 新增
+  `argus_eval_bot_*` 与 `argus_eval_intel_report_timestamp_seconds` 指标及
+  `ARGUS_INTEL_REPORT_PATH` 刷新；`make eval-intel` 入口与示例报告入库
+- V15 误报反馈闭环 + 风险路由（PR #369，804a29f2）：新增 `finding_feedbacks` 标注账本
+  （租户首列唯一键、迁移三面同步）与 `/feedback` API（POST upsert/GET/DELETE，admin 写 +
+  Authorize 仓库授权 + 行过滤 + 审计）；`reviewflow.Step` 新增 `candidates` 与
+  `route_policy`（风险档/成本上限/最低准确率/最小样本/反馈权重，严格校验，单 Bot 步骤向后
+  兼容）；runner 计划期合并 benchmark 报告与线上反馈统计调用 `RouteWithRisk`，无历史/全
+  过滤回落默认，决策写入任务 artifacts `workflow_route` 可解释可审计
+- V14 双副本实弹验收（PR #367，315afc5c）：20 环境 argus-rpi5（v10.4.1，2 副本）跨 pod
+  主动接管（hqnts→b9bgm，旧执行体 steer 退场零外部写、gitea 评论 0 新增重复）、陈旧结果
+  拒绝（`argus.runner.finish_fenced` 终态丢弃）、事件断连补读（双 pod 游标连续 + truncated
+  哨兵，测试行已清理）三项记录落 `docs/acceptance/2026-12-28-v14-live.md`
+- 双真实 Harness 实弹（PR #368，b2583a45）：`test/adaptercompat/live_dual_harness_test.go`
+  新增 Claude Code（2.1.201）findings/envelope 实弹与 Claude + Codex（0.159.3）同 MR 同 diff
+  可比报告用例（默认跳过，ARGUS_COMPAT_LIVE 开启）；实弹与 OpenCode 1.18.3 协议不兼容
+  未实弹标注见 `docs/acceptance/2026-12-28-dual-harness-live.md`
+
+关联问题单：yi-nology/argus-service#349、yi-nology/argus-service#350、yi-nology/argus-service#351。
+
 ## [v10.4.1] — 2026-12-28
 
 ### fix: execpolicy 引号混合转义命令名绕过回归修复（#360）+ 函数级 diff 工作副本读取守卫（#361）
