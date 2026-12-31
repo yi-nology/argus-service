@@ -23,6 +23,7 @@ const defaultUncertainListLimit = 50
 // 只带对账需要的判据，不向调用方暴露 holder/fence 等执行意图细节。
 type UncertainSideEffect struct {
 	Key         string    `gorm:"column:effect_key"`
+	TenantID    string    `gorm:"column:tenant_id"`
 	Resource    string    `gorm:"column:resource"`
 	PayloadHash string    `gorm:"column:payload_hash"`
 	Payload     []byte    `gorm:"column:payload"`

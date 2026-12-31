@@ -74,7 +74,8 @@ func startHealthReportTicker(wm *oekitbootstrap.WorkerManager, store *storage.St
 	}
 	addTicker(wm, log, "health-report", cfg.HealthReportInterval, func(ctx context.Context) {
 		runOnceUnderLease(ctx, store, "github.com/yi-nology/argus/ticker/health-report", instanceID, dreamLeaseTTL, func(c context.Context) {
-			if err := hr.RunOnce(c); err != nil {
+			// 周期健康报告覆盖全租户（API 读面在 health.Build 内按调用租户收口）。
+			if err := hr.RunOnce(tenant.WithoutScope(c)); err != nil {
 				log.Warn("argus.health.report_failed", "error", err.Error())
 			}
 		})

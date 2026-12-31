@@ -10,6 +10,8 @@ import (
 	"net/netip"
 
 	"github.com/oagentkit/guardx/netguard"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 func semiTrustedDial(ctx context.Context, network, addr string, s *settings,
@@ -19,7 +21,9 @@ func semiTrustedDial(ctx context.Context, network, addr string, s *settings,
 		return nil, fmt.Errorf("拨号地址非法（<invalid-addr>）")
 	}
 	host = normalizeHost(host)
-	if _, ok := s.allow[host]; ok {
+	// 名字层豁免：全局白名单 ∪ 请求 ctx 租户的附加白名单（入口/拨号同源）。
+	_, globallyAllowed := s.allow[host]
+	if globallyAllowed || tenantHostAllowed(tenant.FromContext(ctx), host) {
 		// 白名单只豁免名字层：地址族仍按零值 Allow 严检，不得复用会放行私网的
 		// 可信档拨号（trustedDial）。
 		return dialGuarded(ctx, network, addr, next, checkSemiTrustedIP)

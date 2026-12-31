@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/oekit/logx"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/obs"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 const (
@@ -112,10 +114,47 @@ func NewReconciler(store *storage.Store, resolver UncertainResolver, log logx.Lo
 	}
 }
 
+// uncertainTenantIndex 本轮未知态 Key → 租户映射（裁决/落库按行租户口径执行）。
+type uncertainTenantIndex struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func newUncertainTenantIndex() *uncertainTenantIndex {
+	return &uncertainTenantIndex{m: map[string]string{}}
+}
+
+func (i *uncertainTenantIndex) put(key, tid string) {
+	i.mu.Lock()
+	i.m[key] = tid
+	i.mu.Unlock()
+}
+
+func (i *uncertainTenantIndex) get(key string) string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.m[key]
+}
+
+// tenantScopedSideEffectStore 给内核 Runner 的裁决落库包一层按行租户 ctx：
+// 自动对账跨租户枚举后，ResolveUncertain 需要按租户谓词命中对应行。
+type tenantScopedSideEffectStore struct {
+	*storage.SideEffectStore
+	tenants *uncertainTenantIndex
+}
+
+func (s *tenantScopedSideEffectStore) ResolveUncertain(ctx context.Context, act sideeffect.Action, res sideeffect.Resolution) (sideeffect.Outcome, sideeffect.Result, error) {
+	if tid := s.tenants.get(string(act.Key)); tid != "" {
+		ctx = tenant.NewContext(ctx, tid)
+	}
+	return s.SideEffectStore.ResolveUncertain(ctx, act, res)
+}
+
 // storeSource storage 投影 → adjudicate.Source 适配：UncertainSideEffect
 // 扁平行还原完整 Action（payload 字节随列取回，身份面全量——批2B 补列前置）。
 type storeSource struct {
-	store *storage.Store
+	store   *storage.Store
+	tenants *uncertainTenantIndex
 }
 
 // ListUncertain 按龄枚举未知态 Key（grace 截止时间由 Loop 计算传入）。
@@ -124,12 +163,25 @@ type storeSource struct {
 // 混比会让新鲜行漏过滤（grace 失效实测抓获）；PG/MySQL 为瞬时比较无此
 // 面，归一无副作用。
 func (s *storeSource) ListUncertain(ctx context.Context, olderThan time.Time, limit int) ([]adjudicate.Item, error) {
-	rows, err := s.store.SideEffectAdmin().ListUncertain(ctx, olderThan.UTC(), limit)
+	admin := s.store.SideEffectAdmin()
+	var (
+		rows []storage.UncertainSideEffect
+		err  error
+	)
+	// 显式租户 ctx（非逃生）沿用租户收口；全局 ticker（无租户声明）跨租户枚举。
+	if _, declared := tenant.Lookup(ctx); declared && !tenant.ScopeSkipped(ctx) {
+		rows, err = admin.ListUncertain(ctx, olderThan.UTC(), limit)
+	} else {
+		rows, err = admin.ListUncertainAll(ctx, olderThan.UTC(), limit)
+	}
 	if err != nil {
 		return nil, err
 	}
 	items := make([]adjudicate.Item, 0, len(rows))
 	for _, u := range rows {
+		if s.tenants != nil {
+			s.tenants.put(u.Key, tenant.Normalize(u.TenantID))
+		}
 		items = append(items, adjudicate.Item{
 			Action: sideeffect.Action{
 				Key:         sideeffect.Key(u.Key),
@@ -147,16 +199,24 @@ func (s *storeSource) ListUncertain(ctx context.Context, olderThan time.Time, li
 // resolverAdapter adjudicate.Resolver → UncertainResolver 适配：Item 还原
 // 扁平投影喂给域裁决器（comment/cr/merge/push 四族零改动）。
 type resolverAdapter struct {
-	inner UncertainResolver
+	inner   UncertainResolver
+	tenants *uncertainTenantIndex
 }
 
-// Resolve 还原投影后转交（见类型注释）。
+// Resolve 还原投影后转交（见类型注释）；按行租户注入 ctx，租户自定义 bot 配置/
+// 查询面才命中对应租户。
 func (a *resolverAdapter) Resolve(ctx context.Context, item adjudicate.Item) (sideeffect.Resolution, bool, error) {
 	if a.inner == nil {
 		return sideeffect.Resolution{}, false, nil
 	}
+	key := string(item.Action.Key)
+	if a.tenants != nil {
+		if tid := a.tenants.get(key); tid != "" {
+			ctx = tenant.NewContext(ctx, tid)
+		}
+	}
 	return a.inner.Resolve(ctx, storage.UncertainSideEffect{
-		Key:         string(item.Action.Key),
+		Key:         key,
 		Resource:    item.Action.Resource,
 		PayloadHash: sideeffect.HashPayload(item.Action.Payload),
 		Payload:     item.Action.Payload,
@@ -218,10 +278,11 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) (resolved, skipped int, 
 	}
 	// 每轮装配 Loop（Loop 无跨轮状态）：grace/batch 字段的构造后赋值面
 	// （测试 r.grace=0 / 调参）在此生效。
+	tenants := newUncertainTenantIndex()
 	loop, lerr := adjudicate.NewLoop(
-		&storeSource{store: r.store},
-		&resolverAdapter{inner: r.resolver},
-		sideeffect.NewRunner(r.store.SideEffects(), DefaultTTL),
+		&storeSource{store: r.store, tenants: tenants},
+		&resolverAdapter{inner: r.resolver, tenants: tenants},
+		sideeffect.NewRunner(&tenantScopedSideEffectStore{SideEffectStore: r.store.SideEffects(), tenants: tenants}, DefaultTTL),
 		adjudicate.WithGrace(grace),
 		adjudicate.WithBatch(r.batch),
 		adjudicate.WithObserver(observerFor(r.log)),

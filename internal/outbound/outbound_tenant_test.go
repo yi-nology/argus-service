@@ -79,3 +79,21 @@ func TestCheckSemiTrustedForTenantWarnNilLogger(t *testing.T) {
 		t.Fatalf("warn+nil logger 应放行: %v", err)
 	}
 }
+
+// TestTenantHostAllowed 租户附加白名单判定边界（空租户/空 host/未登记租户/未命中）。
+func TestTenantHostAllowed(t *testing.T) {
+	RegisterTenantAllow("t-allow-test", []string{"foo.internal"})
+	t.Cleanup(func() { RegisterTenantAllow("t-allow-test", nil) })
+	if !tenantHostAllowed("t-allow-test", "foo.internal") {
+		t.Fatal("登记租户应命中白名单")
+	}
+	if tenantHostAllowed("t-allow-test", "bar.internal") {
+		t.Fatal("未登记 host 不应命中")
+	}
+	if tenantHostAllowed("", "foo.internal") || tenantHostAllowed("t-allow-test", "") {
+		t.Fatal("空租户/空 host 应返回 false")
+	}
+	if tenantHostAllowed("unknown-tenant", "foo.internal") {
+		t.Fatal("未登记租户应返回 false")
+	}
+}

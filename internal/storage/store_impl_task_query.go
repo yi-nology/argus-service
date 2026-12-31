@@ -16,6 +16,11 @@ import (
 
 // mergeTaskStageArtifacts 的包级实现（转发壳见原文件）。
 func mergeTaskStageArtifacts(s *Store, ctx context.Context, id string, patch map[string]string) error {
+	// 执行围栏（ctx 携带 TaskID/Epoch）：checkpoint 在取消后仍允许落盘（#375
+	// WithoutCancel），但必须限定为「仍归本 epoch 的 running 任务」——被接管后
+	// 旧执行体的回写不得覆盖接管方的阶段进度/产物。
+	fence, fenced := ExecFenceFromContext(ctx)
+	enforce := fenced && fence.TaskID == id && fence.Epoch > 0
 	return s.withWrite(func() error {
 		var row Task
 		if err := s.db.WithContext(ctx).Select("stage_artifacts").Where("id = ?", id).First(&row).Error; err != nil {
@@ -35,8 +40,18 @@ func mergeTaskStageArtifacts(s *Store, ctx context.Context, id string, patch map
 		if err != nil {
 			return err
 		}
-		return s.db.WithContext(ctx).Model(&Task{}).Where("id = ?", id).
-			Update("stage_artifacts", string(b)).Error
+		q := s.db.WithContext(ctx).Model(&Task{}).Where("id = ?", id)
+		if enforce {
+			q = q.Where("status = ? AND exec_epoch = ?", StatusRunning, fence.Epoch)
+		}
+		res := q.Update("stage_artifacts", string(b))
+		if res.Error != nil {
+			return res.Error
+		}
+		if enforce && res.RowsAffected == 0 {
+			return nil // 失租/已终态的旧执行体 checkpoint：静默丢弃
+		}
+		return nil
 	})
 }
 

@@ -24,6 +24,10 @@ func bindReviewBot(s *Service, ctx context.Context, botID, platform, owner, repo
 	if strings.ContainsAny(platform+owner+repo, " \t\r\n") || strings.Contains(owner, "/") || strings.Contains(repo, "/") {
 		return apiErr("platform/owner/repo 含非法字符"), http.StatusBadRequest
 	}
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/bots/bindings")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
+	}
 	rb, err := s.Store.GetReviewBot(ctx, botID)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
@@ -82,6 +86,10 @@ func unbindReviewBot(s *Service, ctx context.Context, botID, platform, owner, re
 	if platform == "" || owner == "" || repo == "" {
 		return apiErr("platform/owner/repo 不能为空"), http.StatusBadRequest
 	}
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/bots/bindings")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
+	}
 	if err := s.Store.DeleteReviewBotBinding(ctx, botID, platform, owner, repo); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return apiErr("绑定不存在"), http.StatusNotFound
@@ -109,8 +117,15 @@ func listReviewBotBindings(s *Service, ctx context.Context, botID string) (any, 
 	if err != nil {
 		return apiErr("查询绑定失败（内部错误）"), http.StatusInternalServerError
 	}
+	filter := s.AuthorizeRowFilter(ctx)
+	if filter != nil {
+		authzDeniedMetric(ctx, "/bots/bindings")
+	}
 	out := &argus.ListReviewBotBindingsResponse{Bindings: make([]*argus.ReviewBotBinding, 0, len(rows))}
 	for i := range rows {
+		if filter != nil && !filter(rows[i].Platform, rows[i].Owner, rows[i].Repo) {
+			continue
+		}
 		out.Bindings = append(out.Bindings, toIDLReviewBotBinding(&rows[i]))
 	}
 	return out, http.StatusOK

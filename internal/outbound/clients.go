@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/oagentkit/guardx/netguard"
+
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // trustedDialTimeout 可信档拨号上限（与 kernel 拨号层同值同因）。
@@ -42,6 +44,9 @@ func TrustedClient(base *http.Client) *http.Client {
 	tr, err := trustedTransport(base)
 	if err != nil {
 		logGuardUnavailable(s, "trusted", err)
+		// fail-closed：无法挂拨号守卫时拒绝出站，绝不退回裸客户端（代理/
+		// 自定义 RoundTripper 否则可绕过元数据/链路本地拨号判据）。
+		c.Transport = denyRoundTripper{err: fmt.Errorf("出站守卫不可用，拒绝出站: %w", err)}
 	} else {
 		c.Transport = installTrustedDial(tr)
 	}
@@ -74,6 +79,7 @@ func SemiTrustedClient(base *http.Client) *http.Client {
 		if err != nil {
 			logGuardUnavailable(s, "semi-trusted", err)
 			c = cloneClient(base)
+			c.Transport = denyRoundTripper{err: fmt.Errorf("出站守卫不可用，拒绝出站: %w", err)}
 		}
 		c.CheckRedirect = semiTrustedRedirect(s, next)
 		return c
@@ -82,6 +88,7 @@ func SemiTrustedClient(base *http.Client) *http.Client {
 	tr, err := trustedTransport(base)
 	if err != nil {
 		logGuardUnavailable(s, "semi-trusted", err)
+		c.Transport = denyRoundTripper{err: fmt.Errorf("出站守卫不可用，拒绝出站: %w", err)}
 	} else {
 		c.Transport = installSemiTrustedDial(tr, s)
 	}
@@ -110,7 +117,9 @@ func semiTrustedRedirect(s *settings, next func(*http.Request, []*http.Request) 
 		if len(via) >= maxRedirects {
 			return fmt.Errorf("重定向超过 %d 跳", maxRedirects)
 		}
-		if err := checkSemiTrusted(s, req.URL.String()); err != nil {
+		// 逐跳复验同样租户感知：租户附加白名单 host 的重定向不应被全局判据误拒，
+		// 命中仍按名字层豁免 + 地址族严检。
+		if err := checkSemiTrustedForSettings(s, tenant.FromContext(req.Context()), req.URL.String()); err != nil {
 			return err
 		}
 		if next != nil {
@@ -174,8 +183,15 @@ func checkTrustedURL(u *url.URL) error {
 	return nil
 }
 
+// denyRoundTripper 守卫不可用时的 fail-closed 传输层：任何出站请求直接报错。
+type denyRoundTripper struct{ err error }
+
+func (d denyRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { return nil, d.err }
+
 // trustedTransport 克隆 base 的传输层（nil 用 DefaultTransport 克隆）。
-// 自定义 RoundTripper 无法挂拨号守卫，返回错误交给调用方失败软着陆。
+// 自定义 RoundTripper 无法挂拨号守卫，返回错误由调用方 fail-closed。
+// Proxy 一律清空：否则 HTTP(S)_PROXY 会让拨号守卫只校验代理地址、真实目标
+// 由代理解析转发（绕过 DNS rebinding/私网/元数据拨号判据）。
 func trustedTransport(base *http.Client) (*http.Transport, error) {
 	var src *http.Transport
 	if base != nil {
@@ -187,10 +203,14 @@ func trustedTransport(base *http.Client) (*http.Transport, error) {
 			return nil, fmt.Errorf("客户端的 Transport 是自定义 RoundTripper（%T），无法挂可信档拨号守卫", tr)
 		}
 	}
+	var tr *http.Transport
 	if src == nil {
-		return http.DefaultTransport.(*http.Transport).Clone(), nil
+		tr = http.DefaultTransport.(*http.Transport).Clone()
+	} else {
+		tr = src.Clone()
 	}
-	return src.Clone(), nil
+	tr.Proxy = nil
+	return tr, nil
 }
 
 // installTrustedDial 挂上可信档拨号守卫。

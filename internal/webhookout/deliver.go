@@ -16,6 +16,7 @@ import (
 
 	"github.com/yi-nology/argus/internal/outbound"
 	"github.com/yi-nology/argus/internal/storage"
+	"github.com/yi-nology/argus/internal/tenant"
 )
 
 // sendTimeout 单次投递的 HTTP 上界（订阅方是外部服务，慢就是故障）。
@@ -35,13 +36,18 @@ func attemptDelivery(ctx context.Context, sub *storage.WebhookSubscription, row 
 	}
 	body := []byte(row.Payload)
 	sig := Sign(sub.Secret, body)
+	// 租户写入请求 ctx：半可信拨号/逐跳重定向守卫据此识别租户附加白名单（#96）。
+	reqCtx := ctx
+	if sub.TenantID != "" {
+		reqCtx = tenant.NewContext(ctx, sub.TenantID)
+	}
 
 	// SSRF 双层之②：半可信客户端（enforce 挂拨号层守卫闭 DNS rebinding；
 	// 每跳重定向复验同一判据）。每投递新建客户端：治理设置是原子快照，
 	// 复用旧客户端会粘住旧模式。
 	client := outbound.SemiTrustedClient(&http.Client{Timeout: sendTimeout})
 	defer client.CloseIdleConnections()
-	resp, err := httpjson.DoRaw(ctx, client, httpjson.Request{
+	resp, err := httpjson.DoRaw(reqCtx, client, httpjson.Request{
 		Method: http.MethodPost,
 		URL:    sub.URL,
 		Body:   body,

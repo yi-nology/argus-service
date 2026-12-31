@@ -120,7 +120,9 @@ func TestUsageCostConsistencyAndAttribution(t *testing.T) {
 	// 存量无 Bot 身份任务：归入未归因桶（配额 50）。
 	seedCostTask(t, svc, ctx, "t-legacy", "gitea", "acme", "other", storage.StatusDone, 50, "", "", now)
 	// 上月任务与上月实销：不得计入本月三账（窗口边界）。
-	prevAt := now.AddDate(0, -1, 0)
+	// 月初锚点再减一月：月末（如 31 日）直接 AddDate(0,-1,0) 会归一化回本月。
+	monthStart := time.Date(now.Year(), now.Month(), 1, 12, 0, 0, 0, now.Location())
+	prevAt := monthStart.AddDate(0, -1, 0)
 	seedCostTask(t, svc, ctx, "t-prev", "gitea", "acme", "app", storage.StatusDone, 30, "", "", prevAt)
 	seedCostUsage(t, svc, ctx, "t-prev", "gitea", "acme", "app", "inv-prev", 20, 0.5, prevAt)
 
@@ -263,7 +265,7 @@ func TestUsageCostConsistencyAndAttribution(t *testing.T) {
 	if _, code := svc.UsageCost(ctx, "2026-13"); code != http.StatusBadRequest {
 		t.Fatalf("非法月份应 400，got %d", code)
 	}
-	prev := now.AddDate(0, -1, 0).Format("2006-01")
+	prev := monthStart.AddDate(0, -1, 0).Format("2006-01")
 	prevBody, code := svc.UsageCost(ctx, prev)
 	if code != http.StatusOK {
 		t.Fatalf("上月查询应 200，got %d", code)

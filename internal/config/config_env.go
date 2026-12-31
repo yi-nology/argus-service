@@ -141,7 +141,7 @@ type APITokenScope struct {
 
 // parseExpiry 过期时间解析：YYYY-MM-DD（当日 23:59:59 本地时间截止）或 RFC3339。
 func parseExpiry(v string) (time.Time, error) {
-	if t, err := time.Parse("2006-01-02", v); err == nil {
+	if t, err := time.ParseInLocation("2006-01-02", v, time.Local); err == nil {
 		return t.Add(24*time.Hour - time.Second), nil
 	}
 	return time.Parse(time.RFC3339, v)

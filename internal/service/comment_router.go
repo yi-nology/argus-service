@@ -100,8 +100,8 @@ func isASCIIKeyword(kw string) bool {
 // routeAndReply 评论意图路由 + 分派执行，返回完整回帖正文。
 // 返回 error 仅表示该意图的处理链失败（与既有 Q&A 失败路径同语义：回帖错误说明）。
 func (s *Service) routeAndReply(ctx context.Context, platform, owner, repo, prNum, prRef,
-	question, delivery string) (string, error) {
-	return routeAndReply(s, ctx, platform, owner, repo, prNum, prRef, question, delivery)
+	question, delivery, actor string) (string, error) {
+	return routeAndReply(s, ctx, platform, owner, repo, prNum, prRef, question, delivery, actor)
 }
 
 // classifyIntent LLM 意图分类（不执行处理链）：router.Classify 产出可观测决策

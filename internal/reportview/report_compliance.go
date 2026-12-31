@@ -87,8 +87,8 @@ func writeACLines(b *strings.Builder, acs []ACCheckView) {
 		if detail == "" {
 			detail = "—"
 		}
-		fmt.Fprintf(b, "- %s **%s** %s — %s（%s）", ac.Icon(), ac.ID,
-			fence.EscapeUntrusted(ac.Text), ac.Status, fence.EscapeUntrusted(detail))
+		fmt.Fprintf(b, "- %s **%s** %s — %s（%s）", ac.Icon(), fence.EscapeUntrusted(ac.ID),
+			fence.EscapeUntrusted(ac.Text), fence.EscapeUntrusted(ac.Status), fence.EscapeUntrusted(detail))
 		// 降级/未达标原因与证据同显：否则用户看到“证据齐全”却 unverifiable 无从理解。
 		if note := strings.TrimSpace(ac.Note); note != "" &&
 			ac.Status != plugin.ACImplemented &&

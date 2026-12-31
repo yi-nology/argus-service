@@ -44,6 +44,9 @@ func markCommentDeliveryOutcome(s *Store, ctx context.Context, deliveryID, statu
 
 // outOfSyncDeliveries 的包级实现（转发壳见原文件）。
 func outOfSyncDeliveries(s *Store, ctx context.Context, since time.Time) (postedButFailed, doneWithoutReply int64, err error) {
+	// 每小时全局对账（唯一调用点为 bootstrap ticker）：无租户 ctx 会被回调归一到
+	// default 租户，必须显式 WithoutScope 才能覆盖非 default 租户。
+	ctx = tenant.WithoutScope(ctx)
 	if e := s.quietDB().WithContext(ctx).Model(&Task{}).
 		Where("status = ? AND summary_comment_id > 0 AND finished_at >= ?", StatusFailed, since).
 		Count(&postedButFailed).Error; e != nil {

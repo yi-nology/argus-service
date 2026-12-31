@@ -153,3 +153,23 @@ func TestSearchHitTextTruncation(t *testing.T) {
 		t.Fatalf("命中行截断失效: %d runes", len([]rune(res.Hits[0].Text)))
 	}
 }
+
+// TestSearchRootNamedAsSkippedDir 根目录名命中排除集（vendor/target 等）不得
+// 整树跳过（否则返回空命中且 err=nil）。
+func TestSearchRootNamedAsSkippedDir(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "vendor")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\nfunc caller() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Search(context.Background(), root, "caller", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 1 {
+		t.Fatalf("根目录命名的排除名不应跳过自身: hits=%d scanned=%d", len(res.Hits), res.Scanned)
+	}
+}

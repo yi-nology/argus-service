@@ -248,6 +248,11 @@ func routeWithRisk(candidates []Candidate, stats []Stats, cfg RouteConfig, risk 
 	anyHistory := false
 	for i, c := range uniq {
 		st, ok := lookupStats(c, stats)
+		// min_cases 门限：聚合样本数不足 cfg.MinCases 视为无历史
+		// （不参与选优，不污染 minCost/minLatency 基准）。
+		if ok && st.Cases < cfg.MinCases {
+			ok = false
+		}
 		evals[i] = eval{Candidate: c, stats: st, has: ok}
 		if ok {
 			anyHistory = true

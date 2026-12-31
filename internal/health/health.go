@@ -85,10 +85,28 @@ func Build(ctx context.Context, store Store, cfg Config) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("health: list repos: %w", err)
 	}
+	// ListPatternRepos 是跨租户列举（dream/health 共用的逃生门）——API 侧按调用
+	// 租户收口，避免 /reports/health 把其它租户仓库/模式样本泄露给租户 token；
+	// 全局 ticker 显式 WithoutScope 时保留全租户聚合。
+	allTenants := tenant.ScopeSkipped(ctx)
+	// API 鉴权中间件恒写入租户声明（含 default 桶）；无声明 = 内部/测试调用，
+	// 保持全租户聚合（ticker 另显式 WithoutScope）。
+	callerTenant, declared := tenant.Lookup(ctx)
+	callerTenant = tenant.Normalize(callerTenant)
 	for _, r := range repos {
+		rt := tenant.Normalize(r.Tenant)
+		if !allTenants && declared && rt != callerTenant {
+			continue
+		}
+		// 全租户模式下逐仓查询必须回到无逃生的租户 ctx（WithoutScope 值会随
+		// NewContext 继承，留着会让同坐标跨租户行混入）。
+		baseCtx := ctx
+		if allTenants {
+			baseCtx = context.Background()
+		}
 		// #311：ListPatternRepos 跨租户返回（行带 Tenant），逐仓查询必须用行租户
 		// 构造 ctx——否则回调注入 default，非 default 租户仓库永远查不到 pattern 行。
-		rows, err := store.ListRepoPatternStates(tenant.NewContext(ctx, r.Tenant), r.Platform, r.Owner, r.Repo)
+		rows, err := store.ListRepoPatternStates(tenant.NewContext(baseCtx, rt), r.Platform, r.Owner, r.Repo)
 		if err != nil {
 			return nil, fmt.Errorf("health: list patterns %s/%s: %w", r.Owner, r.Repo, err)
 		}
@@ -117,7 +135,9 @@ func Build(ctx context.Context, store Store, cfg Config) (*Report, error) {
 			if minPosted <= 0 {
 				minPosted = 3
 			}
-			if row.Posted >= minPosted && row.Suppress == 0 {
+			// 「无误报史」需同时排除人工 suppress 与自动 regret（R3 剔除/证据门）；
+			// 只看 suppress 会把 Posted 高但 Regret 高的自动误报模式当有效建议推荐。
+			if row.Posted >= minPosted && row.Suppress == 0 && row.Regret == 0 {
 				rh.Guideline = append(rh.Guideline, tip)
 			}
 		}

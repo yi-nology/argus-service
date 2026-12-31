@@ -57,11 +57,16 @@ func ExecutorFromReviewer(provider func(h HarnessConfig) evalq.Reviewer) Executo
 		if rev == nil {
 			return Outcome{}, fmt.Errorf("reviewintel: harness %q 未装配 reviewer", h.Name)
 		}
+		start := time.Now()
 		out, err := rev.Review(ctx, c)
+		latencyMS := float64(time.Since(start).Microseconds()) / 1000.0
 		if err != nil {
 			return Outcome{}, err
 		}
-		return Outcome{Verdict: out.Verdict, Findings: out.Findings, TokensUsed: out.TokensUsed}, nil
+		// 时延由适配器实测（此前恒 0 会让路由成本/时延分量全部失效）；
+		// evalq.Reviewer 接口不携带成本账，CostUSD 留给调用方/后续接入。
+		return Outcome{Verdict: out.Verdict, Findings: out.Findings, TokensUsed: out.TokensUsed,
+			LatencyMS: latencyMS}, nil
 	})
 }
 

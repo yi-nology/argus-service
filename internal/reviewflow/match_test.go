@@ -40,3 +40,17 @@ func TestLimitsMaxTokensPerStep(t *testing.T) {
 		t.Fatal("超过上限应拒绝")
 	}
 }
+
+// TestNormalizeKeepInvalidMatchForValidate 非法 when.match 不得在 Normalize 中
+// 被静默改写为 all（否则 Validate 永远看不到原值，ANY 误写会导致条件从 OR 变 AND）。
+func TestNormalizeKeepInvalidMatchForValidate(t *testing.T) {
+	cfg := Config{SchemaVersion: SchemaV1, Slug: "wf-bad-match", Name: "wf",
+		Steps: []Step{{ID: "a", Bot: "bot-a", When: When{Match: "ANY", Paths: []string{"**/*.go"}}}}}
+	cfg.Normalize()
+	if cfg.Steps[0].When.Match != "ANY" {
+		t.Fatalf("Normalize 不应改写非法 match: %q", cfg.Steps[0].When.Match)
+	}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("非法 when.match 必须被 Validate 拒绝")
+	}
+}

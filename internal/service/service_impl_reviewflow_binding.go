@@ -27,6 +27,10 @@ func bindReviewWorkflow(s *Service, ctx context.Context, workflowID, platform, o
 	if strings.ContainsAny(platform+owner+repo, " \t\r\n") || strings.Contains(owner, "/") || strings.Contains(repo, "/") {
 		return apiErr("platform/owner/repo 含非法字符"), http.StatusBadRequest
 	}
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/workflows/bindings")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
+	}
 	wf, err := s.Store.GetReviewWorkflow(ctx, workflowID)
 	if err != nil {
 		return reviewWorkflowGetError(s, err)
@@ -79,6 +83,10 @@ func unbindReviewWorkflow(s *Service, ctx context.Context, workflowID, platform,
 	if platform == "" || owner == "" || repo == "" {
 		return apiErr("platform/owner/repo 不能为空"), http.StatusBadRequest
 	}
+	if !s.Authorize(ctx, platform, owner, repo) {
+		authzDeniedMetric(ctx, "/workflows/bindings")
+		return apiErr(ErrAuthzDenied.Error()), http.StatusForbidden
+	}
 	if err := s.Store.DeleteReviewWorkflowBinding(ctx, workflowID, platform, owner, repo); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return apiErr("绑定不存在"), http.StatusNotFound
@@ -103,10 +111,17 @@ func listReviewWorkflowBindings(s *Service, ctx context.Context, workflowID stri
 	if err != nil {
 		return apiErr("查询绑定失败（内部错误）"), http.StatusInternalServerError
 	}
+	filter := s.AuthorizeRowFilter(ctx)
+	if filter != nil {
+		authzDeniedMetric(ctx, "/workflows/bindings")
+	}
 	out := &argus.ListReviewWorkflowBindingsResponse{
 		Bindings: make([]*argus.ReviewWorkflowBinding, 0, len(rows)),
 	}
 	for i := range rows {
+		if filter != nil && !filter(rows[i].Platform, rows[i].Owner, rows[i].Repo) {
+			continue
+		}
 		out.Bindings = append(out.Bindings, toIDLReviewWorkflowBinding(&rows[i]))
 	}
 	return out, http.StatusOK

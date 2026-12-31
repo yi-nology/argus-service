@@ -66,6 +66,16 @@ func startExecLeaseRenewer(r *Runner, ctx context.Context, task *storage.Task) f
 					continue
 				}
 				if !held {
+					// 终态写入会释放执行租约：释放后的收尾旁路（check/marker/sink）
+					// 仍在执行，此时 !held 不代表失租——任务已终态，静默退出，
+					// 不得 fireSteer 取消收尾（否则成功审查的完成标记/检查面被静默吞）。
+					if t, gerr := r.Store.GetTask(context.WithoutCancel(ctx), task.ID); gerr == nil && t != nil {
+						switch t.Status {
+						case storage.StatusDone, storage.StatusFailed, storage.StatusStale:
+							r.Log.Info("argus.runner.exec_lease_renew_done", "task", task.ID, "status", t.Status)
+							return
+						}
+					}
 					// 失租（被接管/epoch 前进/租约过期）：立即停止自保续期，不续死租。
 					// #375：同时主动触发协作中止（cause=exec_lease_lost）——不再等
 					// 下一个围栏点才退场，期间不做决策简报/标记回帖等白工；随后

@@ -91,6 +91,12 @@ func usageCost(s *Service, ctx context.Context, month string) (map[string]any, i
 	}
 
 	repos := agg.sortedRepos()
+	// 仓库行预算与顶层同源（此前 quota_budget/real_budget 字段声明但恒 0，
+	// 调用方会把 0 误读成「未设预算」）。
+	for i := range repos {
+		repos[i].QuotaBudget = s.Cfg.RepoMonthlyTokenBudget
+		repos[i].RealBudget = s.Cfg.RealTokenBudget
+	}
 	bots := agg.sortedBots()
 	steps := agg.sortedSteps()
 	var quotaTotal, realTotal, reservedTotal, callsTotal int64

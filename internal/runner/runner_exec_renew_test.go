@@ -189,3 +189,43 @@ func TestHandleRunFailureLeaseLostSteerCancelNotRequeued(t *testing.T) {
 		t.Fatalf("失租应走 exec_lease_lost 收口 failed，而非回队: status=%s reason=%q", got.Status, got.FailReason)
 	}
 }
+
+// TestExecLeaseRenewerStopsQuietlyAfterTerminal 终态写入释放租约后续期器不得
+// 误触发失租取消：否则成功审查的收尾旁路（marker/check/sink）会被静默跳过。
+func TestExecLeaseRenewerStopsQuietlyAfterTerminal(t *testing.T) {
+	oldInterval := execLeaseRenewInterval
+	execLeaseRenewInterval = 5 * time.Millisecond
+	t.Cleanup(func() { execLeaseRenewInterval = oldInterval })
+
+	dbPath := filepath.Join(t.TempDir(), "renew-terminal.db")
+	st, err := storage.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	st.RunnerID = "runner-a"
+	r := &Runner{Store: st, Log: logx.Nop()}
+	task := storage.NewTask("code_review", "gitea", "o", "r", "term-1")
+	if err := st.CreateTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	claimed, ok, err := st.ClaimNextPending(context.Background())
+	if err != nil || !ok || claimed == nil {
+		t.Fatalf("claim: ok=%v err=%v", ok, err)
+	}
+	ctx, fire := gakloop.Signal(context.Background())
+	stop := startExecLeaseRenewer(r, ctx, claimed)
+	fenced, ferr := finishTask(r, context.Background(), terminalWrite{
+		Task: claimed, Cause: causeDone, Verdict: "approve", Report: "ok",
+		ResultJSON: "{}", Tokens: 1,
+	})
+	if ferr != nil || fenced {
+		t.Fatalf("finishTask: fenced=%v err=%v", fenced, ferr)
+	}
+	time.Sleep(60 * time.Millisecond) // 多个续期周期（租约已释放、任务已终态）
+	if ctx.Err() != nil {
+		t.Fatalf("终态释放租约后续期器不得取消 ctx（cause=%v）", context.Cause(ctx))
+	}
+	stop()
+	fire()
+}

@@ -147,7 +147,12 @@ func RegisterTenantAllow(tid string, hosts []string) {
 // 名字层（地址族仍按 checkAllowlistedHost 逐 IP 复核——与全局白名单同一
 // 安全语义，只是放行集按租户分）；未命中回落全局 CheckSemiTrusted。
 func CheckSemiTrustedFor(tid, rawURL string) error {
-	s := loadSettings()
+	return checkSemiTrustedForSettings(loadSettings(), tid, rawURL)
+}
+
+// checkSemiTrustedForSettings 同 CheckSemiTrustedFor，接受调用方已持有的设置快照
+// （逐跳重定向守卫与拨号/入口共用同一判据，不重复读全局）。
+func checkSemiTrustedForSettings(s *settings, tid, rawURL string) error {
 	if s.mode == ModeOff {
 		return nil
 	}
@@ -206,6 +211,21 @@ func checkSemiTrusted(s *settings, rawURL string) error {
 		return fmt.Errorf("出站守卫（半可信）拒绝 host %q: %w", host, err)
 	}
 	return nil
+}
+
+// tenantHostAllowed 该租户附加白名单是否包含 host（#96 降噪/拨号/逐跳同源）。
+func tenantHostAllowed(tid, host string) bool {
+	if tid == "" || host == "" {
+		return false
+	}
+	tenantAllowMu.RLock()
+	allow, ok := tenantAllow[tid]
+	tenantAllowMu.RUnlock()
+	if !ok || len(allow) == 0 {
+		return false
+	}
+	_, hit := allow[host]
+	return hit
 }
 
 // semiTrustedViolation 返回「若 enforce 会拒绝」的原因；nil 表示放行。

@@ -60,12 +60,22 @@ func (s *Store) SideEffectAdmin() *SideEffectAdminStore {
 // SQLite 方言存文本按字典序比、MySQL/PG 列为无时区墙钟——本地时区截止串与
 // UTC 存储串混比会错位（CI TZ=UTC 与本地 UTC+8 结果曾相反，测试侥幸绿抓获）。
 func (a *SideEffectAdminStore) ListUncertain(ctx context.Context, olderThan time.Time, limit int) ([]UncertainSideEffect, error) {
+	return a.listUncertain(ctx, olderThan, limit)
+}
+
+// ListUncertainAll 跨租户枚举未知态 Key（自动对账 ticker 专用）：行内带 TenantID，
+// 调用方按行租户逐条裁决；控制面/人工读面仍走 ListUncertain 的租户收口。
+func (a *SideEffectAdminStore) ListUncertainAll(ctx context.Context, olderThan time.Time, limit int) ([]UncertainSideEffect, error) {
+	return a.listUncertain(tenant.WithoutScope(ctx), olderThan, limit)
+}
+
+func (a *SideEffectAdminStore) listUncertain(ctx context.Context, olderThan time.Time, limit int) ([]UncertainSideEffect, error) {
 	s := a.core
 	limit = uncertainListLimit.NormalizeLimit(limit)
 	var rows []UncertainSideEffect
 	err := s.db.WithContext(ctx).
 		Model(&sideEffectRow{}).
-		Select("effect_key", "resource", "payload_hash", "payload", "retry_safety", "reason", "updated_at").
+		Select("effect_key", "tenant_id", "resource", "payload_hash", "payload", "retry_safety", "reason", "updated_at").
 		Where("status = ? AND updated_at < ?", sideEffectStatusUncertain, olderThan.UTC()).
 		Order("updated_at ASC").
 		Limit(limit).

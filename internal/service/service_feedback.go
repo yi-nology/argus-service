@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/oagentkit/obs/audit"
 	"github.com/yi-nology/argus/internal/reviewintel"
 	"github.com/yi-nology/argus/internal/storage"
 )
@@ -165,9 +164,8 @@ func submitFindingFeedback(s *Service, ctx context.Context, req FeedbackSubmitRe
 		s.log().Error("argus.feedback.submit_failed", "error", err.Error())
 		return map[string]any{"error": "反馈写入失败"}, http.StatusInternalServerError
 	}
-	s.Audit.Log(audit.Action("feedback.submitted"), "platform", fb.Platform, "owner", fb.Owner,
-		"repo", fb.Repo, "finding_fp", fb.FindingFP, "label", fb.Label, "bot", fb.Bot,
-		"token_fp", TokenFPFromContext(ctx))
+	s.audit(ctx, "feedback.submitted", "platform", fb.Platform, "owner", fb.Owner,
+		"repo", fb.Repo, "finding_fp", fb.FindingFP, "label", fb.Label, "bot", fb.Bot)
 	return map[string]any{"feedback": feedbackItemOf(*fb)}, http.StatusOK
 }
 
@@ -246,7 +244,7 @@ func deleteFindingFeedback(s *Service, ctx context.Context, id string) (any, int
 	if !deleted {
 		return map[string]any{"error": "反馈不存在"}, http.StatusNotFound
 	}
-	s.Audit.Log(audit.Action("feedback.deleted"), "platform", fb.Platform, "owner", fb.Owner,
-		"repo", fb.Repo, "finding_fp", fb.FindingFP, "id", id, "token_fp", TokenFPFromContext(ctx))
+	s.audit(ctx, "feedback.deleted", "platform", fb.Platform, "owner", fb.Owner,
+		"repo", fb.Repo, "finding_fp", fb.FindingFP, "id", id)
 	return map[string]any{"deleted": true, "id": id}, http.StatusOK
 }

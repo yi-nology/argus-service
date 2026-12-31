@@ -227,3 +227,29 @@ func TestRouteConfigNormalizeAndWeights(t *testing.T) {
 		t.Fatalf("非法入参应报错: rep=%v err=%v", rep, err)
 	}
 }
+
+// TestRouteMinCasesThreshold min_cases 必须参与候选可用判定：小样本候选即使
+// 质量满分也不得绕过样本门槛；阈值 1 时正常参与。
+func TestRouteMinCasesThreshold(t *testing.T) {
+	cands := []Candidate{{Bot: "tiny"}, {Bot: "strong"}}
+	stats := []Stats{
+		{Bot: "tiny", Cases: 1, VerdictAccuracy: 1, FPRate: 0, AvgCostUSD: 0.001, AvgLatencyMS: 5},
+		{Bot: "strong", Cases: 5, VerdictAccuracy: 0.9, FPRate: 0.1, AvgCostUSD: 0.01, AvgLatencyMS: 50},
+	}
+	cfg := DefaultRouteConfig()
+	cfg.MinCases = 5
+	dec := RouteWithRisk(cands, stats, cfg, RiskHigh)
+	if dec.Selected.Bot != "strong" {
+		t.Fatalf("min_cases=5 应排除 1 样本 tiny: selected=%s ranked=%+v", dec.Selected.Bot, dec.Ranked)
+	}
+	for _, rc := range dec.Ranked {
+		if rc.Candidate.Bot == "tiny" && (rc.Eligible || !strings.Contains(rc.Excluded, "样本数")) {
+			t.Fatalf("tiny 应标不可用且原因含样本数: %+v", rc)
+		}
+	}
+	cfg.MinCases = 1
+	dec1 := RouteWithRisk(cands, stats, cfg, RiskHigh)
+	if dec1.Selected.Bot != "tiny" {
+		t.Fatalf("min_cases=1 时 tiny 应参与并胜出: %+v", dec1.Selected)
+	}
+}

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -115,8 +116,14 @@ func answerComment(s *Service, ctx context.Context, ev *model.NormalizedEvent,
 		return
 	}
 
-	reply, err := s.routeAndReply(ctx, platform, owner, repo, prNum, prRef, question, delivery)
+	reply, err := s.routeAndReply(ctx, platform, owner, repo, prNum, prRef, question, delivery, actorName(ev))
 	if err != nil {
+		// 意图路由选到 review 但触发者无仓库写权限：与前置门控同一回执，不计 LLM 失败。
+		if errors.Is(err, errCommentGateDenied) {
+			s.log().Info("argus.comment.route_gate_denied", "pr", prRef, "actor", actorName(ev))
+			s.postQAError(ctx, platform, owner, repo, prNum, commentcmd.GateDeniedText)
+			return
+		}
 		obs.IncrQAFailure(ctx, "llm")
 		safeErr := textutil.TruncEllipsis(logredact.Redact(err.Error()), 200)
 		s.log().Error("argus.qa.llm_failed", "pr", prRef, "error", logredact.Redact(err.Error()))

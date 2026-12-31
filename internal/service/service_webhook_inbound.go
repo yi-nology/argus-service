@@ -13,10 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"maps"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,79 +60,6 @@ func webhookInboundFromRequest(c *app.RequestContext) *webhookInbound {
 		in.Headers.Add(string(k), string(v))
 	})
 	return in
-}
-
-// redactedInboundHeaders 留痕头白名单外的凭证类头（剔除后才落库——留痕是
-// 排查/重放面，不是凭证库；小写匹配）。
-var redactedInboundHeaders = map[string]bool{
-	"authorization":       true,
-	"proxy-authorization": true,
-	"cookie":              true,
-	"set-cookie":          true,
-	"x-api-key":           true,
-}
-
-// encodeInboundHeaders 头 → 留痕 JSON（凭证类头剔除）。重放时签名头
-// （X-Hub-Signature-* 等）必须在——body 未变，签名可原样复验。
-func encodeInboundHeaders(h http.Header) string {
-	if len(h) == 0 {
-		return ""
-	}
-	out := make(map[string][]string, len(h))
-	for k, vs := range h {
-		if redactedInboundHeaders[strings.ToLower(k)] {
-			continue
-		}
-		out[k] = append([]string(nil), vs...)
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return ""
-	}
-	if len(b) <= inboundHeadersCap {
-		return string(b)
-	}
-	// 超限头集：按 key 排序确定性裁剪（每值截到 inboundHeaderValueCap，
-	// 总量不超 inboundHeadersCap）；签名/事件头通常在前保留，重放仍可复验。
-	trimmed := make(map[string][]string, len(out))
-	for _, k := range slices.Sorted(maps.Keys(out)) {
-		vals := make([]string, len(out[k]))
-		for i, v := range out[k] {
-			vals[i] = truncateBytesUTF8(v, inboundHeaderValueCap)
-		}
-		trimmed[k] = vals
-		probe, perr := json.Marshal(trimmed)
-		if perr != nil || len(probe) > inboundHeadersCap {
-			// 该 key 放不下就跳过它继续尝试后面的 key（continue 而非 break）：
-			// 字典序靠前的大头（如 X-Big）不能连累排在后面的签名/事件头，
-			// 否则重放时缺 X-Hub-Signature-256 无法复验。
-			delete(trimmed, k)
-			continue
-		}
-	}
-	b, err = json.Marshal(trimmed)
-	if err != nil || len(b) > inboundHeadersCap {
-		return ""
-	}
-	return string(b)
-}
-
-// decodeInboundHeaders 留痕 JSON → http.Header（重放重建面）。
-func decodeInboundHeaders(s string) http.Header {
-	if s == "" {
-		return http.Header{}
-	}
-	var m map[string][]string
-	if err := json.Unmarshal([]byte(s), &m); err != nil {
-		return http.Header{}
-	}
-	h := make(http.Header, len(m))
-	for k, vs := range m {
-		for _, v := range vs {
-			h.Add(k, v)
-		}
-	}
-	return h
 }
 
 var inboundRecordKey = ctxscope.NewKey[string]("argus/service.inbound_record_id")
@@ -267,12 +191,12 @@ func truncateRunes(s string, n int) string {
 // ListInboundPayloads 入站载荷清单（D4 读侧）。
 func (s *Service) ListInboundPayloads(ctx context.Context, platform string, since time.Time,
 	limit int) ([]storage.WebhookInboundPayload, error) {
-	return s.Store.ListWebhookInboundPayloads(ctx, platform, since, limit)
+	return listInboundPayloads(s, ctx, platform, since, limit)
 }
 
 // GetInboundPayload 单条载荷（D4 读侧）。
 func (s *Service) GetInboundPayload(ctx context.Context, id string) (*storage.WebhookInboundPayload, error) {
-	return s.Store.GetWebhookInboundPayload(ctx, id)
+	return getInboundPayload(s, ctx, id)
 }
 
 // ReplayInboundPayload 重放一条历史载荷（D4 完整重放）：从留痕行重建框架
@@ -289,11 +213,14 @@ func (s *Service) ReplayInboundPayload(ctx context.Context, id string) (taskID s
 	if row.TaskID != "" {
 		return row.TaskID, true, nil
 	}
+	hdrs := decodeInboundHeaders(row.HeadersJSON)
+	// 静态令牌型平台：留痕不存明文 secret，按当前配置重新注入供验签（不改重放语义）。
+	injectReplayWebhookSecret(s, row.Platform, row.TenantID, hdrs)
 	in := &webhookInbound{
 		Method:  "POST",
 		Path:    "/" + row.Platform + "/webhook",
 		Body:    []byte(row.Payload),
-		Headers: decodeInboundHeaders(row.HeadersJSON),
+		Headers: hdrs,
 		Remote:  "replay:" + id,
 	}
 	resp, _ := s.processWebhook(ctx, in, row.Platform)

@@ -182,12 +182,16 @@ func TestExecutorFromReviewer(t *testing.T) {
 			return nil
 		}
 		return evalq.ReviewerFunc(func(context.Context, evalq.Case) (evalq.Outcome, error) {
+			time.Sleep(15 * time.Millisecond)
 			return evalq.Outcome{Verdict: "approve", TokensUsed: 12}, nil
 		})
 	})
 	out, err := exec.Execute(context.Background(), HarnessConfig{Name: "ok"}, evalq.Case{ID: "c"})
 	if err != nil || out.Verdict != "approve" || out.TokensUsed != 12 {
 		t.Fatalf("适配结果不符: out=%+v err=%v", out, err)
+	}
+	if out.LatencyMS < 10 {
+		t.Fatalf("ExecutorFromReviewer 应实测回填 LatencyMS（>=10ms）, got %v", out.LatencyMS)
 	}
 	if _, err := exec.Execute(context.Background(), HarnessConfig{Name: "missing"}, evalq.Case{ID: "c"}); err == nil {
 		t.Fatal("未装配 reviewer 应报错")

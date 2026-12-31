@@ -52,6 +52,11 @@ func dryRunReviewBot(s *Service, ctx context.Context, botID, platform, owner, re
 	if status != http.StatusOK {
 		return apiErr(createTaskFailMsg(status)), status
 	}
+	// 同 PR 在飞任务幂等复用会返回既有普通任务（不带 dry_run）：与工作流试跑
+	// 对齐，不能把普通任务伪装成 dry-run 结果，明确 409 让调用方稍后重试。
+	if resp.Duplicated != nil && *resp.Duplicated {
+		return apiErr("该 PR 已有在飞任务（" + resp.Status + "），请等待完成后再试跑"), http.StatusConflict
+	}
 	if s.Audit != nil {
 		s.audit(ctx, "reviewbot.dry_run", "bot_id", rb.ID, "task_id", resp.TaskId,
 			"repo", platform+":"+owner+"/"+repo, "number", number)

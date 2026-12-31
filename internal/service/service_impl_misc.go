@@ -23,6 +23,20 @@ func healthReport(s *Service, ctx context.Context) (*health.Report, int) {
 	if err != nil {
 		return nil, consts.StatusInternalServerError
 	}
+	// token 仓库约束行过滤（租户隔离已在 health.Build 按 ctx 租户收口）。
+	if filter := s.AuthorizeRowFilter(ctx); filter != nil {
+		authzDeniedMetric(ctx, "/reports/health")
+		kept := rep.Repos[:0]
+		for _, rh := range rep.Repos {
+			if filter(rh.Platform, rh.Owner, rh.Repo) {
+				kept = append(kept, rh)
+			}
+		}
+		rep.Repos = kept
+		if len(rep.Repos) == 0 {
+			rep.Empty = true
+		}
+	}
 	return rep, consts.StatusOK
 }
 

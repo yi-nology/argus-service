@@ -72,7 +72,22 @@ func upsertFindingFeedback(s *Store, ctx context.Context, fb *FindingFeedback) e
 							"number": fb.Number, "task_id": fb.TaskID, "bot": fb.Bot, "harness": fb.Harness,
 							"label": fb.Label, "note": fb.Note, "annotator": fb.Annotator, "updated_at": now,
 						})
-					return res.Error
+					if res.Error != nil {
+						return res.Error
+					}
+					// 回填既有行身份：此前只更新不重读，返回对象带着未持久化的本地 ID
+					// （调用方按该 ID 删除/引用会 404）。
+					var existing FindingFeedback
+					if rerr := s.db.WithContext(ctx).
+						Where("platform = ? AND owner = ? AND repo = ? AND finding_fp = ?",
+							fb.Platform, fb.Owner, fb.Repo, fb.FindingFP).First(&existing).Error; rerr != nil {
+						return rerr
+					}
+					fb.ID = existing.ID
+					fb.TenantID = existing.TenantID
+					fb.CreatedAt = existing.CreatedAt
+					fb.UpdatedAt = now
+					return nil
 				}
 				return cerr
 			}

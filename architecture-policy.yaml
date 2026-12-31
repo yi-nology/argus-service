@@ -296,7 +296,7 @@ modules:
     notes: 标准 OIDC RP 协议面（Discovery/JWKS/RS256 ID Token/PKCE/token/userinfo），纯标准库零 internal 依赖；service SSO oidc provider 消费
   - id: outbound
     roots: [internal/outbound]
-    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oagentkit/goagent-kernel]
+    requires: [ext:github.com/oagentkit/guardx, ext:github.com/oekit/concurrency, ext:github.com/oekit/logx, ext:github.com/oagentkit/goagent-kernel, tenant]
     owner: argus
     managed: true
     notes: 出站 SSRF 守卫（netguard 包装：可信/半可信两档 + warn/enforce/off；kernel v0.73 起 netguard 归位 guardx）

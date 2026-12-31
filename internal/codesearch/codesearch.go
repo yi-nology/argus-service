@@ -107,7 +107,9 @@ func (s *scanner) visit(p string, d fs.DirEntry, err error) error {
 		return nil
 	}
 	if d.IsDir() {
-		if skipDirs[d.Name()] {
+		// 根目录自身不得被排除集跳过（root 目录名恰为 vendor/target 等时
+		// 整棵树会被 SkipDir，返回空命中且 err=nil）。
+		if p != s.root && skipDirs[d.Name()] {
 			return filepath.SkipDir
 		}
 		return nil

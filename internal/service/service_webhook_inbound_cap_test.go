@@ -91,3 +91,46 @@ func TestEncodeInboundHeadersKeepsSignatureAfterOversizedKey(t *testing.T) {
 		t.Fatalf("裁剪后应保留签名头，got=%q (keys=%d)", got.Get("X-Hub-Signature-256"), len(got))
 	}
 }
+
+// TestEncodeInboundHeadersRedactsStaticTokens 静态令牌型平台签名头（值是配置
+// secret 本身）不得落库，读面兜底脱敏能剔除历史遗留；重放按当前配置重新注入。
+func TestEncodeInboundHeadersRedactsStaticTokens(t *testing.T) {
+	h := http.Header{}
+	h.Set("X-Gitlab-Token", "gl-secret-value")
+	h.Set("X-Gitee-Token", "gitee-secret-value")
+	h.Set("X-GitCode-Token", "gitcode-secret-value")
+	h.Set("X-Gitlab-Event", "Merge Request Hook")
+	js := encodeInboundHeaders(h)
+	for _, secret := range []string{"gl-secret-value", "gitee-secret-value", "gitcode-secret-value"} {
+		if strings.Contains(js, secret) {
+			t.Fatalf("静态令牌头明文落库: %s", js)
+		}
+	}
+	got := decodeInboundHeaders(js)
+	if got.Get("X-Gitlab-Event") != "Merge Request Hook" {
+		t.Fatalf("普通头应保留: %+v", got)
+	}
+	if got.Get("X-Gitlab-Token") != "" {
+		t.Fatalf("令牌头应被剔除: %q", got.Get("X-Gitlab-Token"))
+	}
+	legacy := `{"X-Gitlab-Token":["old-secret"],"X-Gitlab-Event":["Push Hook"]}`
+	if out := redactInboundHeadersJSON(legacy); strings.Contains(out, "old-secret") || !strings.Contains(out, "Push Hook") {
+		t.Fatalf("历史行读面脱敏失败: %s", out)
+	}
+
+	svc := &Service{Cfg: &config.Config{Platforms: map[string]config.PlatformConfig{
+		"gitlab": {BaseURL: "http://gitlab.test", Token: "tok", Secret: "gl-secret-value"},
+	}}}
+	replay := http.Header{}
+	injectReplayWebhookSecret(svc, "gitlab", "default", replay)
+	if replay.Get("X-Gitlab-Token") != "gl-secret-value" {
+		t.Fatalf("重放应注入当前配置密钥: %q", replay.Get("X-Gitlab-Token"))
+	}
+	// 已有头不覆盖
+	h2 := http.Header{}
+	h2.Set("X-Gitlab-Token", "keep")
+	injectReplayWebhookSecret(svc, "gitlab", "default", h2)
+	if h2.Get("X-Gitlab-Token") != "keep" {
+		t.Fatalf("已有头不应被覆盖: %q", h2.Get("X-Gitlab-Token"))
+	}
+}

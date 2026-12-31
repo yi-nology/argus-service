@@ -346,8 +346,14 @@ func (c *Config) Normalize() {
 		} else {
 			s.Mode = m // 非法值保留给 Validate 拒绝，不静默回落
 		}
-		// 条件组合模式显式化（空 = all，保持存量 AND 语义）。
-		s.When.Match = s.When.EffectiveMatch()
+		// 条件组合模式：空 = all（保持存量 AND 语义）；显式值仅去空白——
+		// 非法值必须保留给 Validate 拒绝（经 EffectiveMatch 会静默回落 all，
+		// 使 ANY 写错时条件组合从 OR 变 AND 且校验永远看不到原值）。
+		if m := strings.TrimSpace(s.When.Match); m == "" {
+			s.When.Match = MatchAll
+		} else {
+			s.When.Match = m
+		}
 		for i := range s.Candidates {
 			s.Candidates[i] = strings.TrimSpace(s.Candidates[i])
 		}

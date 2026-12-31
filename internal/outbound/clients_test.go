@@ -108,11 +108,13 @@ func TestClientFailSoftCustomTransport(t *testing.T) {
 	if lg.first() != "argus.outbound.guard_unavailable" {
 		t.Fatalf("应记录守卫不可用: %v", lg.warns)
 	}
-	resp, err := c.Get("http://127.0.0.1/")
-	if err != nil {
-		t.Fatalf("自定义 Transport 不走拨号层，应可请求: %v", err)
+	// fail-closed：无法挂拨号守卫的客户端必须拒绝出站（不再软着陆放行）。
+	if resp, err := c.Get("http://127.0.0.1/"); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("自定义 Transport 应被 fail-closed 拒绝出站")
+	} else if !strings.Contains(err.Error(), "出站守卫不可用") {
+		t.Fatalf("拒绝原因应指向守卫不可用: %v", err)
 	}
-	_ = resp.Body.Close()
 	// 写面逐跳校验仍然有效。
 	via := []*http.Request{httptest.NewRequest(http.MethodGet, "https://1.1.1.1/", nil)}
 	if err := c.CheckRedirect(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil), via); err == nil {
@@ -124,7 +126,11 @@ func TestClientFailSoftCustomTransport(t *testing.T) {
 
 	tc := TrustedClient(base)
 	if tc == nil || tc.CheckRedirect == nil {
-		t.Fatal("可信档失败软着陆必须返回可用 client")
+		t.Fatal("可信档 fail-closed 仍应返回带 CheckRedirect 的 client")
+	}
+	if resp, err := tc.Get("http://127.0.0.1/"); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("可信档自定义 Transport 同样应 fail-closed")
 	}
 }
 
@@ -213,17 +219,12 @@ func TestSemiTrustedEnforceRedirectChain(t *testing.T) {
 	}))
 	defer origin.Close()
 	originAddr := strings.TrimPrefix(origin.URL, "http://")
-	base := &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			clone := req.Clone(req.Context())
-			clone.URL.Scheme = "http"
-			clone.URL.Host = originAddr
-			return http.DefaultTransport.RoundTrip(clone)
-		}),
-	}
-	c := SemiTrustedClient(base)
-	_, err := c.Get("http://public.example/")
+	_ = originAddr
+	c := SemiTrustedClient(&http.Client{Timeout: 5 * time.Second})
+	// 逐跳重定向守卫：302 目标 127.0.0.1 在 enforce 下必须拒绝（直调 CheckRedirect，
+	// 避免真实网络依赖；fail-closed 自定义 Transport 另有用例覆盖）。
+	via := []*http.Request{httptest.NewRequest(http.MethodGet, "http://public.example/", nil)}
+	err := c.CheckRedirect(httptest.NewRequest(http.MethodGet, "http://127.0.0.1:1/", nil), via)
 	if err == nil {
 		t.Fatal("公网起点 302 到 127.0.0.1 在 enforce 下必须拒绝")
 	}

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -54,9 +55,13 @@ func dispatchReview(s *Service, ctx context.Context, question, platform, owner, 
 	return true
 }
 
+// errCommentGateDenied 意图路由选中 review、但触发者无仓库写权限（与前置门控
+// 同一规则；answerComment 映射为 GateDeniedText 回执）。
+var errCommentGateDenied = errors.New("comment route gate denied")
+
 // routeAndReply 的包级实现（转发壳见原文件）。
 func routeAndReply(s *Service, ctx context.Context, platform, owner, repo, prNum, prRef,
-	question, delivery string) (string, error) {
+	question, delivery, actor string) (string, error) {
 
 	askHandle := func(input string) (string, error) {
 		ans, err := s.qa().Answer(ctx, platform, owner, repo, prNum, prRef, input)
@@ -67,6 +72,11 @@ func routeAndReply(s *Service, ctx context.Context, platform, owner, repo, prNum
 		return "> " + input + "\n\n" + ans + "\n\n<!-- argus:qa delivery=" + delivery + " -->", nil
 	}
 	reviewHandle := func(input string) (string, error) {
+		// 门控第二道：LLM/关键词路由可能把非前缀文本（"帮我 re-review 一下"）判为
+		// review 并建任务——与 handleComment 前置 IsDriveCommand 门控同判据，防绕过。
+		if !s.actorCanDrive(ctx, platform, owner, repo, actor) {
+			return "", errCommentGateDenied
+		}
 		return s.rerunReviewReply(ctx, platform, owner, repo, prNum, prRef, input, delivery, "")
 	}
 
