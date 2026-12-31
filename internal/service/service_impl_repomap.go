@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,10 @@ import (
 	"github.com/yi-nology/argus/internal/impactview"
 	"github.com/yi-nology/argus/internal/tenant"
 )
+
+// ErrRepoMapInvalidName owner/repo 路径字符集校验拒绝（客户端参数错误，
+// HTTP 面映射 400 而非上游 git/扫描故障 502）。
+var ErrRepoMapInvalidName = errors.New("owner/repo 含非法字符")
 
 // repoMapShareVerifier 的包级实现（转发壳见原文件）。#91：坐标反查租户 +
 // 访问审计（share 面此前绕过一切门且零审计）。
@@ -157,7 +162,7 @@ func repoMapArchifyIR(s *Service, ctx context.Context, platform, owner, repo str
 func repoMap(s *Service, ctx context.Context, platform, owner, repo string) ([]byte, error) {
 	if !repoMapNameChars.MatchString(owner) || !repoMapNameChars.MatchString(repo) ||
 		strings.Contains(owner, "..") || strings.Contains(repo, "..") {
-		return nil, fmt.Errorf("owner/repo 含非法字符")
+		return nil, ErrRepoMapInvalidName
 	}
 	// 租户键前缀（#99）：同坐标仓跨租户缓存条目/克隆目录分桶。
 	key := tenant.Key(tenant.FromContext(ctx), platform+":"+owner+"/"+repo)

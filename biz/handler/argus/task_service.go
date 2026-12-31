@@ -199,7 +199,17 @@ func TaskImpact(ctx context.Context, c *app.RequestContext) {
 	}
 	// c.Data 直写字节体——c.String 会覆盖先前 set 的 Content-Type 为
 	// text/plain（hertz 行为，实浏览器调试抓出），HTML 必须显式以 text/html 下发。
+	setHTMLSecurityHeaders(c)
 	c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
+}
+
+// setHTMLSecurityHeaders 后端直出 HTML 页（控制台/影响面/仓库地图）的基础安全
+// 响应头：禁 MIME 嗅探、同源 iframe、跨站引用仅来源域。CSP 不下发——Archify
+// 交互页自带内联脚本/样式，强 CSP 会打坏图谱渲染（前端 nginx 另有同款头）。
+func setHTMLSecurityHeaders(c *app.RequestContext) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("X-Frame-Options", "SAMEORIGIN")
+	c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 }
 
 // HealthReport 学习环飞轮状态查询（噪声处置建议 / guidelines 增量建议 / 计数，
@@ -257,14 +267,20 @@ func RepoMap(ctx context.Context, c *app.RequestContext) {
 		repoMapErrorResp(c, err)
 		return
 	}
+	setHTMLSecurityHeaders(c)
 	c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
 }
 
 // repoMapErrorResp RepoMap 错误映射：仓库约束拒绝 = 客户端无权（403）；
-// 生成中/克隆失败/空图统一 502（上游 git/扫描面故障，非客户端错误）。
+// owner/repo 非法字符 = 客户端参数错误（400）；生成中/克隆失败/空图统一 502
+// （上游 git/扫描面故障，非客户端错误）。
 func repoMapErrorResp(c *app.RequestContext, err error) {
 	if errors.Is(err, service.ErrAuthzDenied) {
 		mw.ErrorResp(c, consts.StatusForbidden, err.Error())
+		return
+	}
+	if errors.Is(err, service.ErrRepoMapInvalidName) {
+		mw.ErrorResp(c, consts.StatusBadRequest, err.Error())
 		return
 	}
 	mw.ErrorResp(c, consts.StatusBadGateway, err.Error())
@@ -288,6 +304,7 @@ func QualityConsole(ctx context.Context, c *app.RequestContext) {
 		mw.ErrorResp(c, status, "控制台聚合失败")
 		return
 	}
+	setHTMLSecurityHeaders(c)
 	c.Data(consts.StatusOK, "text/html; charset=utf-8", []byte(page))
 }
 

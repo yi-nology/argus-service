@@ -87,4 +87,13 @@ func TestTaskImpactFormatSwitches(t *testing.T) {
 	if wHTML.Code != http.StatusOK || !strings.Contains(strings.ToLower(wHTML.Body.String()), "<!doctype html>") {
 		t.Fatalf("默认 HTML 行为回归: code=%d body=%.120s", wHTML.Code, wHTML.Body.String())
 	}
+	for _, hdr := range [][2]string{
+		{"X-Content-Type-Options", "nosniff"},
+		{"X-Frame-Options", "SAMEORIGIN"},
+		{"Referrer-Policy", "strict-origin-when-cross-origin"},
+	} {
+		if got := string(wHTML.Header().Peek(hdr[0])); got != hdr[1] {
+			t.Fatalf("HTML 安全头 %s=%q，期望 %q", hdr[0], got, hdr[1])
+		}
+	}
 }
