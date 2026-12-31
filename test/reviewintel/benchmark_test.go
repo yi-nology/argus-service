@@ -152,6 +152,11 @@ func TestGoldenReuseAndReproducibility(t *testing.T) {
 	if goldenCount < 50 {
 		t.Fatalf("golden 转换 case 数=%d，应 ≥50", goldenCount)
 	}
+	for _, c := range ds.Cases {
+		if strings.HasPrefix(c.Source, "eval/golden/") && (!c.VerdictOnly || len(c.Expect.MustFind) != 0 || len(c.Expect.MustNotFind) != 0) {
+			t.Fatalf("golden case 应为 verdict-only 且不得携带伪 Finding.Kind 金标准: %+v", c)
+		}
+	}
 	opts := reviewintel.Options{Mode: "stub", DatasetName: "eval/intel+eval/golden", Now: fixedNow}
 	rep1, err := reviewintel.Run(context.Background(), ds, exampleHarnesses(), fixtureExecutor(), opts)
 	if err != nil {
@@ -168,6 +173,14 @@ func TestGoldenReuseAndReproducibility(t *testing.T) {
 	}
 	if rep1.DatasetDigest != ds.Digest || rep1.Cases != len(ds.Cases) {
 		t.Fatalf("报告 digest/cases 不符: %+v", rep1)
+	}
+	if rep1.VerdictOnlyCases != goldenCount {
+		t.Fatalf("Report.VerdictOnlyCases=%d, want %d", rep1.VerdictOnlyCases, goldenCount)
+	}
+	for _, h := range rep1.Harnesses {
+		if h.Config.Name == "harness-a-strong" && h.Metrics.Confusion.FN != 0 {
+			t.Fatalf("strong 不应有 finding 漏检（golden 报告文案断言不再伪造成 kind）: %+v", h.Metrics)
+		}
 	}
 	outDir := filepath.Join("..", "..", "eval", "results")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {

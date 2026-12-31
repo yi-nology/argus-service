@@ -51,9 +51,9 @@ type goldenFile struct {
 		Diff string `yaml:"diff"`
 	} `yaml:"changed_files"`
 	Expect struct {
-		Verdict     string   `yaml:"verdict"`
-		MustFind    []string `yaml:"must_find"`
-		MustNotFind []string `yaml:"must_not_find"`
+		// 只消费 verdict；golden 的 must_find/must_not_find 是报告文案断言
+		// （R5.x/AC/中文片段），不是真实 Finding.Kind 金标准，禁止映射为 FindingExpect。
+		Verdict string `yaml:"verdict"`
 	} `yaml:"expect"`
 }
 
@@ -119,7 +119,9 @@ func LoadDataset(opts LoadOptions) (*Dataset, error) {
 }
 
 // LoadGoldenCases 复用 eval/golden 夹具为 benchmark case：只读取
-// name/pr/changed_files/expect；expect.must_find 的字符串归一为 FindingExpect.Kind；
+// name/pr/changed_files/expect.verdict；golden 的 must_find/must_not_find 是报告
+// 文案断言而非真实 Finding.Kind 金标准，不进入 finding 级评分——golden 派生
+// case 标 VerdictOnly（仅参与 verdict 指标；finding 指标只消费结构化数据集）。
 // skip_real 夹具（真实模型不适用）不计入。按 id 排序。
 func LoadGoldenCases(dir string) ([]evalq.Case, error) {
 	entries, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
@@ -154,17 +156,14 @@ func LoadGoldenCases(dir string) ([]evalq.Case, error) {
 			continue
 		}
 		c := evalq.Case{
-			ID:       strings.TrimSpace(gf.Name),
-			Language: "golden",
-			Title:    strings.TrimSpace(gf.Pr.Title),
-			Label:    evalq.LabelStandard,
-			Source:   "eval/golden/" + filepath.Base(path),
-			Diff:     diff.String(),
-			Expect: evalq.Expectation{
-				Verdict:     strings.TrimSpace(gf.Expect.Verdict),
-				MustFind:    kindsOf(gf.Expect.MustFind),
-				MustNotFind: kindsOf(gf.Expect.MustNotFind),
-			},
+			ID:          strings.TrimSpace(gf.Name),
+			Language:    "golden",
+			Title:       strings.TrimSpace(gf.Pr.Title),
+			Label:       evalq.LabelStandard,
+			Source:      "eval/golden/" + filepath.Base(path),
+			Diff:        diff.String(),
+			VerdictOnly: true,
+			Expect:      evalq.Expectation{Verdict: strings.TrimSpace(gf.Expect.Verdict)},
 		}
 		out = append(out, c)
 	}
@@ -172,21 +171,6 @@ func LoadGoldenCases(dir string) ([]evalq.Case, error) {
 		return nil, fmt.Errorf("reviewintel: golden 目录 %s 无可用夹具（全部 skip_real 或缺 diff）", dir)
 	}
 	return out, nil
-}
-
-func kindsOf(ss []string) []evalq.FindingExpect {
-	if len(ss) == 0 {
-		return nil
-	}
-	out := make([]evalq.FindingExpect, 0, len(ss))
-	for _, s := range ss {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		out = append(out, evalq.FindingExpect{Kind: s})
-	}
-	return out
 }
 
 // finalize 排序 + 校验 + digest 计算（LoadDataset 与手动构造数据集共用）。

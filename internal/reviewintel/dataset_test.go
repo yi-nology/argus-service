@@ -136,9 +136,12 @@ func TestLoadDatasetSortedAndDigest(t *testing.T) {
 	if ds2.Digest != ds.Digest {
 		t.Fatalf("同数据两次装载 digest 不一致: %s vs %s", ds.Digest, ds2.Digest)
 	}
-	// golden 转换：must_find 字符串归一为 kind
-	if len(ds.Cases[0].Expect.MustFind) != 1 || ds.Cases[0].Expect.MustFind[0].Kind != "R5.4" {
-		t.Fatalf("golden must_find 转换失败: %+v", ds.Cases[0].Expect.MustFind)
+	// golden 转换：报告文本断言不伪装成 Finding.Kind；case 标 VerdictOnly 且只留 verdict。
+	if !ds.Cases[0].VerdictOnly || len(ds.Cases[0].Expect.MustFind) != 0 || len(ds.Cases[0].Expect.MustNotFind) != 0 {
+		t.Fatalf("golden 应为 verdict-only 且无 must_find: %+v", ds.Cases[0])
+	}
+	if ds.Cases[0].Expect.Verdict != "comment" {
+		t.Fatalf("golden verdict 应保留: %+v", ds.Cases[0].Expect)
 	}
 }
 

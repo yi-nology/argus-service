@@ -32,7 +32,7 @@ V15 交付一条最小可信闭环：
 |---|---|---|---|
 | 历史缺陷 | 结构化 case（`must_find` 带 `file/kind/severity`） | `eval/intel/cases.yaml` | 每条形如一条已裁决 MR/缺陷场景，`source` 标注出处与改写关系（不得把合成夹具冒充现网 MR） |
 | 人工标注 | `feedback_annotations.json`（`case_id/finding/bot/harness/model/label/annotator/note`） | `eval/intel/feedback_annotations.json` | 真实人工反馈的离线导出/归档；与线上反馈表同词表 |
-| golden 场景 | `eval/golden/*.yaml` | 复用现有目录，不复制 | 通过 `LoadGoldenCases` 读取 `name/pr/expect/changed_files`，`must_find` 字符串归一成 `kind`；`skip_real: true` 的夹具不计入 |
+| golden 场景 | `eval/golden/*.yaml` | 复用现有目录，不复制 | 通过 `LoadGoldenCases` 读取 `name/pr/expect.verdict/changed_files`；golden 的 `must_find/must_not_find` 是报告文案断言而非真实 `Finding.Kind` 金标准，不进入 finding 级评分（派生 case 标 `VerdictOnly`，只参与 verdict 指标）；`skip_real: true` 的夹具不计入 |
 
 装载与可复现约定：
 - **幂等排序**：cases 按 `id` 升序、annotations 按 `(case_id, bot, harness, model, file, kind, label)` 升序，

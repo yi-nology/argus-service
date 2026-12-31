@@ -24,8 +24,6 @@ package evalq
 import (
 	"context"
 	"strings"
-
-	"github.com/oekit/pkg/slicex"
 )
 
 // Verdict 裁决词表（与任务 verdict 同面）。
@@ -71,6 +69,11 @@ type Case struct {
 	Source string      `yaml:"source,omitempty"`
 	Diff   string      `yaml:"diff"`
 	Expect Expectation `yaml:"expect"`
+	// VerdictOnly 只评裁决、不参与 finding 级指标：样例只有 verdict 金标准，
+	// 没有真实 Finding.Kind 级别的 must_find/must_not_find（典型：golden 报告
+	// 文案断言夹具复用——其 must_find 不是 Finding.Kind）。ScoreResult 仍判
+	// VerdictHit，但跳过 finding 匹配/误报归桶，且不计入 Clean 基线。
+	VerdictOnly bool `yaml:"verdict_only,omitempty" json:"verdict_only,omitempty"`
 }
 
 // Finding 实际产出意见（Reviewer 返回的归一化形态）。
@@ -108,6 +111,8 @@ type CaseResult struct {
 	Err      string  `json:"error,omitempty"`
 	// VerdictHit verdict 与金标准一致。
 	VerdictHit bool `json:"verdict_hit"`
+	// VerdictOnly 仅评裁决（无 finding 级金标准，跳过 TP/FN/FP/Unlabeled 与 Clean）。
+	VerdictOnly bool `json:"verdict_only,omitempty"`
 	// TPs 命中的 must_find 下标；FNs 漏检下标；FPs 误报意见。
 	TPs []int     `json:"tps,omitempty"`
 	FNs []int     `json:"fns,omitempty"`
@@ -137,9 +142,11 @@ type Confusion struct {
 
 // Metrics 评测指标集（issue #25 审计口径全量）。
 type Metrics struct {
-	Cases      int       `json:"cases"`
-	VerdictHit int       `json:"verdict_hit"`
-	Confusion  Confusion `json:"confusion"`
+	Cases      int `json:"cases"`
+	VerdictHit int `json:"verdict_hit"`
+	// VerdictOnlyCases 其中仅评 verdict、不参与 finding 级指标的用例数。
+	VerdictOnlyCases int       `json:"verdict_only_cases,omitempty"`
+	Confusion        Confusion `json:"confusion"`
 	// Precision TP/(TP+FP)——**受限标注口径**（Phase1②）：非 clean 样例的
 	// 未标注多报不入 FP（见 Unlabeled），不是可跨标注集对比的标准 Precision；
 	// 完整口径待真实 PR 全量标注基准（Phase2）。分母 0 时置 0。
@@ -177,8 +184,18 @@ func matchFinding(f Finding, e FindingExpect) bool {
 
 // ScoreResult 对单样例计分（混淆矩阵归因与报告钻取共用）。
 func ScoreResult(c Case, out Outcome, err error) CaseResult {
-	res := CaseResult{CaseID: c.ID, Language: c.Language, Label: c.Label,
-		Clean: len(c.Expect.MustFind) == 0}
+	res := CaseResult{CaseID: c.ID, Language: c.Language, Label: c.Label, VerdictOnly: c.VerdictOnly}
+	if c.VerdictOnly {
+		// 只评 verdict：不合成 finding TP/FN/FP/Unlabeled，也不得被当作 Clean 基线。
+		if err != nil {
+			res.Err = err.Error()
+			return res
+		}
+		res.Outcome = out
+		res.VerdictHit = strings.EqualFold(strings.TrimSpace(out.Verdict), strings.TrimSpace(c.Expect.Verdict))
+		return res
+	}
+	res.Clean = len(c.Expect.MustFind) == 0
 	if err != nil {
 		res.Err = err.Error()
 		// 出错样例保守计：verdict 不命中、全部 must_find 记漏检
@@ -240,6 +257,10 @@ func Score(results []CaseResult) Metrics {
 		if r.VerdictHit {
 			m.VerdictHit++
 		}
+		if r.VerdictOnly {
+			m.VerdictOnlyCases++
+			continue
+		}
 		m.Confusion.TP += len(r.TPs)
 		m.Confusion.FN += len(r.FNs)
 		m.Confusion.FP += len(r.FPs)
@@ -273,123 +294,4 @@ func Score(results []CaseResult) Metrics {
 		m.VerdictAccuracy = float64(m.VerdictHit) / float64(m.Cases)
 	}
 	return m
-}
-
-// SeverityReport 分严重度聚合面（issue #25「分严重度报表」）：期望条数按金标准
-// must_find 的 severity 归桶，实际上报按实际上报 severity 归桶，TP/FP/FN 分档
-// 对账；比率零分母置 0（与 Metrics 同口径）。
-type SeverityReport struct {
-	Severity string `json:"severity"`
-	// Expected 金标准 must_find 条数（按 FindingExpect.Severity 归桶）。
-	Expected int `json:"expected"`
-	// Reported 实际上报意见条数（按实际上报 Finding.Severity 归桶；含未计 FP 的
-	// 意见——上报量与误报量是两个口径）。
-	Reported int `json:"reported"`
-	TP       int `json:"tp"`
-	FP       int `json:"fp"`
-	FN       int `json:"fn"`
-	// Precision TP/(TP+FP)；Recall TP/(TP+FN)；MissRate FN/(TP+FN)——分母 0 置 0。
-	Precision float64 `json:"precision"`
-	Recall    float64 `json:"recall"`
-	MissRate  float64 `json:"miss_rate"`
-}
-
-// severityOrder 分严重度表行序：词表按严重度降序在前（critical 自 v5.5.0 起在
-// 域词表内，数据出现才出行），其余（含未标注 unspecified / 模型自造档位）按
-// 字典序垫底。
-var severityOrder = []string{"critical", "high", "medium", "low"} // 与 internal/severity.Vocab() 反向同源（L0 零 internal 依赖红线，此处仅注释对照防漂移，test/evalq 数据集门禁可加等值断言）
-
-// severityAlways 恒出行的词表行：即使无样本报该档也出行（表形态稳定，零分母
-// 置 0 口径与 Metrics 一致）。
-var severityAlways = []string{"high", "medium", "low"}
-
-// sevKey severity 归桶键：去空白转小写（计分匹配同为大小写不敏感）；空值归
-// unspecified——未标注不猜档位，诚实计量。
-func sevKey(s string) string {
-	k := strings.ToLower(strings.TrimSpace(s))
-	if k == "" {
-		return "unspecified"
-	}
-	return k
-}
-
-// ScoreSeverity 分严重度聚合：cases 与 results 按 CaseID 配对（期望 severity 在
-// Case 上，CaseResult 只存下标——聚合面需要两侧）。TP/FN 按期望条目 severity
-// 归桶、FP 与实际上报按实际上报 severity 归桶；出错样例的保守计分（全记 FN）
-// 自然落到其期望档。词表行恒出，其余键按字典序补在词表后。
-func ScoreSeverity(cases []Case, results []CaseResult) []SeverityReport {
-	byID := make(map[string]Case, len(cases))
-	for _, c := range cases {
-		byID[c.ID] = c
-	}
-	agg := map[string]*SeverityReport{}
-	get := func(key string) *SeverityReport {
-		if r, ok := agg[key]; ok {
-			return r
-		}
-		r := &SeverityReport{Severity: key}
-		agg[key] = r
-		return r
-	}
-	for _, s := range severityAlways {
-		get(s)
-	}
-	for _, res := range results {
-		c, ok := byID[res.CaseID]
-		if !ok {
-			continue // 配不上的结果不计（聚合面只认同批 cases 的样例）
-		}
-		hit := make(map[int]bool, len(res.TPs))
-		for _, i := range res.TPs {
-			hit[i] = true
-		}
-		for i, e := range c.Expect.MustFind {
-			r := get(sevKey(e.Severity))
-			r.Expected++
-			if hit[i] {
-				r.TP++
-			} else {
-				r.FN++
-			}
-		}
-		for _, f := range res.Outcome.Findings {
-			get(sevKey(f.Severity)).Reported++
-		}
-		for _, f := range res.FPs {
-			get(sevKey(f.Severity)).FP++
-		}
-	}
-	keys := make([]string, 0, len(agg))
-	listed := map[string]bool{}
-	for _, s := range severityOrder {
-		if _, ok := agg[s]; ok {
-			keys = append(keys, s)
-			listed[s] = true
-		}
-	}
-	rest := slicex.Filter(slicex.SortedKeys(agg), func(k string) bool { return !listed[k] })
-	keys = append(keys, rest...)
-	rows := make([]SeverityReport, 0, len(keys))
-	for _, k := range keys {
-		r := *agg[k]
-		r.Precision = ratio(r.TP, r.TP+r.FP)
-		r.Recall = ratio(r.TP, r.TP+r.FN)
-		r.MissRate = ratio(r.FN, r.TP+r.FN)
-		rows = append(rows, r)
-	}
-	return rows
-}
-
-func ratio(num, den int) float64 {
-	if den == 0 {
-		return 0
-	}
-	return float64(num) / float64(den)
-}
-
-func f1(p, r float64) float64 {
-	if p+r == 0 {
-		return 0
-	}
-	return 2 * p * r / (p + r)
 }

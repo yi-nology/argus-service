@@ -99,6 +99,14 @@ func (d *Dataset) Validate() error {
 		if !slices.Contains(validVerdicts, strings.ToLower(c.Expect.Verdict)) {
 			return fmt.Errorf("evalq: 样例 %s verdict=%q 非法（词表 %v）", c.ID, c.Expect.Verdict, validVerdicts)
 		}
+		if c.VerdictOnly {
+			if c.Label != LabelStandard {
+				return fmt.Errorf("evalq: verdict_only 样例 %s label 必须为 %s（无 finding 金标准）", c.ID, LabelStandard)
+			}
+			if len(c.Expect.MustFind) > 0 || len(c.Expect.MustNotFind) > 0 {
+				return fmt.Errorf("evalq: verdict_only 样例 %s 不应带 must_find/must_not_find（无 finding 金标准）", c.ID)
+			}
+		}
 		switch c.Label {
 		case LabelKnownFP:
 			if len(c.Expect.MustFind) > 0 {

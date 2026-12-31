@@ -81,19 +81,21 @@ type Options struct {
 
 // CaseResult 单 case benchmark 结果。
 type CaseResult struct {
-	CaseID     string          `json:"case_id"`
-	Repo       string          `json:"repo,omitempty"`
-	Title      string          `json:"title,omitempty"`
-	Language   string          `json:"language,omitempty"`
-	Label      string          `json:"label,omitempty"`
-	Outcome    Outcome         `json:"outcome"`
-	Err        string          `json:"error,omitempty"`
-	VerdictHit bool            `json:"verdict_hit"`
-	TPs        []int           `json:"tps,omitempty"`
-	FNs        []int           `json:"fns,omitempty"`
-	FPs        []evalq.Finding `json:"fps,omitempty"`
-	Unlabeled  []evalq.Finding `json:"unlabeled,omitempty"`
-	Clean      bool            `json:"clean,omitempty"`
+	CaseID   string `json:"case_id"`
+	Repo     string `json:"repo,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Language string `json:"language,omitempty"`
+	Label    string `json:"label,omitempty"`
+	// VerdictOnly 仅裁决口径（golden 报告文案断言夹具）：无 finding 级金标准。
+	VerdictOnly bool            `json:"verdict_only,omitempty"`
+	Outcome     Outcome         `json:"outcome"`
+	Err         string          `json:"error,omitempty"`
+	VerdictHit  bool            `json:"verdict_hit"`
+	TPs         []int           `json:"tps,omitempty"`
+	FNs         []int           `json:"fns,omitempty"`
+	FPs         []evalq.Finding `json:"fps,omitempty"`
+	Unlabeled   []evalq.Finding `json:"unlabeled,omitempty"`
+	Clean       bool            `json:"clean,omitempty"`
 }
 
 // HarnessReport 单 Harness 汇总 + 逐案结果。
@@ -120,6 +122,7 @@ type BotStat struct {
 	FPRate           float64 `json:"fp_rate"`
 	FalsePositives   int     `json:"false_positives"`
 	Unlabeled        int     `json:"unlabeled_count"`
+	VerdictOnlyCases int     `json:"verdict_only_cases,omitempty"`
 	TotalTokens      int     `json:"total_tokens"`
 	AvgCostUSD       float64 `json:"avg_cost_usd"`
 	AvgLatencyMS     float64 `json:"avg_latency_ms"`
@@ -130,15 +133,17 @@ type BotStat struct {
 
 // Report benchmark 可复现报告（JSON/Markdown 双形态）。
 type Report struct {
-	SchemaVersion string          `json:"schema_version"`
-	GeneratedAt   time.Time       `json:"generated_at"`
-	Mode          string          `json:"mode,omitempty"`
-	Dataset       string          `json:"dataset,omitempty"`
-	DatasetDigest string          `json:"dataset_digest"`
-	Cases         int             `json:"cases"`
-	Harnesses     []HarnessReport `json:"harnesses"`
-	Bots          []BotStat       `json:"bots"`
-	Feedback      FeedbackStats   `json:"feedback"`
+	SchemaVersion string    `json:"schema_version"`
+	GeneratedAt   time.Time `json:"generated_at"`
+	Mode          string    `json:"mode,omitempty"`
+	Dataset       string    `json:"dataset,omitempty"`
+	DatasetDigest string    `json:"dataset_digest"`
+	Cases         int       `json:"cases"`
+	// VerdictOnlyCases 仅评裁决、不参与 finding 级指标（真实 Finding.Kind 金标准）的用例数。
+	VerdictOnlyCases int             `json:"verdict_only_cases,omitempty"`
+	Harnesses        []HarnessReport `json:"harnesses"`
+	Bots             []BotStat       `json:"bots"`
+	Feedback         FeedbackStats   `json:"feedback"`
 }
 
 // Run 在固定数据集上串行执行全部 Harness 并聚合报告。幂等性：
@@ -184,14 +189,21 @@ func Run(ctx context.Context, ds *Dataset, harnesses []HarnessConfig, exec Execu
 		}
 		digest = tmp.Digest
 	}
+	verdictOnly := 0
+	for i := range cases {
+		if cases[i].VerdictOnly {
+			verdictOnly++
+		}
+	}
 	rep := &Report{
-		SchemaVersion: SchemaReportV1,
-		GeneratedAt:   now().UTC(),
-		Mode:          strings.TrimSpace(opts.Mode),
-		Dataset:       strings.TrimSpace(opts.DatasetName),
-		DatasetDigest: digest,
-		Cases:         len(cases),
-		Feedback:      SummarizeAnnotations(ds.Annotations),
+		SchemaVersion:    SchemaReportV1,
+		GeneratedAt:      now().UTC(),
+		Mode:             strings.TrimSpace(opts.Mode),
+		Dataset:          strings.TrimSpace(opts.DatasetName),
+		DatasetDigest:    digest,
+		Cases:            len(cases),
+		VerdictOnlyCases: verdictOnly,
+		Feedback:         SummarizeAnnotations(ds.Annotations),
 	}
 	harnessScores := make([][]evalq.CaseResult, 0, len(cfgs))
 	for _, cfg := range cfgs {
@@ -204,7 +216,8 @@ func Run(ctx context.Context, ds *Dataset, harnesses []HarnessConfig, exec Execu
 			evalResults = append(evalResults, scored)
 			cr := CaseResult{
 				CaseID: c.ID, Repo: c.Repo, Title: c.Title, Language: c.Language, Label: c.Label,
-				Outcome: out, VerdictHit: scored.VerdictHit, TPs: scored.TPs, FNs: scored.FNs,
+				VerdictOnly: scored.VerdictOnly,
+				Outcome:     out, VerdictHit: scored.VerdictHit, TPs: scored.TPs, FNs: scored.FNs,
 				FPs: scored.FPs, Unlabeled: scored.Unlabeled, Clean: scored.Clean,
 			}
 			if err != nil {
@@ -272,7 +285,8 @@ func aggregateBots(harnesses []HarnessReport, harnessScores [][]evalq.CaseResult
 			VerdictAccuracy: m.VerdictAccuracy, Precision: m.Precision, Recall: m.Recall,
 			F1: m.F1, FPRate: m.CleanCaseFPRate,
 			FalsePositives: m.Confusion.FP, Unlabeled: m.Unlabeled,
-			TotalTokens: g.tokens,
+			VerdictOnlyCases: m.VerdictOnlyCases,
+			TotalTokens:      g.tokens,
 		}
 		if g.cases > 0 {
 			bs.AvgCostUSD = g.cost / float64(g.cases)
@@ -321,6 +335,9 @@ func (rep *Report) WriteMarkdown(w io.Writer) error {
 	fmt.Fprintf(&b, "- 生成时间：%s\n", rep.GeneratedAt.Format(time.RFC3339))
 	fmt.Fprintf(&b, "- 模式：%s\n", orDash(rep.Mode))
 	fmt.Fprintf(&b, "- 数据集：%s（digest `%s`，%d 条 case）\n", orDash(rep.Dataset), rep.DatasetDigest, rep.Cases)
+	if rep.VerdictOnlyCases > 0 {
+		fmt.Fprintf(&b, "- 口径：其中 %d 条为 verdict-only（仅参与 verdict 准确率，不参与 finding 级 TP/FP/FN 与干净误报率；finding 指标只消费真实 Finding.Kind 金标准）\n", rep.VerdictOnlyCases)
+	}
 	fmt.Fprintf(&b, "- 报告协议：%s\n\n", rep.SchemaVersion)
 	b.WriteString("## Harness 汇总\n\n")
 	b.WriteString("| Harness | 模型 | Bot | Verdict 命中率 | Precision | Recall | F1 | 干净误报率 | 平均成本(USD) | 平均时延(ms) | Tokens |\n")
