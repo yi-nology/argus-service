@@ -253,3 +253,45 @@ func TestRouteMinCasesThreshold(t *testing.T) {
 		t.Fatalf("min_cases=1 时 tiny 应参与并胜出: %+v", dec1.Selected)
 	}
 }
+
+// TestRouteMinCasesGate_FallbackWhenAllBelowThreshold 全部候选样本数都低于
+// min_cases 时必须回落默认候选（首位）且 HasHistory=false——1 个样本的 bot
+// 不得被当作「有历史」选中（#379 的回落与解释面口径）。
+func TestRouteMinCasesGate_FallbackWhenAllBelowThreshold(t *testing.T) {
+	cands := []Candidate{{Bot: "heavy"}, {Bot: "cheap"}}
+	stats := []Stats{
+		{Bot: "heavy", Cases: 1, VerdictAccuracy: 0.99, FPRate: 0, AvgCostUSD: 1.0},
+		{Bot: "cheap", Cases: 2, VerdictAccuracy: 0.80, FPRate: 0.20, AvgCostUSD: 0.1},
+	}
+	cfg := DefaultRouteConfig()
+	cfg.MinCases = 5
+	dec := RouteWithRisk(cands, stats, cfg, RiskHigh)
+	if !dec.Fallback {
+		t.Fatalf("全部候选样本数 < min_cases=5 应回落默认候选: %+v", dec)
+	}
+	if dec.Selected.Bot != "heavy" {
+		t.Fatalf("回落应选候选首位 heavy: %+v", dec.Selected)
+	}
+	if strings.Contains(dec.Reason, "策略选择") || !strings.Contains(dec.Reason, "无历史") {
+		t.Fatalf("回落原因应写无历史统计: %q", dec.Reason)
+	}
+	for _, rc := range dec.Ranked {
+		if rc.HasHistory || rc.Eligible {
+			t.Fatalf("样本数不足的候选应 HasHistory=false 且不可用: %+v", rc)
+		}
+		if !strings.Contains(rc.Excluded, "样本数") {
+			t.Fatalf("排除原因应含样本数: %+v", rc)
+		}
+	}
+	// 门限降回 1 后恢复按分数选优（heavy 1 样本胜出且不再回落）。
+	cfg.MinCases = 1
+	dec1 := RouteWithRisk(cands, stats, cfg, RiskHigh)
+	if dec1.Fallback || dec1.Selected.Bot != "heavy" {
+		t.Fatalf("min_cases=1 时应按策略选优: fallback=%v selected=%s", dec1.Fallback, dec1.Selected.Bot)
+	}
+	for _, rc := range dec1.Ranked {
+		if rc.Candidate.Bot == "heavy" && !rc.HasHistory {
+			t.Fatalf("min_cases=1 时 heavy 应有历史: %+v", rc)
+		}
+	}
+}
