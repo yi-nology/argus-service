@@ -3,6 +3,20 @@
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
 
+## [v10.5.3] — 2026-12-31
+
+### fix(reviewintel): 风险路由 MinCases 门限生效 + 回落用例固化（#379）
+
+- 门限生效（f6e7044e 中 `internal/reviewintel/routing.go`）：`routeWithRisk` 在 `lookupStats` 之后比对 `st.Cases < cfg.MinCases`——样本数不足的候选视为无历史，不参与选优，也不污染 minCost/minLatency 基准；既有 `TestRouteMinCasesThreshold` 覆盖「小样本候选被排除 / min_cases=1 时正常参与」。
+- 回落与解释面固化（PR #380，d9212330）：新增 `TestRouteMinCasesGate_FallbackWhenAllBelowThreshold`——全部候选样本数低于 min_cases 时回落候选首位（`Fallback=true`、原因为「无历史统计」），Ranked 中每个候选 `HasHistory=false` 且 `Excluded` 含「样本数」；`min_cases` 降回 1 后恢复按策略选优且 `HasHistory=true`。
+- golden 夹具口径（PR #380，c26ff5fe）：`must_find` / `must_not_find` 是报告文案断言，不再转成伪 `Finding.Kind`，改以 `VerdictOnly` 口径只参与 verdict 指标；finding 级 TP/FP/FN、Clean 误报率与分严重度报表仅消费带真实 `Finding.Kind` 的结构化数据集用例（同步补回归测试与报告透明字段）。
+
+### fix: 深度评测修复——跨租户 / SSRF / 门控 / 凭据 / 围栏等 15 项缺陷
+
+- 随 main `f6e7044e` 合入（48 文件，+918/-145），范围覆盖 `internal/outbound`、`codesearch`、`health`、`reviewflow`、`reviewintel`、`runner`、`service`、`storage`、`webhookout`、`effect` 等：跨租户隔离 / SSRF 出站守卫 / 健康检查 / 门控 / 凭据 / 围栏等 15 项缺陷的修复与回归。v10.5.2 不包含该提交，本版首次随 tag 发布。
+
+关联问题单：yi-nology/argus-service#379。
+
 ## [v10.5.2] — 2026-12-29
 
 ### fix(runner/storage): 失租退场败方噪声收敛——取消查询降噪、进度标记带 cause、退场 checkpoint 独立 ctx 落盘（#375）
