@@ -13,9 +13,9 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mark3labs/mcp-go v1.10.0
 	github.com/oagentkit/agent v0.18.3
-	github.com/oagentkit/guardx v0.34.2
+	github.com/oagentkit/guardx v0.34.15
 	github.com/oagentkit/llm v0.27.4
-	github.com/oagentkit/mcpkit v0.16.3
+	github.com/oagentkit/mcpkit v0.16.8
 	github.com/oagentkit/obs v0.12.0
 	github.com/oagentkit/queue v0.13.3
 	github.com/oagentkit/rag v0.13.5
@@ -23,22 +23,20 @@ require (
 	github.com/oagentkit/skillkit v0.10.10
 	github.com/oagentkit/textx v0.17.1
 	github.com/oagentkit/textx/gotyped v0.13.0
-	github.com/oagentkit/toolgate v0.19.2
-	github.com/oagentkit/toolname v0.2.1
+	github.com/oagentkit/toolgate v0.20.0
 	github.com/oagentkit/tools v0.22.1
 	github.com/oekit/authx v0.24.0
 	github.com/oekit/bootstrap v0.9.2
-	github.com/oekit/concurrency v0.55.2
-	github.com/oekit/core v0.25.0
+	github.com/oekit/concurrency v0.56.0
+	github.com/oekit/core v0.26.0
 	github.com/oekit/data v0.32.0
 	github.com/oekit/gormx v0.22.0
 	github.com/oekit/hertz v0.22.3
 	github.com/oekit/hertz/validatorh v0.2.0
-	github.com/oekit/logx v0.19.1
+	github.com/oekit/logx v0.20.2
 	github.com/oekit/metrics v0.8.0
 	github.com/oekit/middleware v0.34.1
-	github.com/oekit/pkg v0.92.0
-	github.com/oekit/timertask v0.6.6
+	github.com/oekit/pkg v0.95.2
 	github.com/oekit/tracing v0.11.0
 	github.com/oekit/tracing/gormotel v0.1.1
 	github.com/prometheus/client_golang v1.25.0
@@ -186,6 +184,7 @@ require (
 	github.com/next-bin/go-gitee v0.0.0-20260521141902-36ce436eee18 // indirect
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
 	github.com/oagentkit/promptx v0.12.1 // indirect
+	github.com/oagentkit/toolname v0.2.1 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
 	github.com/oekit/registry v0.12.1 // indirect
 	github.com/oekit/workflow v0.14.0 // indirect

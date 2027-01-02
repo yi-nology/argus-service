@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/oekit/logx"
-	"github.com/oekit/timertask/local"
+	"github.com/oekit/concurrency/timertask/local"
 
 	"github.com/yi-nology/argus/internal/pollertask"
 )

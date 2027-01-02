@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/oekit/logx"
-	"github.com/oekit/timertask/local"
+	"github.com/oekit/concurrency/timertask/local"
 )
 
 // newSched 构造测试用本地 cron 调度器并后台启动。

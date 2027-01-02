@@ -34,7 +34,7 @@ import (
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
-	"github.com/oagentkit/toolname"
+	"github.com/oagentkit/toolgate/toolname"
 	"github.com/oagentkit/tools/ptc"
 
 	"github.com/oagentkit/llm"

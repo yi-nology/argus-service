@@ -10,7 +10,7 @@ import (
 
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/logx"
-	"github.com/oekit/timertask/local"
+	"github.com/oekit/concurrency/timertask/local"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/health"
 	"github.com/yi-nology/argus/internal/memorykernel"
