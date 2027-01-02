@@ -21,8 +21,8 @@ import (
 	"github.com/yi-nology/go-git-platform/model"
 	"github.com/yi-nology/go-git-platform/provider"
 
+	"github.com/oekit/concurrency/timertask/local"
 	"github.com/oekit/logx"
-	"github.com/oekit/timertask/local"
 
 	oagentprogress "github.com/oagentkit/runtime/progress"
 	"github.com/yi-nology/argus/internal/argusctx"
