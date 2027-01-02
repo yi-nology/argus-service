@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oekit/logx"
 	"github.com/oekit/concurrency/timertask/local"
+	"github.com/oekit/logx"
 
 	"github.com/yi-nology/argus/internal/pollertask"
 )

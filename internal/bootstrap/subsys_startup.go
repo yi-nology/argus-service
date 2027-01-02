@@ -9,8 +9,8 @@ import (
 	oekitbootstrap "github.com/oekit/bootstrap"
 
 	"github.com/oekit/concurrency/async"
-	"github.com/oekit/logx"
 	"github.com/oekit/concurrency/timertask/local"
+	"github.com/oekit/logx"
 	"github.com/yi-nology/argus/internal/config"
 	"github.com/yi-nology/argus/internal/health"
 	"github.com/yi-nology/argus/internal/memorykernel"
